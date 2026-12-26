@@ -252,7 +252,8 @@ pub struct AppearanceSettings {
     pub syntax_theme: Option<String>,
     #[serde(default)]
     pub icon_theme: Option<String>,
-    #[serde(default)]
+    /// 旧配置的语言字段；只读迁移，保存时不再写出（真源在 `ide.general.xml`）。
+    #[serde(default, skip_serializing)]
     pub language: Option<String>,
 }
 
@@ -487,7 +488,6 @@ pub fn appearance_settings_key() -> SettingKey<AppearanceSettings> {
             ("主题", &settings.theme),
             ("语法配色方案", &settings.syntax_theme),
             ("图标主题", &settings.icon_theme),
-            ("界面语言", &settings.language),
         ] {
             if let Some(value) = value
                 && value.trim().is_empty()

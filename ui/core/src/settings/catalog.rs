@@ -130,7 +130,6 @@ fn tree_node_from_snapshot(node: &SettingsNode, application: Option<&Application
         .iter()
         .find(|descriptor| descriptor.id == node.id);
     let localized_title = application
-        .filter(|application| application.i18n().locale() == "en-US")
         .and_then(|application| {
             source
                 .and_then(|descriptor| descriptor.bundle.zip(descriptor.key))
@@ -140,26 +139,24 @@ fn tree_node_from_snapshot(node: &SettingsNode, application: Option<&Application
                 })
         })
         .or_else(|| {
-            application
-                .filter(|application| application.i18n().locale() == "en-US")
-                .and_then(|application| {
-                    let key = match node.id.as_str() {
-                        "group.appearance" => Some("keyide.settings.group.appearance"),
-                        "group.editor" => Some("keyide.settings.group.editor"),
-                        "group.build" => Some("keyide.settings.group.build"),
-                        "group.language" => Some("keyide.settings.group.language"),
-                        "group.ai" => Some("keyide.settings.group.ai"),
-                        "group.tools" => Some("keyide.settings.group.tools"),
-                        "group.other" => Some("keyide.settings.group.other"),
-                        "group.editor.proofread" => Some("keyide.settings.group.proofread"),
-                        "language.external-resources" => {
-                            Some("keyide.settings.group.external-resources")
-                        }
-                        _ => None,
-                    }?;
-                    let title = application.i18n().text_or_key(key);
-                    (title != key).then_some(title)
-                })
+            application.and_then(|application| {
+                let key = match node.id.as_str() {
+                    "group.appearance" => Some("keyide.settings.group.appearance"),
+                    "group.editor" => Some("keyide.settings.group.editor"),
+                    "group.build" => Some("keyide.settings.group.build"),
+                    "group.language" => Some("keyide.settings.group.language"),
+                    "group.ai" => Some("keyide.settings.group.ai"),
+                    "group.tools" => Some("keyide.settings.group.tools"),
+                    "group.other" => Some("keyide.settings.group.other"),
+                    "group.editor.proofread" => Some("keyide.settings.group.proofread"),
+                    "language.external-resources" => {
+                        Some("keyide.settings.group.external-resources")
+                    }
+                    _ => None,
+                }?;
+                let title = application.i18n().text_or_key(key);
+                (title != key).then_some(title)
+            })
         })
         .unwrap_or_else(|| node.title.clone());
     let mut tree_node = TreeNode::leaf_with(&node.id, &localized_title, &node.description, kind);

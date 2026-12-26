@@ -8,15 +8,13 @@ use std::rc::Rc;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::{Theme as KitTheme, ThemeMode};
 use gpui_kit::{App, Global};
-use keyide_platform::i18n::DEFAULT_LOCALE;
+use keyide_platform::i18n::LocaleSelection;
 use keyide_platform::{Application, ThemeKind};
 
 use crate::settings::schema::{
     AppearanceSettings, load_appearance_settings, save_appearance_settings,
 };
 
-/// 安装 i18n 回调。
-pub type InstallI18nFn = Rc<dyn Fn(&Application)>;
 /// 安装主题回调。
 pub type InstallThemeFn = Rc<dyn Fn(&Path, &Application, &mut App) -> Vec<String>>;
 /// 安装图标主题回调。
@@ -41,14 +39,9 @@ pub type ApplyEditorSurfaceFn = Rc<dyn Fn(&mut App)>;
 pub type SyncOverlayOffsetsFn = Rc<dyn Fn(&mut App)>;
 /// 同步图标主题明暗回调。
 pub type SyncIconsToThemeModeFn = Rc<dyn Fn(&mut App)>;
-/// Reads the locale from a product-compatible settings store.
-pub type ReadLocaleCompatibilityFn = Rc<dyn Fn(&Application) -> Option<String>>;
-/// Persists the locale to a product-compatible settings store.
-pub type WriteLocaleCompatibilityFn = Rc<dyn Fn(&Application, &str) -> Result<(), String>>;
 
 /// 外观提供者宿主回调（产品注入）。
 pub struct AppearanceHost {
-    pub install_i18n: InstallI18nFn,
     pub install_theme: InstallThemeFn,
     pub install_icons: InstallIconsFn,
     pub available_themes: AvailableThemesFn,
@@ -61,8 +54,6 @@ pub struct AppearanceHost {
     pub apply_editor_surface: ApplyEditorSurfaceFn,
     pub sync_overlay_offsets: SyncOverlayOffsetsFn,
     pub sync_icons_to_theme_mode: SyncIconsToThemeModeFn,
-    pub read_locale_compatibility: ReadLocaleCompatibilityFn,
-    pub write_locale_compatibility: WriteLocaleCompatibilityFn,
 }
 
 struct AppearanceHostState(Option<Rc<AppearanceHost>>);
@@ -84,26 +75,22 @@ pub fn install(application: &Application, themes_dir: &Path, cx: &mut App) -> Ve
     let Some(host) = appearance_host(cx) else {
         return vec!["外观提供者未安装".to_string()];
     };
-    (host.install_i18n)(application);
     let mut failures = (host.install_theme)(themes_dir, application, cx);
     failures.extend((host.install_icons)(application, cx));
-    let mut settings = match load_appearance_settings(application) {
+    let settings = match load_appearance_settings(application) {
         Ok(settings) => settings,
         Err(error) => {
             failures.push(format!("读取外观设置失败: {error}"));
             AppearanceSettings::default()
         }
     };
-    if settings.language.is_none() {
-        settings.language = (host.read_locale_compatibility)(application);
-    }
     failures.extend(apply_settings(application, &settings, cx));
     failures
 }
 
 /// 应用一组已校验/可能含失效项的外观设置；失效项回退默认并记入失败清单。
 fn apply_settings(
-    application: &Application,
+    _application: &Application,
     settings: &AppearanceSettings,
     cx: &mut App,
 ) -> Vec<String> {
@@ -153,21 +140,6 @@ fn apply_settings(
     if let Err(error) = (host.set_icon_theme)(settings.icon_theme.as_deref(), cx) {
         failures.push(error);
         let _ = (host.set_icon_theme)(None, cx);
-    }
-    let locale = settings
-        .language
-        .clone()
-        .unwrap_or_else(|| DEFAULT_LOCALE.to_string());
-    if application
-        .i18n()
-        .locales()
-        .iter()
-        .any(|available| available == &locale)
-    {
-        application.i18n().set_locale(locale);
-    } else {
-        failures.push(format!("外观设置中的界面语言不存在: {locale}"));
-        application.i18n().set_locale(DEFAULT_LOCALE);
     }
     (host.sync_overlay_offsets)(cx);
     (host.apply_editor_surface)(cx);
@@ -221,9 +193,26 @@ pub fn available_languages(application: &Application) -> Vec<String> {
     application.i18n().locales()
 }
 
-/// 当前界面语言。
+/// 可选界面语言描述（英文 + 已启用语言包），供 Language and Region 页使用。
+pub fn available_language_info(
+    application: &Application,
+) -> Vec<keyide_platform::i18n::LocaleInfo> {
+    application.i18n().available_locale_info()
+}
+
+/// 当前运行实例实际使用的语言。
 pub fn current_language(application: &Application) -> String {
     application.i18n().locale()
+}
+
+/// 已选择、将在下次启动生效的语言。
+pub fn selected_language(application: &Application) -> String {
+    application.i18n().selected_locale()
+}
+
+/// 是否需要重启以应用语言选择。
+pub fn language_restart_required(application: &Application) -> bool {
+    application.i18n().restart_required()
 }
 
 /// 当前持久化的主题/语法/图标/语言设置快照（供设置页高亮当前选择）。
@@ -281,24 +270,15 @@ pub fn set_icon_theme(
     persist_and_apply(application, settings, cx)
 }
 
-/// 切换界面语言；`None` 回到默认 `zh-CN`（内置文案默认语言）。
+/// 选择界面语言；写入 `selectedLocale` 并返回是否需要重启。当前界面不会立即切换。
 pub fn set_language(
     application: &Application,
     locale: Option<&str>,
-    cx: &mut App,
-) -> Result<(), String> {
-    let target = locale.unwrap_or(DEFAULT_LOCALE);
-    if !application
+    _cx: &mut App,
+) -> Result<LocaleSelection, String> {
+    let target = locale.unwrap_or("en");
+    application
         .i18n()
-        .locales()
-        .iter()
-        .any(|available| available == target)
-    {
-        return Err(format!("找不到界面语言: {target}"));
-    }
-    let host = appearance_host(cx).ok_or_else(|| "外观提供者未安装".to_string())?;
-    (host.write_locale_compatibility)(application, target)?;
-    let mut settings = load_settings(application);
-    settings.language = locale.map(str::to_string);
-    persist_and_apply(application, settings, cx)
+        .select_locale(target)
+        .map_err(|error| error.to_string())
 }

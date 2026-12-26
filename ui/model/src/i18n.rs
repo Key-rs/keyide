@@ -1,6 +1,6 @@
 //! 统一 i18n UI API（G-6）：`NlsString` / `DynamicBundle`。
 //!
-//! 包装平台 `I18nService`（`MessageBundle`/locale/fallback），为 UI 文案提供
+//! 包装平台 `I18nService`（不可变 catalog/locale/fallback），为 UI 文案提供
 //! 延迟解析、fallback、占位符参数与 key 身份；不硬编码产品名称。
 
 use keyide_platform::i18n::I18nService;
@@ -152,48 +152,81 @@ fn format_template(template: &str, params: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyide_platform::i18n::MessageBundle;
+    use std::path::PathBuf;
+
+    fn service_for_locale(tag: &str, locale: &str) -> (I18nService, PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "keyide-ui-model-i18n-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let i18n_root = root.join("i18n");
+        let messages = i18n_root.join("base/messages");
+        std::fs::create_dir_all(&messages).unwrap();
+        std::fs::write(
+            messages.join("KeyideBundle.properties"),
+            "action.save=Save\ndialog.delete=Delete {0}?\n",
+        )
+        .unwrap();
+        let overlay = i18n_root.join("keyide/zh-CN");
+        std::fs::create_dir_all(&overlay).unwrap();
+        std::fs::write(
+            overlay.join("KeyideBundle_zh_CN.properties"),
+            "action.save=保存\ndialog.delete=删除 {0}？\n",
+        )
+        .unwrap();
+        let pack = i18n_root.join("plugins/localization-zh/META-INF");
+        std::fs::create_dir_all(&pack).unwrap();
+        std::fs::write(
+            pack.join("plugin.xml"),
+            r#"<idea-plugin><id>com.intellij.zh</id><version>1.0</version><extensions><languageBundle locale="zh-CN" displayName="简体中文" /></extensions></idea-plugin>"#,
+        )
+        .unwrap();
+        let service = I18nService::new();
+        let report = service.bootstrap(
+            &root.join("config"),
+            &i18n_root,
+            &[],
+            Some(locale),
+            Some(locale),
+        );
+        assert_eq!(report.active_locale.as_str(), locale);
+        (service, root)
+    }
 
     #[test]
     fn nls_string_resolves_bundle_falls_back_and_formats_params() {
-        let i18n = I18nService::new();
-        i18n.set_locale("en-US");
-        i18n.merge_bundle(
-            MessageBundle::new("en-US")
-                .with_message("action.save", "Save")
-                .with_message("dialog.delete", "Delete {0}?"),
-        );
-        i18n.merge_bundle(
-            MessageBundle::new("zh-CN")
-                .with_message("action.save", "保存")
-                .with_message("dialog.delete", "删除 {0}？"),
-        );
+        let (english, english_root) = service_for_locale("en", "en");
+        let (chinese, chinese_root) = service_for_locale("zh", "zh-CN");
 
         let save = NlsString::key("action.save", "保存文件");
-        assert_eq!(save.resolve(&i18n), "Save");
+        assert_eq!(save.resolve(&english), "Save");
+        assert_eq!(save.resolve(&chinese), "保存");
         assert_eq!(save.fallback(), "保存文件");
         assert_eq!(save.key_id(), "action.save");
 
-        i18n.set_locale("zh-CN");
-        assert_eq!(save.resolve(&i18n), "保存");
         let missing = NlsString::key("missing.key", "回退文案");
-        assert_eq!(missing.resolve(&i18n), "回退文案");
+        assert_eq!(missing.resolve(&chinese), "回退文案");
         let empty_fallback = NlsString::key("missing.key", "");
-        assert_eq!(empty_fallback.resolve(&i18n), "missing.key");
-        assert_eq!(NlsString::from("字面量").resolve(&i18n), "字面量");
+        assert_eq!(empty_fallback.resolve(&chinese), "missing.key");
+        assert_eq!(NlsString::from("字面量").resolve(&chinese), "字面量");
 
         let dynamic = DynamicBundle::new("dialog.delete", "删除 {0}？").with_param("Demo.rs");
-        assert_eq!(dynamic.resolve(&i18n), "删除 Demo.rs？");
+        assert_eq!(dynamic.resolve(&chinese), "删除 Demo.rs？");
+        assert_eq!(dynamic.resolve(&english), "Delete Demo.rs?");
         assert_eq!(dynamic.params(), &["Demo.rs".to_string()]);
         assert_eq!(dynamic.fallback(), "删除 {0}？");
         assert_eq!(dynamic.key_id(), "dialog.delete");
-        i18n.set_locale("en-US");
-        assert_eq!(dynamic.resolve(&i18n), "Delete Demo.rs?");
         let many = DynamicBundle::literal("{0} / {1} / {9} / {}").with_params(["a", "b"]);
         assert_eq!(many.resolve_fallback(), "a / b / {9} / {}");
         assert_eq!(
             DynamicBundle::literal("no params").resolve_fallback(),
             "no params"
         );
+        std::fs::remove_dir_all(english_root).ok();
+        std::fs::remove_dir_all(chinese_root).ok();
     }
 }

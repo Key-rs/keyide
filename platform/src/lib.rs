@@ -29,7 +29,7 @@ pub mod vcs;
 pub(crate) use contracts::settings_contribution;
 pub use contracts::{
     appearance, commands, contract, dialogs, editor_intentions, file_types, i18n, keymap,
-    notifications, remote, settings_pages, status_bar, tool_windows, ui,
+    notifications, remote, restart, settings_pages, status_bar, tool_windows, ui,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use core::test_support;
@@ -124,7 +124,11 @@ pub use external_system::{
 pub use file_types::{
     FILE_TYPE_EP, FileTypeDescriptor, FileTypeError, FileTypeId, FileTypeRegistry,
 };
-pub use i18n::{DEFAULT_LOCALE, FALLBACK_LOCALE, I18N_BUNDLE_EP, I18nService, MessageBundle};
+pub use i18n::{
+    DEFAULT_LOCALE, FALLBACK_LOCALE, I18nBootstrapReport, I18nDiagnostic, I18nError, I18nService,
+    LocaleInfo, LocaleSelection, LocaleTag, LocalizationState, OFFICIAL_CHINESE_LOCALE,
+    bundled_i18n_root,
+};
 pub use index::{
     CacheError, CacheManager, FileIndex, FileIndexEntry, INDEX_CACHE_FILE,
     INDEX_CACHE_SCHEMA_VERSION, INDEX_EVENTS, INDEX_MAX_FILE_BYTES_KEY, INDEX_SETTINGS_PREFIX,

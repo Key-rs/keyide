@@ -364,6 +364,14 @@ impl ExtensionHostService {
         runtime_descriptors: &[RuntimePluginDescriptor],
     ) -> crate::plugin::PluginCatalog {
         let mut catalog = application.plugin_catalog();
+        catalog.add_language_packs(
+            application
+                .i18n()
+                .language_packs()
+                .iter()
+                .map(CatalogDescriptor::from_language_pack)
+                .collect::<Vec<_>>(),
+        );
         catalog.add_runtime(
             runtime_descriptors
                 .iter()

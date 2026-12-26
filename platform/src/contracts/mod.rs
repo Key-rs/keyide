@@ -10,6 +10,7 @@ pub mod i18n;
 pub mod keymap;
 pub mod notifications;
 pub mod remote;
+pub mod restart;
 pub(crate) mod settings_contribution;
 pub mod settings_pages;
 pub mod status_bar;

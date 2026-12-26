@@ -79,7 +79,15 @@ impl HomeProjects {
         } else {
             last.into_iter().collect()
         };
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search projects"));
+        let search_placeholder = application
+            .and_then(|application| {
+                application.i18n().text_in_bundle(
+                    Some("messages.IdeBundle"),
+                    "welcome.screen.search.projects.empty.text",
+                )
+            })
+            .unwrap_or_else(|| "Search projects".to_string());
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(search_placeholder));
         let search_subscription =
             cx.subscribe_in(&search, window, |frame, _, event, window, cx| match event {
                 InputEvent::Change => cx.notify(),

@@ -15,7 +15,6 @@ fn install_host(cx: &mut App) {
     keyide_ui::api::design::appearance::install_appearance_host(
         cx,
         AppearanceHost {
-            install_i18n: Rc::new(crate::i18n::install),
             install_theme: Rc::new(|dir, application, cx| {
                 crate::theme::install_with_application(dir, application, cx)
             }),
@@ -30,8 +29,6 @@ fn install_host(cx: &mut App) {
             apply_editor_surface: Rc::new(crate::theme::apply_editor_surface),
             sync_overlay_offsets: Rc::new(crate::app::sync_overlay_offsets),
             sync_icons_to_theme_mode: Rc::new(crate::theme::icons::sync_to_theme_mode),
-            read_locale_compatibility: Rc::new(|_| None),
-            write_locale_compatibility: Rc::new(|_, _| Ok(())),
         },
     );
 }
@@ -46,8 +43,6 @@ pub fn install(application: &Application, themes_dir: &Path, cx: &mut App) -> Ve
 use crate::settings_schema::load_appearance_settings;
 #[cfg(test)]
 use gpui_kit::component::ActiveTheme as _;
-#[cfg(test)]
-use keyide_platform::i18n::DEFAULT_LOCALE;
 
 #[cfg(test)]
 mod tests {
@@ -86,7 +81,10 @@ mod tests {
             assert_eq!(crate::theme::theme(cx).name, "IDEA Islands Dark");
             assert_eq!(cx.theme().mode, ThemeMode::Dark);
             assert_eq!(active_icon_theme(cx), "dark");
-            assert_eq!(current_language(&app), DEFAULT_LOCALE);
+            assert!(
+                matches!(current_language(&app).as_str(), "en" | "zh-CN"),
+                "首次启动应选择英文或官方中文"
+            );
             assert_eq!(
                 crate::theme::syntax(cx).keyword,
                 crate::theme::theme(cx).syntax.keyword
@@ -177,34 +175,34 @@ mod tests {
             );
         });
 
-        // i18n：默认中文；切到 en-US 后新页面文案变化，并可切回中文。
+        // i18n：切换语言只选择 selectedLocale 并标记需要重启；当前界面保持旧语言。
+        let active_before = current_language(&app);
+        let selected_before = selected_language(&app);
+        assert_eq!(active_before, selected_before);
         cx.update(|cx| {
-            assert_eq!(
-                crate::i18n::tr(cx, "settings.appearance.title").as_ref(),
-                "外观"
-            );
-            set_language(&app, Some("en-US"), cx).expect("切英文");
+            let selection = set_language(&app, Some("en"), cx).expect("选择英文");
+            assert_eq!(selection.active_locale.as_str(), active_before);
+            assert_eq!(selection.selected_locale.as_str(), "en");
         });
-        cx.read(|cx| {
-            assert_eq!(
-                crate::i18n::tr(cx, "settings.appearance.title").as_ref(),
-                "Appearance"
-            );
-            assert_eq!(current_language(&app), "en-US");
+        cx.read(|_cx| {
+            assert_eq!(current_language(&app), active_before, "重启前界面语言不变");
+            assert_eq!(selected_language(&app), "en");
+            assert!(language_restart_required(&app));
         });
         let saved = load_appearance_settings(&app).unwrap();
-        assert_eq!(saved.language.as_deref(), Some("en-US"));
+        assert_eq!(saved.language, None, "语言不再写入外观设置");
         assert_eq!(saved.icon_theme, None);
         assert_eq!(saved.syntax_theme, None);
+        let ide_file = std::fs::read_to_string(config.join("options/ide.general.xml"))
+            .expect("语言状态写入 ide.general.xml");
+        assert!(ide_file.contains("name=\"selectedLocale\" value=\"en\""));
         cx.update(|cx| {
-            set_language(&app, None, cx).expect("回中文");
+            set_language(&app, Some(&selected_before), cx).expect("恢复原语言选择");
         });
-        cx.read(|cx| {
-            assert_eq!(
-                crate::i18n::tr(cx, "settings.appearance.title").as_ref(),
-                "外观"
-            );
-            assert_eq!(current_language(&app), DEFAULT_LOCALE);
+        cx.read(|_cx| {
+            assert_eq!(current_language(&app), active_before);
+            assert_eq!(selected_language(&app), selected_before);
+            assert!(!language_restart_required(&app));
         });
         let _ = root;
     }
@@ -235,16 +233,11 @@ mod tests {
                 )
                 .with_icon("settings", b"<svg id=\"plugin-icon\"/>".to_vec()),
             );
-            keyide_platform::i18n::contribute(
-                host,
-                keyide_platform::i18n::MessageBundle::new("zh-CN")
-                    .with_message("settings.appearance.title", "插件外观"),
-            );
         }
     }
 
     #[gpui_kit::test]
-    fn plugin_theme_icon_and_i18n_contributions_are_live(cx: &mut TestAppContext) {
+    fn plugin_theme_and_icon_contributions_are_live(cx: &mut TestAppContext) {
         let (root, config) = temp_project("plugin");
         cx.update(|cx| {
             crate::app::init_with_folder_in(cx, &root, config.clone(), &[&AppearancePlugin])
@@ -252,11 +245,6 @@ mod tests {
         });
         let app = cx.update(|cx| keyide_ui::api::host::current_application(cx).expect("应用"));
         cx.read(|cx| {
-            assert_eq!(
-                crate::i18n::tr(cx, "settings.appearance.title").as_ref(),
-                "插件外观",
-                "插件消息包覆盖内置同 key"
-            );
             let themes = available_themes(cx);
             assert!(themes.iter().any(|(name, _)| name == "Plugin Test Theme"));
             let icons = available_icon_themes(cx);

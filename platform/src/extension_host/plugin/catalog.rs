@@ -13,6 +13,8 @@ use crate::version::{Version, VersionRange};
 pub enum PluginOrigin {
     Builtin,
     Runtime,
+    /// 纯数据语言包插件（UI 本地化，不启动进程）。
+    LanguagePack,
 }
 
 /// 统一依赖形状（版本约束以原始字符串保存，解析失败在 resolve 时形成诊断）。
@@ -130,6 +132,20 @@ impl CatalogDescriptor {
         self
     }
 
+    /// 从平台发现的纯数据语言包生成统一插件目录条目。
+    pub fn from_language_pack(pack: &crate::i18n::LanguagePackDescriptor) -> Self {
+        Self {
+            id: PluginId::interned(&pack.id),
+            name: pack.name.clone(),
+            version: pack.version.clone(),
+            origin: PluginOrigin::LanguagePack,
+            enabled: pack.enabled,
+            dependencies: Vec::new(),
+            api_version: None,
+            validation_error: None,
+        }
+    }
+
     pub fn with_validation_error(mut self, error: impl Into<String>) -> Self {
         self.validation_error = Some(error.into());
         self
@@ -203,6 +219,15 @@ impl PluginCatalog {
     }
 
     /// 追加运行时插件描述符（保留 Runtime origin 及 api_version 元数据）。
+    /// 追加语言包插件描述符（保留 `LanguagePack` origin，不参与进程装载）。
+    pub fn add_language_packs(&mut self, descriptors: impl IntoIterator<Item = CatalogDescriptor>) {
+        self.descriptions.extend(
+            descriptors
+                .into_iter()
+                .filter(|descriptor| descriptor.origin == PluginOrigin::LanguagePack),
+        );
+    }
+
     pub fn add_runtime(&mut self, descriptors: impl IntoIterator<Item = CatalogDescriptor>) {
         self.descriptions.extend(
             descriptors

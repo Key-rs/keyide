@@ -400,6 +400,24 @@ fn bootstrap_for(
     if let Err(error) = keyide_ui::api::settings::schema::register_schema(&application) {
         keyide_platform::debug_log::error(format!("注册设置 schema 失败: {error}"));
     }
+    let legacy_locale = keyide_ui::api::settings::schema::load_appearance_settings(&application)
+        .ok()
+        .and_then(|settings| settings.language);
+    if let Some(root) = keyide_platform::i18n::bundled_i18n_root() {
+        let disabled = application.disabled_plugin_ids().unwrap_or_default();
+        let report = application.i18n().bootstrap(
+            application.config_dir(),
+            &root,
+            &disabled,
+            legacy_locale.as_deref(),
+            None,
+        );
+        for diagnostic in &report.diagnostics {
+            keyide_platform::debug_log::error(format!("i18n: {diagnostic}"));
+        }
+    } else {
+        keyide_platform::debug_log::error("找不到平台 i18n 资源目录，界面语言回退英文");
+    }
     keyide_ui::api::settings::ui::operations::install(&application);
     keyide_product_idea::workspace_policy::install(&application);
     keyide_ui::api::setup::declare_core_extensions(&application, profile.extension_data());

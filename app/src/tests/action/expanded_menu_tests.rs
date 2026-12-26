@@ -154,9 +154,9 @@ fn expanded_menu_overlay_geometry_and_escape_close_restores_toolbar(cx: &mut Tes
 
 #[gpui_kit::test]
 fn expanded_menu_popup_matches_idea_geometry_rows_and_dismisses(cx: &mut TestAppContext) {
-    // 实测真值（.scratch/user-exp-native.png）：文件弹出菜单 257 宽（含 1px 边框）、
-    // 顶边 y=39、底边 y=626（高 588）；行高 26、分隔条 3、上下内边距 5、两行
-    // 「修复 IDE\n使缓存失效…」占 52；展开态隐藏「新建会话」整组。
+    // 官方中文语言包中的 InvalidateCaches 为单行「使缓存失效…」（行高 26），
+    // 因此弹出菜单高 562；其余行高 26、分隔条 3、上下内边距 5。
+    // 展开态隐藏「新建会话」整组。
     let (mut cx, menu) = open(cx);
     click(&mut cx, 59., 20.);
     let (popup, open_row, settings_row, export_row, exit_row, new_chat, run_config) =
@@ -174,11 +174,11 @@ fn expanded_menu_popup_matches_idea_geometry_rows_and_dismisses(cx: &mut TestApp
     assert_eq!(f32::from(popup.origin.x), 44.);
     assert_eq!(f32::from(popup.origin.y), 39.);
     assert_eq!(f32::from(popup.size.width), 257.);
-    assert_eq!(f32::from(popup.size.height), 588.);
+    assert_eq!(f32::from(popup.size.height), 562.);
     assert_eq!(f32::from(open_row.origin.y), 71.);
     assert_eq!(f32::from(settings_row.origin.y), 181.);
-    assert_eq!(f32::from(export_row.origin.y), 511.);
-    assert_eq!(f32::from(exit_row.origin.y), 595.);
+    assert_eq!(f32::from(export_row.origin.y), 485.);
+    assert_eq!(f32::from(exit_row.origin.y), 569.);
     assert!(!new_chat, "展开态隐藏新建会话（实测右簇让出菜单条宽度）");
     assert!(run_config, "运行配置下拉在遮罩下保留");
 
@@ -215,7 +215,7 @@ fn expanded_menu_popup_matches_idea_geometry_rows_and_dismisses(cx: &mut TestApp
     });
     cx.update(|window, _| {
         let sub = window.find("keyide-menu-submenu-popup").bounds();
-        assert_eq!(f32::from(sub.origin.y), 511.);
+        assert_eq!(f32::from(sub.origin.y), 485.);
         assert_eq!(f32::from(sub.size.width), 257.);
         assert_eq!(
             window.find("keyide-menu-row-sub-0").label(),

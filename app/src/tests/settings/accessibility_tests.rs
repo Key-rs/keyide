@@ -373,12 +373,22 @@ fn accessibility_page_controls_defaults_linkage_apply_persist_and_reset(cx: &mut
 #[gpui_kit::test]
 fn accessibility_page_uses_idea_bundle_keys_in_english(cx: &mut TestAppContext) {
     let (handle, _view, _pages) = open_accessibility_window(cx, 884., 692., "english");
-    cx.update(|cx| {
-        keyide_ui::api::host::host_application(cx)
-            .expect("application")
-            .i18n()
-            .set_locale("en-US");
-    });
+    let root = keyide_platform::i18n::bundled_i18n_root().expect("平台 i18n 资源目录");
+    let config = std::env::temp_dir().join(format!(
+        "keyide-accessibility-english-config-{}",
+        std::process::id()
+    ));
+    let english = keyide_platform::i18n::I18nService::new();
+    english.bootstrap(&config, &root, &[], None, Some("en"));
+    assert_eq!(
+        english.text_or_key_in_bundle("messages.UIBundle", "color.blindness.checkbox.comment"),
+        "Requires restart. For protanopia and deuteranopia."
+    );
+    assert_eq!(
+        english.text_or_key_in_bundle("messages.IdeBundle", "sound.signal.group.events"),
+        "Events"
+    );
+    std::fs::remove_dir_all(config).ok();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(
@@ -386,24 +396,10 @@ fn accessibility_page_uses_idea_bundle_keys_in_english(cx: &mut TestAppContext) 
                 .try_find("settings-accessibility-color-blindness-comment")
                 .is_some()
         );
-        assert_eq!(
-            keyide_ui::api::host::host_application(cx)
-                .unwrap()
-                .i18n()
-                .text_or_key_in_bundle("messages.UIBundle", "color.blindness.checkbox.comment"),
-            "Requires restart. For protanopia and deuteranopia."
-        );
         assert!(
             window
                 .try_find("settings-accessibility-support-screen-readers-comment")
                 .is_some()
-        );
-        assert_eq!(
-            keyide_ui::api::host::host_application(cx)
-                .unwrap()
-                .i18n()
-                .text_or_key_in_bundle("messages.IdeBundle", "sound.signal.group.events"),
-            "Events"
         );
     })
     .unwrap();

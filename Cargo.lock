@@ -5821,11 +5821,14 @@ dependencies = [
  "keyide-tasks",
  "lsp-types",
  "notify",
+ "roxmltree",
  "serde",
  "serde_json",
+ "sys-locale",
  "tempfile",
  "ureq",
  "url",
+ "zip 8.6.0",
 ]
 
 [[package]]

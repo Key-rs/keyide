@@ -44,7 +44,7 @@ REVIEWED = {
         "unsupported transport error, not a settings control",
     ("ui/core/src/actions/keymap.rs", "键位 {} 指向未实现的动作 {}"):
         "reports a real rejected shortcut binding",
-    ("products/idea/resources/i18n/idea/IdeBundle.properties",
+    ("platform/i18n/base/messages/IdeBundle.properties",
      "Hide classes where the method is not implemented legally"): "implementation search filter",
 }
 
@@ -140,7 +140,14 @@ def main():
         for file in src.rglob("*.rs")
         if production_rust(file.relative_to(src))
     })
-    bundles = sorted(path.relative_to(ROOT) for path in ROOT.glob("products/*/resources/i18n/**/*.properties"))
+    bundles = sorted(
+        path.relative_to(ROOT)
+        for pattern in (
+            "platform/i18n/base/messages/*.properties",
+            "platform/i18n/keyide/**/*.properties",
+        )
+        for path in ROOT.glob(pattern)
+    )
     reviewed = unresolved = 0
     for paths, extract in ((rust, rust_literals), (bundles, property_values)):
         for path in paths:

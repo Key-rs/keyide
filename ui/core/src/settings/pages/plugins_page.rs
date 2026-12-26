@@ -62,7 +62,7 @@ pub(super) struct PluginsPage {
     selection: Option<&'static str>,
     filter: StatusFilter,
     filter_open: bool,
-    expanded: [bool; 2],
+    expanded: [bool; 3],
     pending_enabled: BTreeMap<&'static str, bool>,
     _search_subscription: Subscription,
 }
@@ -86,7 +86,7 @@ pub(super) fn init_page(
             selection: None,
             filter: StatusFilter::All,
             filter_open: false,
-            expanded: [false; 2],
+            expanded: [false; 3],
             pending_enabled: BTreeMap::new(),
             _search_subscription: search_subscription,
         }
@@ -340,6 +340,11 @@ impl OwnedPageState for PluginsPage {
             .or_else(|| visible.first().copied());
         let sections = [
             (
+                PluginOrigin::LanguagePack,
+                super::tr(cx, "keyide.plugins.language_packs"),
+                "settings-plugins-show-language-packs",
+            ),
+            (
                 PluginOrigin::Runtime,
                 tr_bundle(cx, BUNDLE, "plugin.manager.tab.installed"),
                 "settings-plugins-show-installed",
@@ -484,6 +489,13 @@ impl OwnedPageState for PluginsPage {
             PluginOrigin::Builtin => {
                 builtin_plugin_card(entry, !enabled(entry), disabled.contains(entry.id.0), cx)
             }
+            PluginOrigin::LanguagePack => language_pack_card(
+                entry,
+                application,
+                !enabled(entry),
+                disabled.contains(entry.id.0),
+                cx,
+            ),
             PluginOrigin::Runtime => service
                 .descriptor(entry.id.0)
                 .map(|descriptor| {
@@ -561,6 +573,88 @@ impl OwnedPageState for PluginsPage {
     }
 }
 
+fn language_pack_card(
+    entry: &CatalogDescriptor,
+    application: &Application,
+    user_disabled: bool,
+    saved_disabled: bool,
+    cx: &mut Context<PluginsPage>,
+) -> AnyElement {
+    let Some(s) = crate::api::design::current_settings(cx) else {
+        return div().into_any_element();
+    };
+    let id = entry.id.0;
+    let pack = application
+        .i18n()
+        .language_packs()
+        .into_iter()
+        .find(|pack| pack.id == id);
+    let status_label = if user_disabled {
+        super::tr(cx, "keyide.plugins.status.disabled")
+    } else {
+        super::tr(cx, "keyide.plugins.status.enabled")
+    };
+    let source = pack.as_ref().map(|pack| {
+        if pack.bundled {
+            super::tr(cx, "keyide.plugins.language_pack.bundled")
+        } else {
+            super::tr(cx, "keyide.plugins.language_pack.installed")
+        }
+    });
+    let mut lines: Vec<AnyElement> = vec![
+        key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-language-status-{id}")),
+            &super::tr(cx, "keyide.plugins.field.status"),
+            &status_label,
+        ),
+        key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-language-version-{id}")),
+            &super::tr(cx, "keyide.plugins.field.version"),
+            &entry.version,
+        ),
+    ];
+    if let Some(pack) = &pack {
+        lines.push(key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-language-locale-{id}")),
+            &super::tr(cx, "keyide.plugins.field.locale"),
+            &format!("{} ({})", pack.display_name, pack.locale),
+        ));
+        if let Some(source) = source {
+            lines.push(key_value_line(
+                &s,
+                SharedString::from(format!("settings-plugin-language-source-{id}")),
+                &super::tr(cx, "keyide.plugins.field.source"),
+                &source,
+            ));
+        }
+    }
+    let label = if user_disabled {
+        super::tr(cx, "keyide.plugins.action.enable")
+    } else {
+        super::tr(cx, "keyide.plugins.action.disable")
+    };
+    let actions = vec![host_button(
+        &s,
+        SharedString::from(format!("settings-plugin-language-toggle-{id}")),
+        label,
+        move |state, _| state.toggle_plugin(id, user_disabled, !saved_disabled),
+        cx,
+    )];
+    lines.push(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(div().flex().flex_row().gap_2().children(actions))
+            .into_any_element(),
+    );
+    plugin_details(&s, &entry.name, None, lines)
+}
+
 fn builtin_plugin_card(
     descriptor: &CatalogDescriptor,
     user_disabled: bool,
@@ -572,15 +666,16 @@ fn builtin_plugin_card(
     };
     let manifest_disabled = !descriptor.enabled;
     let status_label = if manifest_disabled {
-        "已禁用（清单）"
+        super::tr(cx, "keyide.plugins.status.manifest_disabled")
     } else if user_disabled {
-        "已禁用"
+        super::tr(cx, "keyide.plugins.status.disabled")
     } else {
-        "已启用"
+        super::tr(cx, "keyide.plugins.status.enabled")
     };
     let id = descriptor.id.0;
+    let optional_suffix = super::tr(cx, "keyide.plugins.optional");
     let dependencies = if descriptor.dependencies.is_empty() {
-        "无".to_string()
+        super::tr(cx, "keyide.plugins.none").to_string()
     } else {
         descriptor
             .dependencies
@@ -588,7 +683,7 @@ fn builtin_plugin_card(
             .map(|dependency| {
                 let mut text = dependency.id.0.to_string();
                 if dependency.optional {
-                    text.push_str("（可选）");
+                    text.push_str(&optional_suffix);
                 }
                 match (&dependency.min_version, &dependency.max_version) {
                     (Some(min), Some(max)) => text.push_str(&format!(" [{min}, {max}]")),
@@ -599,25 +694,26 @@ fn builtin_plugin_card(
                 text
             })
             .collect::<Vec<_>>()
-            .join("、")
+            .join(", ")
     };
+    let builtin_suffix = super::tr(cx, "keyide.plugins.builtin_suffix");
     let mut lines = vec![
         key_value_line(
             &s,
             SharedString::from(format!("settings-plugin-builtin-status-{id}")),
-            "状态",
-            status_label,
+            &super::tr(cx, "keyide.plugins.field.status"),
+            &status_label,
         ),
         key_value_line(
             &s,
             SharedString::from(format!("settings-plugin-builtin-meta-{id}")),
-            "版本",
-            &format!("{} · 内置", descriptor.version),
+            &super::tr(cx, "keyide.plugins.field.version"),
+            &format!("{}{}", descriptor.version, builtin_suffix),
         ),
         key_value_line(
             &s,
             SharedString::from(format!("settings-plugin-builtin-deps-{id}")),
-            "依赖",
+            &super::tr(cx, "keyide.plugins.field.dependencies"),
             &dependencies,
         ),
     ];
@@ -625,7 +721,7 @@ fn builtin_plugin_card(
         lines.push(key_value_line(
             &s,
             SharedString::from(format!("settings-plugin-builtin-diagnostic-{id}")),
-            "诊断",
+            &super::tr(cx, "keyide.plugins.field.diagnostic"),
             error,
         ));
     }
@@ -633,7 +729,11 @@ fn builtin_plugin_card(
         let actions = vec![host_button(
             &s,
             SharedString::from(format!("settings-plugin-builtin-toggle-{id}")),
-            if user_disabled { "启用" } else { "禁用" },
+            if user_disabled {
+                super::tr(cx, "keyide.plugins.action.enable")
+            } else {
+                super::tr(cx, "keyide.plugins.action.disable")
+            },
             move |state, _| state.toggle_plugin(id, user_disabled, !saved_disabled),
             cx,
         )];
@@ -666,21 +766,22 @@ fn plugin_card(
     let status = snapshot.as_ref().map(|host| host.status.clone());
     let manifest_disabled = !descriptor.enabled;
     let status_label = if manifest_disabled {
-        "已禁用（清单）"
+        super::tr(cx, "keyide.plugins.status.manifest_disabled")
     } else if user_disabled {
-        "已禁用"
+        super::tr(cx, "keyide.plugins.status.disabled")
     } else {
-        status_label(status.as_ref())
+        status_label(status.as_ref(), cx)
     };
     let managed = crate::api::host::settings_host(cx)
         .is_some_and(|host| host.plugin_is_managed(cx, &descriptor.id));
     let plugin_id = descriptor.id.clone();
 
     let meta = format!(
-        "{} · schema v{} · API v{} · 启动: {} {}",
+        "{} · schema v{} · API v{} · {} {} {}",
         descriptor.version,
         descriptor.schema_version,
         descriptor.api_version,
+        super::tr(cx, "keyide.plugins.label.startup"),
         descriptor.entry.program,
         descriptor.entry.args.join(" ")
     );
@@ -689,27 +790,32 @@ fn plugin_card(
         .iter()
         .map(|rule| rule.display_label())
         .collect::<Vec<_>>()
-        .join("；");
+        .join("; ");
     let static_counts = descriptor.static_contribution_counts();
     let static_summary = format!(
-        "命令 {} · 设置 {} · 语言 {} · 文件类型 {} · 调试适配器 {}",
+        "{} {} · {} {} · {} {} · {} {} · {} {}",
+        super::tr(cx, "keyide.plugins.summary.commands"),
         static_counts.commands,
+        super::tr(cx, "keyide.plugins.summary.settings"),
         static_counts.settings,
+        super::tr(cx, "keyide.plugins.summary.languages"),
         static_counts.languages,
+        super::tr(cx, "keyide.plugins.summary.file_types"),
         static_counts.file_types,
+        super::tr(cx, "keyide.plugins.summary.debug_adapters"),
         static_counts.debug_adapters
     );
     let mut lines: Vec<AnyElement> = vec![
         key_value_line(
             &s,
             SharedString::from(format!("settings-plugin-status-{}", descriptor.id)),
-            "状态",
-            status_label,
+            &super::tr(cx, "keyide.plugins.field.status"),
+            &status_label,
         ),
         key_value_line(
             &s,
             SharedString::from(format!("settings-plugin-meta-{}", descriptor.id)),
-            "版本",
+            &super::tr(cx, "keyide.plugins.field.version"),
             meta.trim_end(),
         ),
     ];
@@ -717,13 +823,13 @@ fn plugin_card(
         lines.push(key_value_line(
             &s,
             SharedString::from(format!("settings-plugin-activation-{}", descriptor.id)),
-            "激活方式",
+            &super::tr(cx, "keyide.plugins.field.activation"),
             activation.as_str(),
         ));
         lines.push(key_value_line(
             &s,
             SharedString::from(format!("settings-plugin-static-{}", descriptor.id)),
-            "静态贡献",
+            &super::tr(cx, "keyide.plugins.field.static_contributions"),
             &static_summary,
         ));
     }
@@ -731,7 +837,7 @@ fn plugin_card(
         lines.push(key_value_line(
             &s,
             SharedString::from(format!("settings-plugin-update-{}", descriptor.id)),
-            "更新",
+            &super::tr(cx, "keyide.plugins.field.update"),
             &format!("{} → {}", update.from_version, update.to_version),
         ));
     }
@@ -745,35 +851,46 @@ fn plugin_card(
         lines.push(key_value_line(
             &s,
             SharedString::from(format!("settings-plugin-permissions-{}", descriptor.id)),
-            "权限",
+            &super::tr(cx, "keyide.plugins.field.permissions"),
             &permissions,
         ));
     }
     if let Some(snapshot) = &snapshot {
         let mut details = format!(
-            "命令 {} · 设置 {} · 语言 {} · 调试适配器 {}",
+            "{} {} · {} {} · {} {} · {} {}",
+            super::tr(cx, "keyide.plugins.summary.commands"),
             snapshot.command_count,
+            super::tr(cx, "keyide.plugins.summary.settings"),
             snapshot.setting_count,
+            super::tr(cx, "keyide.plugins.summary.languages"),
             snapshot.language_count,
+            super::tr(cx, "keyide.plugins.summary.debug_adapters"),
             snapshot.debug_adapter_count
         );
         if snapshot.file_type_count > 0 {
-            details = format!("{details} · 文件类型 {}", snapshot.file_type_count);
+            details = format!(
+                "{details} · {} {}",
+                super::tr(cx, "keyide.plugins.summary.file_types"),
+                snapshot.file_type_count
+            );
         }
         if let (Some(name), Some(version)) = (&snapshot.host_name, &snapshot.host_version) {
-            details = format!("宿主 {name} {version} · {details}");
+            details = format!(
+                "{} {name} {version} · {details}",
+                super::tr(cx, "keyide.plugins.label.host")
+            );
         }
         lines.push(key_value_line(
             &s,
             SharedString::from(format!("settings-plugin-contributions-{}", descriptor.id)),
-            "贡献",
+            &super::tr(cx, "keyide.plugins.field.contributions"),
             &details,
         ));
         if let Some(last_activation) = &snapshot.last_activation {
             lines.push(key_value_line(
                 &s,
                 SharedString::from(format!("settings-plugin-last-activation-{}", descriptor.id)),
-                "最近激活",
+                &super::tr(cx, "keyide.plugins.field.last_activated"),
                 last_activation,
             ));
         }
@@ -783,18 +900,19 @@ fn plugin_card(
             .as_ref()
             .and_then(|snapshot| snapshot.last_error.clone())
     {
+        let last_error = super::tr(cx, "keyide.plugins.field.last_error").replace("{0}", &error);
         lines.push(
             div()
                 .id(SharedString::from(format!(
                     "settings-plugin-error-{}",
                     descriptor.id
                 )))
-                .aria_label(format!("最近错误：{error}"))
+                .aria_label(last_error.clone())
                 .test_support()
                 .text_size(px(12.))
                 .line_height(relative(1.5))
                 .text_color(s.text_muted)
-                .child(format!("最近错误：{error}"))
+                .child(last_error)
                 .into_any_element(),
         );
     }
@@ -804,7 +922,11 @@ fn plugin_card(
         actions.push(host_button(
             &s,
             SharedString::from(format!("settings-plugin-toggle-{}", descriptor.id)),
-            if user_disabled { "启用" } else { "禁用" },
+            if user_disabled {
+                super::tr(cx, "keyide.plugins.action.enable")
+            } else {
+                super::tr(cx, "keyide.plugins.action.disable")
+            },
             move |state, _| state.toggle_plugin(id, user_disabled, !saved_disabled),
             cx,
         ));
@@ -814,11 +936,11 @@ fn plugin_card(
             &s,
             SharedString::from(format!("settings-plugin-restart-{}", descriptor.id)),
             if status == Some(HostStatus::Failed) {
-                "重试"
+                super::tr(cx, "keyide.plugins.action.retry")
             } else if managed || status == Some(HostStatus::Running) {
-                "重启"
+                super::tr(cx, "keyide.plugins.action.restart")
             } else {
-                "启动"
+                super::tr(cx, "keyide.plugins.action.start")
             },
             {
                 let plugin_id = plugin_id.clone();
@@ -834,7 +956,7 @@ fn plugin_card(
             actions.push(host_button(
                 &s,
                 SharedString::from(format!("settings-plugin-stop-{}", descriptor.id)),
-                "停止",
+                super::tr(cx, "keyide.plugins.action.stop"),
                 {
                     let plugin_id = plugin_id.clone();
                     move |_, cx| {
@@ -919,13 +1041,14 @@ fn key_value_line(s: &Settings, id: SharedString, label: &str, value: &str) -> A
 fn host_button(
     s: &Settings,
     id: SharedString,
-    text: &'static str,
+    text: impl Into<SharedString>,
     action: impl Fn(&mut PluginsPage, &mut App) + 'static,
     cx: &mut Context<PluginsPage>,
 ) -> AnyElement {
+    let text: SharedString = text.into();
     div()
         .id(id)
-        .aria_label(text)
+        .aria_label(text.clone())
         .test_support()
         .h(px(28.))
         .min_w(px(64.))
@@ -948,12 +1071,13 @@ fn host_button(
         .into_any_element()
 }
 
-fn status_label(status: Option<&HostStatus>) -> &'static str {
-    match status {
-        Some(HostStatus::Inactive) | None => "未激活",
-        Some(HostStatus::Starting) => "启动中",
-        Some(HostStatus::Running) => "运行中",
-        Some(HostStatus::Failed) => "失败",
-        Some(HostStatus::Stopped) => "已停止",
-    }
+fn status_label(status: Option<&HostStatus>, cx: &App) -> gpui_kit::SharedString {
+    let key = match status {
+        Some(HostStatus::Inactive) | None => "keyide.plugins.host.inactive",
+        Some(HostStatus::Starting) => "keyide.plugins.host.starting",
+        Some(HostStatus::Running) => "keyide.plugins.host.running",
+        Some(HostStatus::Failed) => "keyide.plugins.host.failed",
+        Some(HostStatus::Stopped) => "keyide.plugins.host.stopped",
+    };
+    super::tr(cx, key)
 }

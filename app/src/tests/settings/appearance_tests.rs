@@ -10,7 +10,8 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, IntoElement, Render, TestAppContext, Window, div, px, size,
 };
 use keyide_ui::api::design::appearance::{
-    available_icon_themes, available_themes, current_language, set_language, set_theme,
+    available_icon_themes, available_themes, current_language, language_restart_required,
+    selected_language, set_language, set_theme,
 };
 
 struct Harness {
@@ -295,27 +296,37 @@ fn appearance_page_switches_theme_icon_syntax_language_and_reflows_text(cx: &mut
             "dark"
         );
     });
+    let active_before = current_language(&application);
     cx.update(|cx| {
         keyide_ui::api::design::appearance::set_icon_theme(&application, None, cx).unwrap();
-        set_language(&application, Some("en-US"), cx).unwrap();
+        let selection = set_language(&application, Some("en"), cx).unwrap();
+        assert_eq!(selection.selected_locale.as_str(), "en");
     });
-    assert_eq!(current_language(&application), "en-US");
-    cx.read(|cx| {
-        assert_eq!(super::tr(cx, "settings.appearance.theme").as_ref(), "Theme");
-    });
-    let tree = super::catalog::build_tree(Some(&application));
-    let look_feel = super::tree::find(&tree, "look-feel").expect("look-feel");
-    assert_eq!(look_feel.title, "Appearance");
-    assert!(look_feel.description.contains("UI theme"));
+    assert_eq!(selected_language(&application), "en");
+    assert_eq!(
+        current_language(&application),
+        active_before,
+        "重启前语言不变"
+    );
+    assert!(language_restart_required(&application));
+    let root = keyide_platform::i18n::bundled_i18n_root().expect("平台语言资源");
+    let restarted = keyide_platform::i18n::I18nService::new();
+    restarted.bootstrap(application.config_dir(), &root, &[], None, Some("en-US"));
+    assert_eq!(
+        restarted.text_or_key_in_bundle("messages.IdeBundle", "title.appearance"),
+        "Appearance"
+    );
+    assert_eq!(restarted.locale(), "en");
 
     cx.update(|cx| {
         set_theme(&application, "IDEA Islands Dark", cx).unwrap();
-        set_language(&application, None, cx).unwrap();
+        set_language(&application, Some(&active_before), cx).unwrap();
         keyide_ui::api::design::appearance::set_syntax_theme(&application, None, cx).unwrap();
     });
     cx.read(|cx| {
         assert_eq!(cx.theme().mode, ThemeMode::Dark);
-        assert_eq!(current_language(&application), "zh-CN");
+        assert_eq!(current_language(&application), active_before);
+        assert!(!language_restart_required(&application));
         assert_eq!(crate::theme::theme(cx).name, "IDEA Islands Dark");
         assert!(available_themes(cx).len() >= 2);
         assert!(
@@ -323,7 +334,6 @@ fn appearance_page_switches_theme_icon_syntax_language_and_reflows_text(cx: &mut
                 .iter()
                 .any(|(id, _, _)| id == "dark")
         );
-        assert_eq!(super::tr(cx, "settings.appearance.theme").as_ref(), "主题");
     });
 }
 

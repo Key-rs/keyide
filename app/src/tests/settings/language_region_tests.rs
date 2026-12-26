@@ -75,6 +75,12 @@ fn open_language_region_window(
     }
     let root = base.join("project");
     let config = base.join("config");
+    std::fs::create_dir_all(config.join("options")).unwrap();
+    std::fs::write(
+        config.join("options/ide.general.xml"),
+        "<application><component name=\"LocalizationStateService\"><option name=\"selectedLocale\" value=\"zh-CN\" /></component></application>",
+    )
+    .unwrap();
     std::fs::create_dir_all(&root).unwrap();
     cx.update(|cx| {
         crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配");
@@ -117,31 +123,41 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
                 .try_find("settings-language-region-language-more")
                 .is_some()
         );
-        window.click("settings-language-region-language-en-US", cx);
+    })
+    .unwrap();
+    // 更多语言打开插件页（语言包入口），再回到语言和区域页。
+    cx.update_window(handle, |_, window, cx| {
+        window.click("settings-language-region-language-more", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("settings-plugins-page").is_some(),
+            "更多语言应打开插件页"
+        );
+        view.update(cx, |view, cx| {
+            view.select_page("system-settings.language-region", true, cx);
+            cx.notify();
+        });
+        window.render_frame(cx);
+        window.click("settings-language-region-language", cx);
+        window.render_frame(cx);
+        window.click("settings-language-region-language-en", cx);
         window.render_frame(cx);
         assert_eq!(
             pages_entity
                 .read(cx)
                 .language_region_value("language", cx)
                 .as_deref(),
-            Some("en-US")
+            Some("en")
         );
         assert!(pages_entity.read(cx).language_region_is_dirty(cx));
-
-        // 更多语言提示。
-        window.click("settings-language-region-language", cx);
-        window.render_frame(cx);
-        window.click("settings-language-region-language-more", cx);
-        window.render_frame(cx);
-        let message = window
-            .find("settings-message")
-            .label()
-            .unwrap_or_default()
-            .to_string();
-        assert!(
-            message.contains("Language Pack"),
-            "更多语言应提示插件页 Language Pack：{message}"
-        );
 
         // 区域下拉选择欧洲。
         window.click("settings-language-region-region", cx);
@@ -178,16 +194,33 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
         window.render_frame(cx);
     })
     .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.simulate_keystrokes(handle, "escape");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    cx.run_until_parked();
     cx.read(|cx| {
         assert!(!pages_entity.read(cx).language_region_is_dirty(cx));
     });
     let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
-    assert_eq!(current_language(&application), "en-US");
+    assert_eq!(
+        keyide_ui::api::design::appearance::selected_language(&application),
+        "en"
+    );
+    assert_eq!(current_language(&application), "zh-CN", "重启前仍为中文");
+    assert!(keyide_ui::api::design::appearance::language_restart_required(&application));
     assert!(
         available_languages(&application)
             .iter()
             .any(|locale| locale == "zh-CN")
     );
+    let xml =
+        std::fs::read_to_string(application.config_dir().join("options/ide.general.xml")).unwrap();
+    assert!(xml.contains("name=\"selectedLocale\" value=\"en\""));
     let settings = application.settings_service();
     assert_eq!(
         settings
@@ -237,6 +270,7 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
     .unwrap();
     let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     assert_eq!(current_language(&application), "zh-CN");
+    assert!(!keyide_ui::api::design::appearance::language_restart_required(&application));
     let (handle2, _view2, pages2) = add_language_region_window(cx, 1040., 760.);
     cx.update_window(handle2, |_, window, cx| {
         window.render_frame(cx);

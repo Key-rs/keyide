@@ -130,15 +130,15 @@ fn title_bar_home_switcher_matches_idea_sections_and_reopens_a_recent_project(
         assert_eq!(panel.origin.y, px(40.));
         assert_eq!(
             window.find("titlebar-project-menu-new-submenu").label(),
-            Some("New…")
+            Some("新建…")
         );
         assert_eq!(
             window.find("titlebar-project-menu-open").label(),
-            Some("Open…")
+            Some("打开(O)…")
         );
         assert_eq!(
             window.find("titlebar-project-menu-clone").label(),
-            Some("Clone Repository…")
+            Some("克隆仓库")
         );
         assert_eq!(
             window.find("titlebar-project-menu-home").label(),
@@ -201,7 +201,7 @@ fn title_bar_project_switcher_lists_open_projects_and_home_from_a_project_window
         window.render_frame(cx);
         assert_eq!(
             window.find("titlebar-project-menu-new-project").label(),
-            Some("New Project…")
+            Some("新建项目…")
         );
         assert_eq!(
             window.find("titlebar-project-menu-home").label(),

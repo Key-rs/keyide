@@ -82,10 +82,10 @@ fn collect_action_ids(nodes: &[Node], out: &mut HashSet<ActionId>) {
     }
 }
 
-fn build_group(group: &Group, children: Vec<Node>) -> Node {
+fn build_group(group: &Group, children: Vec<Node>, cx: &App) -> Node {
     Node::Submenu {
         id: group.id.clone(),
-        title: group.title.clone(),
+        title: localize_action_text(cx, &group.id, &group.title, true),
         icon: group.icon.clone(),
         enabled: rules::group_enabled(group),
         children,
@@ -103,7 +103,7 @@ fn build_inline(group: &Group, place: Place, cx: &App) -> Vec<Node> {
         if children.is_empty() && !table_empty_top_slot {
             Vec::new()
         } else {
-            vec![build_group(group, children)]
+            vec![build_group(group, children, cx)]
         }
     } else {
         build_members(&group.children, place, cx)
@@ -125,7 +125,7 @@ fn build_members(members: &[Member], place: Place, cx: &App) -> Vec<Node> {
                 let shortcut = entry.and_then(|entry| entry.shortcut.clone());
                 vec![Node::Item {
                     id: entry_id.clone(),
-                    title: p.text,
+                    title: localize_action_text(cx, entry_id, &p.text, false),
                     icon,
                     shortcut,
                     enabled: p.enabled,
@@ -137,6 +137,59 @@ fn build_members(members: &[Member], place: Place, cx: &App) -> Vec<Node> {
         })
         .collect();
     tidy_nodes(nodes)
+}
+
+fn localize_action_text(
+    cx: &App,
+    id: &ActionId,
+    fallback: &SharedString,
+    group: bool,
+) -> SharedString {
+    let Some(application) = crate::host::host_application(cx) else {
+        return fallback.clone();
+    };
+    let prefixes: [&str; 2] = if group {
+        ["group", "action"]
+    } else {
+        ["action", "group"]
+    };
+    for prefix in prefixes {
+        let key = format!("{prefix}.{}.text", id.as_str());
+        for bundle in [
+            "messages.ActionsBundle",
+            "messages.LocalHistoryBundle",
+            "messages.VcsBundle",
+            "messages.IdeBundle",
+        ] {
+            if let Some(text) = application.i18n().text_in_bundle(Some(bundle), &key) {
+                return strip_mnemonics(&text).into();
+            }
+        }
+    }
+    let menu_key = format!("menu.{}", id.as_str());
+    if let Some(text) = application
+        .i18n()
+        .text_in_bundle(Some("messages.KeyideBundle"), &menu_key)
+    {
+        return strip_mnemonics(&text).into();
+    }
+    fallback.clone()
+}
+
+fn strip_mnemonics(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '_' {
+            if chars.peek() == Some(&'_') {
+                out.push('_');
+                chars.next();
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out
 }
 
 /// 产出端的第二次整理：去首/连续/尾分隔线。

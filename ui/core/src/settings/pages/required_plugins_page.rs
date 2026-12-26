@@ -278,7 +278,9 @@ fn plugin_choices(
     let mut choices: Vec<(String, String)> = Vec::new();
     if let Some(application) = application {
         let catalog = application.extension_hosts().unified_catalog(application);
-        for descriptor in catalog.descriptors() {
+        for descriptor in catalog.descriptors().iter().filter(|descriptor| {
+            descriptor.origin != keyide_platform::plugin::PluginOrigin::LanguagePack
+        }) {
             let id = descriptor.id.0.to_string();
             if choices.iter().any(|(existing, _)| existing == &id) {
                 continue;
@@ -308,6 +310,9 @@ fn plugin_display_name(application: Option<&Application>, plugin_id: &str) -> St
                 .unified_catalog(application)
                 .descriptors()
                 .iter()
+                .filter(|descriptor| {
+                    descriptor.origin != keyide_platform::plugin::PluginOrigin::LanguagePack
+                })
                 .find(|descriptor| descriptor.id.0 == plugin_id)
                 .map(|descriptor| descriptor.name.clone())
         })

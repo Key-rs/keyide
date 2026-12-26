@@ -510,16 +510,19 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
 
 ## IDEA-compatible English message resources (2026-12-23)
 
-- `products/idea/resources/i18n/idea/` contains English `.properties` message bundles copied from
+- `platform/i18n/base/messages/` contains English `.properties` message bundles copied from
   the `Key-rs/programs` workspace's read-only `_ref/intellij-community` checkout at revision
-  `7f5226889`. Sources: platform `IdeBundle`, `UIBundle`, `ApplicationBundle`,
-  `PlatformEditorBundle`, `DiffBundle`, `XDebuggerBundle`, and `VcsBundle`. The Community source
+  `7f5226889` plus matching resources from the local IntelliJ IDEA installation. Sources include
+  platform `IdeBundle`, `UIBundle`, `ApplicationBundle`, `PlatformEditorBundle`, `DiffBundle`,
+  `XDebuggerBundle`, `VcsBundle`, `ActionsBundle`, `LanguageAndRegionBundle`,
+  `NonModalWelcomeScreenBundle`, and `LocalHistoryBundle`. The Community source
   files are Apache-2.0; preserve their `bundle:key` identity and this attribution when adapting
   translations. The properties loader handles Java escapes and continuation lines.
-- The separate local `localization-zh` plugin is JetBrains-vendored and exposes no standalone
-  license or redistribution grant in the inspected jar. No file from that plugin is copied into
-  this project. Chinese strings in qualified Community keys are keyide-authored translations;
-  English values come from the Apache-2.0 Community source bundles.
+- `platform/i18n/plugins/localization-zh/lib/localization-zh.jar` is the JetBrains bundled
+  Chinese language pack (`com.intellij.zh`, `languageBundle locale="zh-CN"`), loaded as a
+  read-only data plugin. `platform/i18n/keyide/zh-CN/KeyideBundle_zh_CN.properties` is the
+  keyide-authored overlay for strings absent from the official pack. English fallback values
+  come from the Apache-2.0 Community source bundles in `platform/i18n/base/messages/`.
 - Locale compatibility uses the IntelliJ `LocalizationStateService` component and
   `selectedLocale` option in `options/ide.general.xml`, but the file is written only under keyide's
   own config directory. The user's IDEA configuration directory is not read or modified.

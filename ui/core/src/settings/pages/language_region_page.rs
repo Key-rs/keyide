@@ -27,39 +27,52 @@ const PREFIX: &str =
     keyide_platform::product_settings_key_prefix!("system-settings.language-region");
 const REGION_KEY: &str = "region";
 const DEFAULT_REGION: &str = "china";
+const IDE_BUNDLE: &str = "messages.IdeBundle";
+const LANG_BUNDLE: &str = "messages.LanguageAndRegionBundle";
 
-/// 区域枚举（顺序/外部名/中文标题与 `Region.java` + IdeBundle 中文一致）。
-const REGIONS: [(&str, &str); 7] = [
-    ("africa", "非洲"),
-    ("americas", "美洲"),
-    ("apac", "亚洲(中国大陆除外)"),
-    ("china", "中国大陆"),
-    ("europe", "欧洲"),
-    ("middle_east", "中东"),
-    ("oceania", "大洋洲"),
+/// 区域枚举（顺序与 `Region.java` 一致；显示名取自官方 `LanguageAndRegionBundle`）。
+const REGIONS: [&str; 7] = [
+    "africa",
+    "americas",
+    "apac",
+    "china",
+    "europe",
+    "middle_east",
+    "oceania",
 ];
 
 fn region_storage_key() -> String {
     format!("{PREFIX}.{REGION_KEY}")
 }
 
-fn region_label(code: &str) -> &'static str {
-    if code == "not_set" {
-        return "未指定";
+fn region_key(code: &str) -> &'static str {
+    match code {
+        "africa" => "title.region.africa",
+        "americas" => "title.region.america",
+        "apac" => "title.region.asia",
+        "europe" => "title.region.europe",
+        "middle_east" => "title.region.middle_east",
+        "oceania" => "title.region.oceania",
+        "not_set" => "title.region.not_set",
+        _ => "title.region.china",
     }
-    REGIONS
-        .iter()
-        .find(|(id, _)| *id == code)
-        .map(|(_, label)| *label)
-        .unwrap_or("中国大陆")
 }
 
-fn locale_label(locale: &str) -> &'static str {
-    match locale {
-        "zh-CN" => "简体中文",
-        "en-US" => "English",
-        _ => "English",
-    }
+fn region_label(cx: &App, code: &str) -> gpui_kit::SharedString {
+    super::tr_bundle(cx, LANG_BUNDLE, region_key(code))
+}
+
+fn locale_label(application: Option<&Application>, locale: &str) -> gpui_kit::SharedString {
+    application
+        .and_then(|application| application.i18n().display_name(locale))
+        .unwrap_or_else(|| {
+            if locale.starts_with("en") {
+                "English".to_string()
+            } else {
+                locale.to_string()
+            }
+        })
+        .into()
 }
 
 fn register_schema(settings: Option<&SettingsService>) {
@@ -88,13 +101,13 @@ fn load_values(
     let mut region = DEFAULT_REGION.to_string();
     if let Some(settings) = settings
         && let Ok(Value::String(stored)) = settings.get_raw(&region_storage_key())
-        && (stored == "not_set" || REGIONS.iter().any(|(id, _)| *id == stored))
+        && (stored == "not_set" || REGIONS.contains(&stored.as_str()))
     {
         region = stored;
     }
     let language = application
-        .map(crate::api::design::appearance::current_language)
-        .unwrap_or_else(|| "zh-CN".to_string());
+        .map(crate::api::design::appearance::selected_language)
+        .unwrap_or_else(|| "en".to_string());
     (region, language)
 }
 
@@ -175,22 +188,18 @@ impl LanguageRegionUiState {
 
     fn language_region_more_languages(&mut self, cx: &mut Context<Self>) {
         self.open_menu = None;
-        show_message(
-            &self.view,
-            "可在 插件 设置中搜索 Language Pack 安装更多界面语言",
-            cx,
-        );
+        let view = self.view.clone();
+        cx.defer(move |cx| {
+            if let Some(view) = view.upgrade() {
+                view.update(cx, |view, cx| view.select_page("plugins", true, cx));
+            }
+        });
     }
 
     fn language_region_show_help(&mut self, cx: &mut Context<Self>) {
-        show_message(
-            &self.view,
-            &format!(
-                "区域设置文档: {}",
-                super::tr(cx, "settings.language_region.help_url")
-            ),
-            cx,
-        );
+        let text = super::tr(cx, "keyide.language_region.help_prefix")
+            .replace("{0}", &super::tr(cx, "settings.language_region.help_url"));
+        show_message(&self.view, &text, cx);
     }
 
     fn value(&self, key: &str) -> Option<String> {
@@ -204,7 +213,7 @@ impl LanguageRegionUiState {
     fn language_region_combo(
         &self,
         id: &'static str,
-        label: &'static str,
+        label: gpui_kit::SharedString,
         menu: OpenMenu,
         width: f32,
         s: &Settings,
@@ -212,10 +221,9 @@ impl LanguageRegionUiState {
     ) -> AnyElement {
         let open = self.open_menu == Some(menu);
         let mut col = div().relative().w(px(width)).flex().flex_col();
-        let label_for_click = label;
         let combo = controls::combo_box(
             id,
-            label_for_click,
+            label,
             None,
             width,
             true,
@@ -267,19 +275,43 @@ impl OwnedPageState for LanguageRegionUiState {
         application: Option<&Application>,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        let mut restart_required = false;
         if let Some(application) = application
             && self.language != self.baseline_language
         {
-            crate::api::design::appearance::set_language(application, Some(&self.language), cx)?;
+            let selection = crate::api::design::appearance::set_language(
+                application,
+                Some(&self.language),
+                cx,
+            )?;
+            restart_required = selection.restart_required;
         }
         self.mark_saved(cx);
+        if restart_required {
+            let title = super::tr_bundle(cx, LANG_BUNDLE, "title.language.and.region").to_string();
+            let message = super::tr(cx, "keyide.restart.message").to_string();
+            let confirm = super::tr(cx, "keyide.restart.action").to_string();
+            let cancel = super::tr(cx, "keyide.restart.cancel").to_string();
+            crate::api::dialogs::open_confirm(
+                cx,
+                keyide_platform::dialogs::DialogRequest::confirm(title, message, confirm, cancel),
+                |cx| match keyide_platform::restart::relaunch_current_process() {
+                    Ok(()) => cx.quit(),
+                    Err(error) => keyide_platform::debug_log::error(error),
+                },
+            );
+        }
         Ok(())
     }
 
     fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
         let state = self;
-        let language_text = locale_label(&state.language);
-        let region_text = region_label(&state.region);
+        let language_text = locale_label(state.application.as_ref(), &state.language);
+        let region_text = region_label(cx, &state.region);
+        let restart_required = state
+            .application
+            .as_ref()
+            .is_some_and(crate::api::design::appearance::language_restart_required);
         let language_combo = self.language_region_combo(
             "settings-language-region-language",
             language_text,
@@ -297,7 +329,7 @@ impl OwnedPageState for LanguageRegionUiState {
             cx,
         );
 
-        let label = |text: &'static str| {
+        let label = |text: gpui_kit::SharedString| {
             div()
                 .w(px(66.))
                 .flex_none()
@@ -314,7 +346,7 @@ impl OwnedPageState for LanguageRegionUiState {
             .flex()
             .items_center()
             .h(px(28.))
-            .child(label("语言:"))
+            .child(label(super::tr_bundle(cx, IDE_BUNDLE, "combobox.language")))
             .child(language_combo)
             .child(div().w(px(14.)).flex_none())
             .child(
@@ -326,14 +358,19 @@ impl OwnedPageState for LanguageRegionUiState {
                     .text_size(px(12.))
                     .line_height(px(15.))
                     .text_color(s.text_secondary)
-                    .child("需要重新启动"),
+                    .child(super::tr_bundle(
+                        cx,
+                        IDE_BUNDLE,
+                        "ide.restart.required.comment",
+                    ))
+                    .when(restart_required, |badge| badge.text_color(s.link)),
             );
 
         let region_row = div()
             .flex()
             .items_center()
             .h(px(28.))
-            .child(label("区域:"))
+            .child(label(super::tr_bundle(cx, IDE_BUNDLE, "combobox.region")))
             .child(region_combo);
 
         let line = |text: &str| {
@@ -353,23 +390,24 @@ impl OwnedPageState for LanguageRegionUiState {
                 .child(div().h(px(15.)).flex().items_start().child(line(
                     super::tr(cx, "settings.language_region.hint_line_1").as_ref(),
                 )))
-                .child(
-                    div()
-                        .h(px(15.))
-                        .flex()
-                        .items_start()
-                        .child(line("其他针对特定区域的功能和链接正常工作。")),
-                )
+                .child(div().h(px(15.)).flex().items_start().child(line(
+                    super::tr(cx, "settings.language_region.hint_line_2").as_ref(),
+                )))
                 .child(
                     div()
                         .h(px(15.))
                         .flex()
                         .items_center()
-                        .child(line("需要重新启动。有关详情，请参阅"))
+                        .child(line(
+                            super::tr(cx, "settings.language_region.hint_line_3").as_ref(),
+                        ))
                         .child(
                             div()
                                 .id("settings-language-region-doc-link")
-                                .aria_label("文档")
+                                .aria_label(
+                                    super::tr_bundle(cx, IDE_BUNDLE, "combobox.region.hint.link")
+                                        .to_string(),
+                                )
                                 .test_support()
                                 .flex()
                                 .items_center()
@@ -381,7 +419,11 @@ impl OwnedPageState for LanguageRegionUiState {
                                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.language_region_show_help(cx)
                                 }))
-                                .child("文档")
+                                .child(super::tr_bundle(
+                                    cx,
+                                    IDE_BUNDLE,
+                                    "combobox.region.hint.link",
+                                ))
                                 .child(
                                     div()
                                         .text_size(px(10.))
@@ -390,7 +432,7 @@ impl OwnedPageState for LanguageRegionUiState {
                                         .child("↗"),
                                 ),
                         )
-                        .child(line("。")),
+                        .child(line(".")),
                 ),
         );
 
@@ -447,12 +489,20 @@ fn language_region_menu(
             let locales = state
                 .application
                 .as_ref()
-                .map(crate::api::design::appearance::available_languages)
-                .unwrap_or_else(|| vec!["zh-CN".to_string(), "en-US".to_string()]);
+                .map(crate::api::design::appearance::available_language_info)
+                .unwrap_or_else(|| {
+                    vec![keyide_platform::i18n::LocaleInfo {
+                        locale: keyide_platform::i18n::LocaleTag::en(),
+                        display_name: "English".to_string(),
+                        pack_id: None,
+                        bundled: false,
+                    }]
+                });
             let current = &state.language;
-            for locale in locales {
-                let selected = &locale == current;
-                let label = locale_label(&locale).to_string();
+            for info in locales {
+                let locale = info.locale.as_str().to_string();
+                let selected = locale == *current;
+                let label = info.display_name;
                 let locale_for_click = locale.clone();
                 menu_el = menu_el.child(
                     div()
@@ -481,7 +531,9 @@ fn language_region_menu(
             menu_el = menu_el.child(separator(s)).child(
                 div()
                     .id("settings-language-region-language-more")
-                    .aria_label("获取更多语言…")
+                    .aria_label(
+                        super::tr_bundle(cx, IDE_BUNDLE, "item.get.more.languages").to_string(),
+                    )
                     .test_support()
                     .h(px(24.))
                     .w_full()
@@ -496,17 +548,18 @@ fn language_region_menu(
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.language_region_more_languages(cx)
                     }))
-                    .child("获取更多语言…"),
+                    .child(super::tr_bundle(cx, IDE_BUNDLE, "item.get.more.languages")),
             );
         }
         OpenMenu::Region => {
             let current = &state.region;
-            for (code, label) in REGIONS {
+            for code in REGIONS {
                 let selected = code == current;
+                let label = region_label(cx, code);
                 menu_el = menu_el.child(
                     div()
                         .id(format!("settings-language-region-region-{code}"))
-                        .aria_label(label)
+                        .aria_label(label.clone())
                         .test_support()
                         .h(px(24.))
                         .w_full()
@@ -528,10 +581,11 @@ fn language_region_menu(
                 );
             }
             let selected = current == "not_set";
+            let not_set = region_label(cx, "not_set");
             menu_el = menu_el.child(separator(s)).child(
                 div()
                     .id("settings-language-region-region-not_set")
-                    .aria_label("未指定")
+                    .aria_label(not_set.clone())
                     .test_support()
                     .h(px(24.))
                     .w_full()
@@ -549,7 +603,7 @@ fn language_region_menu(
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.language_region_select_region("not_set", cx)
                     }))
-                    .child("未指定"),
+                    .child(not_set),
             );
         }
     }

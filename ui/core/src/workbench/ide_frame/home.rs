@@ -92,6 +92,20 @@ fn theme_caption<'a>(name: &'a str, brand: &str) -> &'a str {
         .unwrap_or(name)
 }
 
+fn ui_text(cx: &App, bundle: &str, key: &str, fallback: &str) -> gpui_kit::SharedString {
+    crate::host::host_application(cx)
+        .and_then(|application| application.i18n().text_in_bundle(Some(bundle), key))
+        .unwrap_or_else(|| fallback.to_string())
+        .into()
+}
+
+fn home_text(cx: &App, key: &str, fallback: &str) -> gpui_kit::SharedString {
+    crate::host::host_application(cx)
+        .and_then(|application| application.i18n().text(key))
+        .unwrap_or_else(|| fallback.to_string())
+        .into()
+}
+
 fn tint(theme: &IdeTheme, alpha: f32) -> Hsla {
     let color: Hsla = if theme.mode.is_dark() {
         rgb(0xffffff)
@@ -118,8 +132,12 @@ fn button(
         .text_color(theme.active.settings.text)
 }
 
-fn small_button(id: impl Into<gpui_kit::ElementId>, label: &str, theme: &IdeTheme) -> Button {
-    button(id, label.to_string(), theme)
+fn small_button(
+    id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<String>,
+    theme: &IdeTheme,
+) -> Button {
+    button(id, label.into(), theme)
         .p_0()
         .size(px(28.))
         .rounded(px(6.))
@@ -127,11 +145,11 @@ fn small_button(id: impl Into<gpui_kit::ElementId>, label: &str, theme: &IdeThem
 
 fn menu_command(
     workspace: &WeakEntity<Workspace>,
-    label: &str,
+    label: impl Into<String>,
     command: HomeCommand,
 ) -> PopupMenuItem {
     let workspace = workspace.clone();
-    PopupMenuItem::new(label.to_string()).on_click(move |_, window, cx| {
+    PopupMenuItem::new(label.into()).on_click(move |_, window, cx| {
         let _ = workspace.update(cx, |frame, cx| command(frame, window, cx));
     })
 }
@@ -195,7 +213,7 @@ fn keymap_choice(id: &str, window: &mut Window, cx: &mut App) {
 
 fn project_actions(theme: &IdeTheme, cx: &mut Context<Workspace>) -> impl IntoElement {
     let icon = theme.active.settings.icon;
-    let task_button = |id, title| {
+    let task_button = |id: &'static str, title: gpui_kit::SharedString| {
         button(id, title, theme)
             .w_full()
             .h(PROJECT_ACTION_HEIGHT)
@@ -205,6 +223,26 @@ fn project_actions(theme: &IdeTheme, cx: &mut Context<Workspace>) -> impl IntoEl
             .bg(tint(theme, 0.07))
     };
     let workspace = cx.weak_entity();
+    let open_label = ui_text(
+        cx,
+        "messages.ActionsBundle",
+        "action.Tabbed.WelcomeScreen.OpenProject.text",
+        "Open",
+    );
+    let new_label = ui_text(
+        cx,
+        "messages.NonModalWelcomeScreenBundle",
+        "action.NonModalWelcomeScreen.LeftTabActions.New.Action.text",
+        "New",
+    );
+    let clone_label = ui_text(
+        cx,
+        "messages.ActionsBundle",
+        "Vcs.VcsClone.Tabbed.Welcome.NonModal.text",
+        "Clone Repository",
+    );
+    let new_project_label = home_text(cx, "keyide.home.new_project", "New Project…");
+    let new_markdown_label = home_text(cx, "keyide.home.new_markdown", "New Markdown File…");
     div()
         .flex_none()
         .flex()
@@ -216,16 +254,16 @@ fn project_actions(theme: &IdeTheme, cx: &mut Context<Workspace>) -> impl IntoEl
         .border_b_1()
         .border_color(tint(theme, 0.1))
         .child(
-            task_button("home-open-folder", "Open")
-                .child(control_label(glyph(OPEN_FOLDER, icon), "Open", px(12.)).w_full())
+            task_button("home-open-folder", open_label.clone())
+                .child(control_label(glyph(OPEN_FOLDER, icon), open_label, px(12.)).w_full())
                 .on_click(cx.listener(|frame, _, window, cx| open_folder(frame, window, cx))),
         )
         .child(
-            task_button("home-new", "New")
+            task_button("home-new", new_label.clone())
                 .child(
                     control_label(
                         Icon::new(IconName::Plus).size(px(16.)).text_color(icon),
-                        "New",
+                        new_label,
                         px(12.),
                     )
                     .w_full()
@@ -239,19 +277,19 @@ fn project_actions(theme: &IdeTheme, cx: &mut Context<Workspace>) -> impl IntoEl
                 .dropdown_menu(move |menu, _, _| {
                     menu.item(menu_command(
                         &workspace,
-                        "New Project…",
+                        new_project_label.to_string(),
                         projects::new_project,
                     ))
                     .item(menu_command(
                         &workspace,
-                        "New Markdown File…",
+                        new_markdown_label.to_string(),
                         tools::new_markdown,
                     ))
                 }),
         )
         .child(
-            task_button("home-clone", "Clone Repository")
-                .child(control_label(glyph(BRANCH, icon), "Clone Repository", px(12.)).w_full())
+            task_button("home-clone", clone_label.clone())
+                .child(control_label(glyph(BRANCH, icon), clone_label, px(12.)).w_full())
                 .on_click(cx.listener(|frame, _, window, cx| {
                     projects::clone_repository(frame, window, cx);
                 })),
@@ -346,23 +384,38 @@ fn recent_row(
             )
     };
     let workspace = cx.weak_entity();
+    let branch_template = home_text(cx, "keyide.home.branch", "Branch: {0}").to_string();
+    let copy_branch_label =
+        home_text(cx, "keyide.home.copy_branch", "Copy Branch Name").to_string();
+    let copy_project_path_label =
+        home_text(cx, "keyide.home.copy_project_path", "Copy Project Path").to_string();
+    let open_project_label = home_text(cx, "keyide.home.open_project", "Open Project…").to_string();
+    let copy_path_label = home_text(cx, "keyide.home.copy_path", "Copy Path").to_string();
+    let remove_recent_label = home_text(
+        cx,
+        "keyide.home.remove_recent",
+        "Remove from Recent Projects",
+    )
+    .to_string();
     let branch_menu = branch.map(|branch| {
         let clipboard_path = path.clone();
+        let branch_template = branch_template.clone();
         small_button(("home-recent-vcs", index), "Version Control", theme)
             .child(glyph(BRANCH, icon))
             .dropdown_menu(move |menu, _, _| {
                 let branch = branch.clone();
                 let path = clipboard_path.clone();
-                menu.label(format!("Branch: {branch}"))
-                    .item(
-                        PopupMenuItem::new("Copy Branch Name").on_click(move |_, _, cx| {
+                let copy_project_path_label = copy_project_path_label.clone();
+                menu.label(branch_template.replace("{0}", &branch))
+                    .item(PopupMenuItem::new(copy_branch_label.clone()).on_click(
+                        move |_, _, cx| {
                             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
                                 branch.to_string(),
                             ));
-                        }),
-                    )
+                        },
+                    ))
                     .item(
-                        PopupMenuItem::new("Copy Project Path").on_click(move |_, _, cx| {
+                        PopupMenuItem::new(copy_project_path_label).on_click(move |_, _, cx| {
                             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
                                 path.to_string_lossy().into_owned(),
                             ));
@@ -378,20 +431,22 @@ fn recent_row(
             let remove = path.clone();
             let open_workspace = workspace.clone();
             let remove_workspace = workspace.clone();
-            menu.item(
-                PopupMenuItem::new("Open Project").on_click(move |_, window, cx| {
+            menu.item(PopupMenuItem::new(open_project_label.clone()).on_click(
+                move |_, window, cx| {
                     let _ = open_workspace
                         .update(cx, |frame, cx| frame.switch_folder(&open, window, cx));
+                },
+            ))
+            .item(
+                PopupMenuItem::new(copy_path_label.clone()).on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                        copy.to_string_lossy().into_owned(),
+                    ));
                 }),
             )
-            .item(PopupMenuItem::new("Copy Path").on_click(move |_, _, cx| {
-                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
-                    copy.to_string_lossy().into_owned(),
-                ));
-            }))
             .separator()
             .item(
-                PopupMenuItem::new("Remove from Recent Projects").on_click(move |_, _, cx| {
+                PopupMenuItem::new(remove_recent_label.clone()).on_click(move |_, _, cx| {
                     let _ = remove_workspace
                         .update(cx, |frame, cx| projects::remove_recent(frame, &remove, cx));
                 }),
@@ -435,15 +490,42 @@ fn project_panel(
         rows = rows.child(recent_row(index, project, theme, cx));
         count += 1;
     }
-    if count == 0 && !home.projects.search.read(cx).value().trim().is_empty() {
+    if count == 0 {
+        let label = if home.projects.search.read(cx).value().trim().is_empty() {
+            ui_text(
+                cx,
+                "messages.NonModalWelcomeScreenBundle",
+                "welcome.screen.no.recent.projects",
+                "No recent projects",
+            )
+        } else {
+            home_text(cx, "keyide.home.no_match", "No matching projects")
+        };
         rows = rows.child(
             div()
                 .px_2()
                 .py_3()
                 .text_color(theme.active.settings.text_secondary)
-                .child("No matching projects"),
+                .child(label),
         );
     }
+    let projects_title = ui_text(
+        cx,
+        "messages.NonModalWelcomeScreenBundle",
+        "welcome.screen.project.view.title",
+        "Projects and Files",
+    );
+    let search_projects_label = home_text(cx, "keyide.home.search_projects", "Search Projects");
+    let open_file_label = home_text(cx, "keyide.home.open_file", "Open File…");
+    let projects_options_label = home_text(
+        cx,
+        "keyide.home.projects_options",
+        "Projects and Files Options",
+    );
+    let open_project_label = home_text(cx, "keyide.home.open_project", "Open Project…");
+    let clone_repository_label = home_text(cx, "keyide.home.clone_repository", "Clone Repository…");
+    let hide_projects_label = home_text(cx, "keyide.home.hide_projects", "Hide Projects and Files");
+    let hide_projects_menu_label = hide_projects_label.to_string();
     let workspace = cx.weak_entity();
     let more_workspace = workspace.clone();
     div()
@@ -469,15 +551,23 @@ fn project_panel(
                 .border_b_1()
                 .border_color(tint(theme, 0.055))
                 .child(
-                    button("home-projects-mode", "Projects and Files", theme)
+                    button("home-projects-mode", projects_title.clone(), theme)
                         .px(px(4.))
                         .gap(px(5.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(div().text_size(px(13.)).child("Projects and Files"))
+                        .child(div().text_size(px(13.)).child(projects_title))
                         .child(drawable("chevronDown", px(12.), icon, cx))
                         .dropdown_menu(move |menu, _, _| {
-                            menu.item(menu_command(&workspace, "Search Projects", focus_projects))
-                                .item(menu_command(&workspace, "Open File…", tools::open_file))
+                            menu.item(menu_command(
+                                &workspace,
+                                search_projects_label.to_string(),
+                                focus_projects,
+                            ))
+                            .item(menu_command(
+                                &workspace,
+                                open_file_label.to_string(),
+                                tools::open_file,
+                            ))
                         }),
                 )
                 .child(
@@ -485,29 +575,33 @@ fn project_panel(
                         .flex()
                         .items_center()
                         .child(
-                            small_button("home-projects-more", "Projects and Files Options", theme)
-                                .child(drawable("moreVertical", px(16.), icon, cx))
-                                .dropdown_menu(move |menu, _, _| {
-                                    menu.item(menu_command(
-                                        &more_workspace,
-                                        "Open Project…",
-                                        open_folder,
-                                    ))
-                                    .item(menu_command(
-                                        &more_workspace,
-                                        "Clone Repository…",
-                                        projects::clone_repository,
-                                    ))
-                                    .separator()
-                                    .item(menu_command(
-                                        &more_workspace,
-                                        "Hide Projects and Files",
-                                        toggle_projects,
-                                    ))
-                                }),
+                            small_button(
+                                "home-projects-more",
+                                projects_options_label.clone(),
+                                theme,
+                            )
+                            .child(drawable("moreVertical", px(16.), icon, cx))
+                            .dropdown_menu(move |menu, _, _| {
+                                menu.item(menu_command(
+                                    &more_workspace,
+                                    open_project_label.to_string(),
+                                    open_folder,
+                                ))
+                                .item(menu_command(
+                                    &more_workspace,
+                                    clone_repository_label.to_string(),
+                                    projects::clone_repository,
+                                ))
+                                .separator()
+                                .item(menu_command(
+                                    &more_workspace,
+                                    hide_projects_menu_label.clone(),
+                                    toggle_projects,
+                                ))
+                            }),
                         )
                         .child(
-                            small_button("home-projects-hide", "Hide Projects and Files", theme)
+                            small_button("home-projects-hide", hide_projects_label.clone(), theme)
                                 .child(Icon::new(IconName::Minus).size(px(16.)).text_color(icon))
                                 .on_click(cx.listener(|frame, _, window, cx| {
                                     toggle_projects(frame, window, cx)
@@ -529,7 +623,12 @@ fn project_panel(
                 .border_color(tint(theme, 0.1))
                 .child(
                     Input::new(&home.projects.search)
-                        .aria_label("Search projects")
+                        .aria_label(ui_text(
+                            cx,
+                            "messages.IdeBundle",
+                            "welcome.screen.search.projects.empty.text",
+                            "Search projects",
+                        ))
                         .appearance(false)
                         .focus_bordered(false)
                         .w_full()
@@ -543,8 +642,26 @@ fn project_panel(
 
 fn quick_actions(theme: &IdeTheme, cx: &mut Context<Workspace>) -> impl IntoElement {
     let icon = theme.active.settings.icon;
-    let action = |id, label, icon: Icon, command: HomeCommand| {
-        button(id, label, theme)
+    let markdown_label = ui_text(
+        cx,
+        "messages.KeyideBundle",
+        "keyide.home.new_markdown_file",
+        "New Markdown File",
+    );
+    let open_file_label = ui_text(
+        cx,
+        "messages.KeyideBundle",
+        "keyide.home.open_file",
+        "Open File",
+    );
+    let terminal_label = ui_text(
+        cx,
+        "messages.KeyideBundle",
+        "keyide.home.open_terminal",
+        "Open Terminal",
+    );
+    let action = |id, label: gpui_kit::SharedString, icon: Icon, command: HomeCommand| {
+        button(id, label.clone(), theme)
             .flex_none()
             .h(QUICK_ACTION_HEIGHT)
             .px(px(16.))
@@ -563,19 +680,19 @@ fn quick_actions(theme: &IdeTheme, cx: &mut Context<Workspace>) -> impl IntoElem
         .gap(px(16.))
         .child(action(
             "home-new-markdown",
-            "New Markdown File",
+            markdown_label,
             drawable("markdown", px(16.), theme.active.settings.link, cx),
             tools::new_markdown,
         ))
         .child(action(
             "home-open-file",
-            "Open File",
+            open_file_label,
             glyph(OPEN_FOLDER, icon),
             tools::open_file,
         ))
         .child(action(
             "home-open-terminal",
-            "Open Terminal",
+            terminal_label,
             drawable("terminal@20x20", px(16.), icon, cx),
             tools::toggle_terminal,
         ))
@@ -583,6 +700,25 @@ fn quick_actions(theme: &IdeTheme, cx: &mut Context<Workspace>) -> impl IntoElem
 
 fn footer(theme: &IdeTheme, cx: &mut Context<Workspace>) -> impl IntoElement {
     let icon = theme.active.settings.icon;
+    let plugins_label = ui_text(
+        cx,
+        "messages.IdeBundle",
+        "welcome.screen.plugins.title",
+        "Plugins",
+    );
+    let theme_prefix = ui_text(
+        cx,
+        "messages.NonModalWelcomeScreenBundle",
+        "welcome.screen.right.tab.theme.switch.prefix",
+        "Theme: ",
+    );
+    let keymap_prefix = ui_text(
+        cx,
+        "messages.NonModalWelcomeScreenBundle",
+        "welcome.screen.right.tab.keymap.switch.prefix",
+        "Keymap: ",
+    );
+    let keymap_settings_label = home_text(cx, "keyide.home.keymap_settings", "Keymap Settings…");
     let settings_button = |id, label| {
         button(id, label, theme)
             .h(px(28.))
@@ -622,16 +758,16 @@ fn footer(theme: &IdeTheme, cx: &mut Context<Workspace>) -> impl IntoElement {
         .justify_center()
         .gap(px(24.))
         .child(
-            settings_button("home-plugins", "Plugins".to_string())
-                .child(control_label(glyph(PLUG, icon), "Plugins", px(5.)))
+            settings_button("home-plugins", plugins_label.to_string())
+                .child(control_label(glyph(PLUG, icon), plugins_label, px(5.)))
                 .on_click(cx.listener(|frame, _, window, cx| plugins(frame, window, cx))),
         )
         .child(
-            settings_button("home-theme", "Theme".to_string())
+            settings_button("home-theme", theme_name.to_string())
                 .child(
                     control_label(
                         glyph(MOON, icon),
-                        format!("Theme: {}", theme_caption(&theme_name, &brand)),
+                        format!("{}{}", theme_prefix, theme_caption(&theme_name, &brand)),
                         px(5.),
                     )
                     .child(drawable("chevronDown", px(12.), icon, cx)),
@@ -657,11 +793,11 @@ fn footer(theme: &IdeTheme, cx: &mut Context<Workspace>) -> impl IntoElement {
                 }),
         )
         .child(
-            settings_button("home-keymap", "Keymap".to_string())
+            settings_button("home-keymap", keymap_name.to_string())
                 .child(
                     control_label(
                         glyph(KEYBOARD, icon),
-                        format!("Keymap: {keymap_name}"),
+                        format!("{}{}", keymap_prefix, keymap_name),
                         px(5.),
                     )
                     .child(drawable("chevronDown", px(12.), icon, cx)),
@@ -684,12 +820,13 @@ fn footer(theme: &IdeTheme, cx: &mut Context<Workspace>) -> impl IntoElement {
                             ));
                         }
                     }
-                    menu.separator()
-                        .item(
-                            PopupMenuItem::new("Keymap Settings…").on_click(|_, window, cx| {
+                    menu.separator().item(
+                        PopupMenuItem::new(keymap_settings_label.to_string()).on_click(
+                            |_, window, cx| {
                                 crate::settings::ui::open_at(window, cx, Some("keymap"), None);
-                            }),
-                        )
+                            },
+                        ),
+                    )
                 }),
         )
 }
@@ -750,6 +887,14 @@ pub(super) fn render(home: &HomeView, theme: &IdeTheme, cx: &mut Context<Workspa
     let terminal = home.tools.terminal();
     let notifications = home.tools.notifications();
     let workspace = cx.weak_entity();
+    let more_tools_label = home_text(cx, "keyide.home.more_tools", "More Tool Windows");
+    let projects_and_files_label =
+        home_text(cx, "keyide.home.projects_and_files", "Projects and Files");
+    let projects_and_files_menu_label = projects_and_files_label.to_string();
+    let terminal_label = home_text(cx, "keyide.home.terminal", "Terminal");
+    let terminal_menu_label = terminal_label.to_string();
+    let notifications_label = home_text(cx, "keyide.home.notifications", "Notifications");
+    let notifications_menu_label = notifications_label.to_string();
     let left = stripe(theme)
         .pt(px(4.))
         .pb(px(3.))
@@ -757,7 +902,7 @@ pub(super) fn render(home: &HomeView, theme: &IdeTheme, cx: &mut Context<Workspa
         .child(
             stripe_icon(
                 "home-projects-tool",
-                "Projects and Files",
+                &projects_and_files_label,
                 "project@20x20",
                 home.show_projects,
                 theme,
@@ -766,7 +911,7 @@ pub(super) fn render(home: &HomeView, theme: &IdeTheme, cx: &mut Context<Workspa
             .on_click(cx.listener(|frame, _, window, cx| toggle_projects(frame, window, cx))),
         )
         .child(
-            small_button("home-tools-menu", "More Tool Windows", theme)
+            small_button("home-tools-menu", more_tools_label.to_string(), theme)
                 .child(
                     Icon::new(IconName::Ellipsis)
                         .size(px(20.))
@@ -775,13 +920,17 @@ pub(super) fn render(home: &HomeView, theme: &IdeTheme, cx: &mut Context<Workspa
                 .dropdown_menu(move |menu, _, _| {
                     menu.item(menu_command(
                         &workspace,
-                        "Projects and Files",
+                        projects_and_files_menu_label.clone(),
                         toggle_projects,
                     ))
-                    .item(menu_command(&workspace, "Terminal", tools::toggle_terminal))
                     .item(menu_command(
                         &workspace,
-                        "Notifications",
+                        terminal_menu_label.clone(),
+                        tools::toggle_terminal,
+                    ))
+                    .item(menu_command(
+                        &workspace,
+                        notifications_menu_label.clone(),
                         tools::toggle_notifications,
                     ))
                 }),
@@ -790,7 +939,7 @@ pub(super) fn render(home: &HomeView, theme: &IdeTheme, cx: &mut Context<Workspa
         .child(
             stripe_icon(
                 "home-terminal-tool",
-                "Terminal",
+                &terminal_label,
                 "terminal@20x20",
                 terminal.is_some(),
                 theme,
@@ -806,7 +955,7 @@ pub(super) fn render(home: &HomeView, theme: &IdeTheme, cx: &mut Context<Workspa
         .child(
             stripe_icon(
                 "home-notifications-tool",
-                "Notifications",
+                &notifications_label,
                 "notifications@20x20",
                 notifications.is_some(),
                 theme,
@@ -903,31 +1052,35 @@ pub(super) fn render(home: &HomeView, theme: &IdeTheme, cx: &mut Context<Workspa
                 .child(title(cx))
                 .child(div().flex_1())
                 .child(
-                    small_button("home-event-log", "Event Log", theme)
-                        .child(
-                            div()
-                                .relative()
-                                .child(drawable(
-                                    "notifications@20x20",
-                                    px(16.),
-                                    theme.active.settings.icon,
-                                    cx,
-                                ))
-                                .when(count > 0, |icon| {
-                                    icon.child(
-                                        div()
-                                            .absolute()
-                                            .right_0()
-                                            .top_0()
-                                            .size(px(6.))
-                                            .rounded_full()
-                                            .bg(theme.active.settings.error),
-                                    )
-                                }),
-                        )
-                        .on_click(cx.listener(|frame, _, window, cx| {
-                            tools::toggle_notifications(frame, window, cx)
-                        })),
+                    small_button(
+                        "home-event-log",
+                        home_text(cx, "keyide.home.event_log", "Event Log").to_string(),
+                        theme,
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .child(drawable(
+                                "notifications@20x20",
+                                px(16.),
+                                theme.active.settings.icon,
+                                cx,
+                            ))
+                            .when(count > 0, |icon| {
+                                icon.child(
+                                    div()
+                                        .absolute()
+                                        .right_0()
+                                        .top_0()
+                                        .size(px(6.))
+                                        .rounded_full()
+                                        .bg(theme.active.settings.error),
+                                )
+                            }),
+                    )
+                    .on_click(cx.listener(|frame, _, window, cx| {
+                        tools::toggle_notifications(frame, window, cx)
+                    })),
                 ),
         )
         .into_any_element()
