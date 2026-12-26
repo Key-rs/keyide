@@ -5,6 +5,7 @@
 
 **当前检查点：SET-9 后续差异完成（SchemaStore 目录、隐式 Schema 与远程架构 URL 弹层；四个远程 JSON Schema 开关全部接入运行时）。** 代码提交 `6082b21383`，Windows 全量 **1386 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，详见测量表 §77。SET-8 设置页收口（MCP 两页按用户 2026-12-25 决定暂缓）与 SET-8E 的统一 `ConfigurableEP` / `schema.form` 保持有效。Grazi 多语言/提交消息/域级规则、原生文件选择器等仍登记为后续差异。
 
+- 平台 i18n 与语言包插件（2026-12-26）：英文基础 bundle + 官方 `localization-zh.jar`（`platform/i18n/plugins/localization-zh`）+ `platform/i18n/keyide/zh-CN` 小 overlay；`platform/src/contracts/i18n` 提供 `.properties`/MessageFormat、语言包发现与纯数据安装、`options/ide.general.xml` 持久化、首次启动读取一次系统语言、切换语言仅标记重启并在 `language_region_page` 确认后重启；`PluginOrigin::LanguagePack` 接入插件页「语言包」分区并可启停；迁移 Home、项目切换菜单、主菜单、Language and Region、插件页首批文案，删除 `products/idea` 旧 i18n 资源/API。全工作区 `cargo test --workspace -j 2` 通过（组合根 558、平台 400 + 5 ignored、UI 239、UI model 12）；`cargo clippy --workspace --all-targets -- -D warnings`、`tools/i18n_check.py`、`tools/settings_placeholder_scan.py` 与 Windows 原生中英文验收通过。详见 `docs/2026-12-26-platform-i18n-language-packs.md`。
 - D2 定向门禁 79 项通过，见 §70–71；SET-8D 未重跑全工作区，8E 已完成最终全量验收。
 - 已完成：恢复 `language.external-resources` 分组与 `language.default-xml-schemas` / `language.json-schema` / `language.json-schema.remote` / `language.xml.catalog` 四页，接入自持状态模块并从 `fixture_pages.rs` 移除对应夹具；四页均与本机实时 IDEA Community 页面逐页截图对比（内容区归一化 diff 2.88% / 0.35% / 6.81% / 1.58%），详情见测量表 §60。
 - 已完成 B2：恢复 `group.editor.proofread` + `editor.spelling` + `editor.grazi`；实时 IDEA 内容区对比 diff 3.40% / 3.88%；测试见测量表 §61。
