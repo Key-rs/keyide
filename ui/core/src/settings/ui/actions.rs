@@ -379,7 +379,7 @@ impl SettingsView {
 
     pub fn on_ok(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         match self.apply_all(cx) {
-            Ok(()) => window.remove_window(),
+            Ok(()) => super::close_settings_window(window, self.parent_window),
             Err((page, message)) => {
                 self.show_apply_error(page, message, window, cx);
                 cx.notify();
@@ -388,7 +388,7 @@ impl SettingsView {
     }
 
     pub fn on_cancel(&mut self, _: &ClickEvent, window: &mut Window, _: &mut Context<Self>) {
-        window.remove_window();
+        super::close_settings_window(window, self.parent_window);
     }
 
     fn show_apply_error(
@@ -491,7 +491,7 @@ impl SettingsView {
             self.clear_search(window, cx);
             cx.notify();
         } else {
-            window.remove_window();
+            super::close_settings_window(window, self.parent_window);
         }
     }
 }

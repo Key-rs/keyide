@@ -9,9 +9,9 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
-use harper_core::linting::{Lint, LintGroup, Linter, Suggestion};
+use harper_core::linting::{Lint, LintGroup, Linter, StructuredConfig, Suggestion};
 use harper_core::parsers::PlainEnglish;
 use harper_core::spell::{FstDictionary, MergedDictionary, MutableDictionary};
 use harper_core::{Dialect, DictWordMetadata, Document};
@@ -33,20 +33,30 @@ pub struct GraziRuleInfo {
 }
 
 /// Harper 当前随 `LintGroup::new_curated` 注册的全部规则。
+///
+/// 规则清单只取决于 `StructuredConfig::curated()`；不要为读取配置构造整个
+/// `LintGroup`（构造全部 linter 在 debug 构建下需要数秒，设置页打开会被拖慢）。
 pub fn grazi_rule_catalog() -> Vec<GraziRuleInfo> {
-    let group = LintGroup::new_curated(FstDictionary::curated(), Dialect::American);
-    let Ok(Value::Object(map)) = serde_json::to_value(&group.config) else {
-        return Vec::new();
-    };
-    let mut rules: Vec<GraziRuleInfo> = map
-        .keys()
-        .map(|id| GraziRuleInfo {
-            id: id.clone(),
-            enabled: group.config.is_rule_enabled(id),
+    static CATALOG: OnceLock<Vec<GraziRuleInfo>> = OnceLock::new();
+    CATALOG
+        .get_or_init(|| {
+            let config = StructuredConfig::curated()
+                .to_flat_config()
+                .unwrap_or_default();
+            let Ok(Value::Object(map)) = serde_json::to_value(&config) else {
+                return Vec::new();
+            };
+            let mut rules: Vec<GraziRuleInfo> = map
+                .keys()
+                .map(|id| GraziRuleInfo {
+                    id: id.clone(),
+                    enabled: config.is_rule_enabled(id),
+                })
+                .collect();
+            rules.sort_by(|left, right| left.id.cmp(&right.id));
+            rules
         })
-        .collect();
-    rules.sort_by(|left, right| left.id.cmp(&right.id));
-    rules
+        .clone()
 }
 
 #[derive(Clone, Debug, Default)]

@@ -66,6 +66,7 @@ impl SettingsView {
     fn render_close_button(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
         let hover = s.row_hover_bg;
         let icon = icons::close_icon(s.icon, cx);
+        let parent_window = self.parent_window;
         div()
             .id("settings-window-close")
             .aria_label("关闭")
@@ -81,8 +82,8 @@ impl SettingsView {
                 this.occlude().window_control_area(WindowControlArea::Close)
             })
             .when(!cfg!(target_os = "windows"), |this| {
-                this.on_click(|_: &ClickEvent, window, cx| {
-                    window.remove_window();
+                this.on_click(move |_: &ClickEvent, window, cx| {
+                    super::close_settings_window(window, parent_window);
                     cx.stop_propagation();
                 })
             })

@@ -324,6 +324,13 @@ impl SettingsView {
             Some((parent, page, query)) => (Some(parent), page, query),
             None => (None, None, None),
         };
+        let modal_parent = parent_window.is_some();
+        window.on_window_should_close(cx, move |_window, _cx| {
+            if modal_parent {
+                release_modal_parent();
+            }
+            true
+        });
         let window_host = parent_window.and_then(|parent| crate::host::host_window(cx, parent));
         let application = window_host
             .as_ref()
@@ -598,6 +605,45 @@ pub fn settings_window_options(
     options.window_min_size = Some(size(px(884.), px(692.)));
     options
 }
+
+/// 关闭设置窗口。Windows 上 GPUI 的模态 Dialog 在移除时会先隐藏窗口、异步销毁后再
+/// `EnableWindow` + `SetForegroundWindow` 主窗，造成关闭时主窗短暂禁用/焦点闪动；
+/// 在移除前先释放父窗并切回前台，避免这段空档。
+pub(super) fn close_settings_window(window: &mut Window, parent_window: Option<AnyWindowHandle>) {
+    if parent_window.is_some() {
+        release_modal_parent();
+    }
+    window.remove_window();
+}
+
+#[cfg(target_os = "windows")]
+fn release_modal_parent() {
+    use std::ffi::c_void;
+    type Hwnd = *mut c_void;
+    const GW_OWNER: u32 = 4;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetActiveWindow() -> Hwnd;
+        fn GetWindow(hwnd: Hwnd, command: u32) -> Hwnd;
+        fn EnableWindow(hwnd: Hwnd, enable: i32) -> i32;
+        fn SetForegroundWindow(hwnd: Hwnd) -> i32;
+    }
+    unsafe {
+        let active = GetActiveWindow();
+        if active.is_null() {
+            return;
+        }
+        let owner = GetWindow(active, GW_OWNER);
+        if owner.is_null() {
+            return;
+        }
+        let _ = EnableWindow(owner, 1);
+        let _ = SetForegroundWindow(owner);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn release_modal_parent() {}
 
 /// 打开设置窗口（标题栏齿轮 / 命令面板 `ShowSettings` / `Ctrl+Alt+S` 共用入口）。
 /// 已有设置窗口时只激活它，保持单实例。

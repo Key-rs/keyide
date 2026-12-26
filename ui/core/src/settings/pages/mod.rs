@@ -394,20 +394,25 @@ impl SettingsPagesHost {
         self.validate_pages(cx)?;
         self.validate_generic_pages(cx)?;
         let leaf_updates = self.leaf_pages.build_updates(cx)?;
+        let host: &SettingsPagesHost = self;
+        let dirty_modules: Vec<bool> = self
+            .modules
+            .borrow()
+            .iter()
+            .map(|module| module.is_dirty(host, cx))
+            .collect();
         let module_updates: Vec<
             Vec<(
                 String,
                 keyide_platform::settings::SettingScope,
                 keyide_platform::serde_json::Value,
             )>,
-        > = {
-            let host: &SettingsPagesHost = self;
-            self.modules
-                .borrow()
-                .iter()
-                .map(|module| module.build_updates(host, cx))
-                .collect()
-        };
+        > = self
+            .modules
+            .borrow()
+            .iter()
+            .map(|module| module.build_updates(host, cx))
+            .collect();
         let has_module_updates = module_updates.iter().any(|updates| !updates.is_empty());
 
         if !leaf_updates.is_empty() || has_module_updates {
@@ -449,10 +454,18 @@ impl SettingsPagesHost {
             .or_else(|| self.application.clone());
         let mut modules = self.modules.replace(Vec::new());
         let mut result = Ok(());
-        for module in modules.iter_mut() {
-            if let Err(error) = module.after_apply(self, application.as_ref(), cx) {
-                result = Err((module.page_id().to_string(), error));
-                break;
+        let has_changes = !leaf_updates.is_empty()
+            || has_module_updates
+            || dirty_modules.iter().any(|dirty| *dirty);
+        // 无任何修改时跳过全部 after_apply：否则每次点「确定」都会重复做语言服务重载、
+        // 键位重建等副作用，导致关闭设置窗口明显变慢。有修改时仍需全部页面处理，
+        // 因为页面之间存在依赖（例如控制台字体继承编辑器字体）。
+        if has_changes {
+            for module in modules.iter_mut() {
+                if let Err(error) = module.after_apply(self, application.as_ref(), cx) {
+                    result = Err((module.page_id().to_string(), error));
+                    break;
+                }
             }
         }
         *self.modules.borrow_mut() = modules;
