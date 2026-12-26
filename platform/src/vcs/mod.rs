@@ -192,6 +192,33 @@ pub trait VcsProvider: Send + Sync {
     fn display_name(&self) -> &'static str;
     fn can_handle(&self, root: &Path) -> bool;
 
+    /// Returns the checked-out branch without performing a working tree status scan.
+    fn current_branch(&self, _root: &Path) -> Option<String> {
+        None
+    }
+
+    fn supports_clone(&self) -> bool {
+        false
+    }
+
+    /// Suggests a single directory name for the repository source.
+    fn clone_directory_name<'a>(&self, _source: &'a str) -> Option<&'a str> {
+        None
+    }
+
+    /// Clones into a new absolute destination, leaving an existing path untouched.
+    fn clone_repository(
+        &self,
+        _source: &str,
+        _destination: &Path,
+        _cancel: &CancelToken,
+    ) -> Result<(), VcsError> {
+        Err(VcsError::Unsupported(format!(
+            "{} 不支持克隆仓库",
+            self.display_name()
+        )))
+    }
+
     /// 设置页能力声明；默认无任何额外设置能力。
     fn settings_support(&self) -> VcsSettingsSupport {
         VcsSettingsSupport::default()

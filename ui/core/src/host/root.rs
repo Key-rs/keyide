@@ -668,6 +668,121 @@ impl ActionHost for RootActionHost {
 
 struct RootFrameHost;
 
+/// 关闭动作只作用于派发它的工作区窗口；辅助窗口不回退到活动工程。
+pub fn close_project(
+    frame: &mut crate::workbench::ide_frame::Workspace,
+    window: &mut Window,
+    cx: &mut gpui_kit::Context<crate::workbench::ide_frame::Workspace>,
+) {
+    use crate::runtime::{window as registry, workspace};
+
+    let Some(runtime) = registry::runtime_for_window::<workspace::WorkspaceRuntime>(cx, window)
+    else {
+        return;
+    };
+    if runtime.read(cx).handle.is_home() {
+        return;
+    }
+    let project = runtime.read(cx).project();
+    let documents = project.documents();
+    for path in documents.unsaved_paths() {
+        if let Err(error) = documents.save(&path) {
+            crate::notifications::warning(
+                window,
+                cx,
+                keyide_platform::notifications::WORKSPACE_GROUP,
+                format!("无法关闭项目：保存 {} 失败：{error}", path.display()),
+            );
+            return;
+        }
+    }
+
+    let application = runtime.read(cx).application();
+    frame.save_before_project_close(window, cx);
+    let other_project_open = workspace::runtimes(cx)
+        .iter()
+        .any(|other| other != &runtime && !other.read(cx).handle.is_home());
+    if other_project_open {
+        let editor = runtime.read(cx).session.editor();
+        editor.update(cx, |editor, cx| editor.save_session(cx));
+        if let Some(id) = frame.window_session_id() {
+            application.window_sessions().close_window(id);
+        }
+        workspace::dispose_project_if_unused(cx, &project, &runtime);
+        window.remove_window();
+    } else {
+        let title = crate::host::current_product_brand(cx)
+            .map(|brand| brand.home_title)
+            .unwrap_or_else(|| "Home".to_string());
+        let home = application.open_project(&title);
+        runtime.update(cx, |runtime, cx| runtime.bind_project(None, home, cx));
+        workspace::dispose_project_if_unused(cx, &project, &runtime);
+
+        let recent_project = project.root().map(std::path::Path::to_path_buf);
+        if let Some(root) = &recent_project
+            && let Err(error) = crate::settings::schema::save_last_folder(&application, root)
+        {
+            keyide_platform::debug_log::error(format!("保存最近项目失败：{error}"));
+        }
+        if let Some(id) = frame.window_session_id() {
+            application.window_sessions().show_home(id, &title);
+        }
+        frame.enter_home(recent_project, window, cx);
+    }
+    crate::actions::state::bump(cx);
+}
+
+fn project_menu_select(
+    frame: &mut crate::workbench::ide_frame::Workspace,
+    id: &str,
+    window: &mut Window,
+    cx: &mut gpui_kit::Context<crate::workbench::ide_frame::Workspace>,
+) {
+    use crate::workbench::ide_frame::home;
+    let on_home = crate::runtime::window::runtime_for_window::<
+        crate::runtime::workspace::WorkspaceRuntime,
+    >(cx, window)
+    .is_some_and(|runtime| runtime.read(cx).handle.is_home());
+    match id {
+        "new-project" => home::projects::new_project(frame, window, cx),
+        "new-file" => home::tools::new_file(frame, window, cx),
+        "new-markdown" => home::tools::new_markdown(frame, window, cx),
+        "open" => frame.dispatch_host_action(
+            crate::workbench::ide_frame::FrameAction::OpenFolder,
+            window,
+            cx,
+        ),
+        "clone" => home::projects::clone_repository(frame, window, cx),
+        "goto-home" => {
+            if !on_home && !home::projects::focus_home_window(cx) {
+                home::projects::open_home_window(cx);
+            }
+        }
+        _ if id.starts_with("open-project:") => {
+            let path = std::path::PathBuf::from(id.trim_start_matches("open-project:"));
+            home::projects::focus_project_window(cx, &path);
+        }
+        _ if id.starts_with("recent-project:") => {
+            let path = std::path::PathBuf::from(id.trim_start_matches("recent-project:"));
+            if on_home {
+                if !home::projects::focus_project_window(cx, &path) {
+                    frame.switch_folder(&path, window, cx);
+                }
+            } else if !home::projects::focus_project_window(cx, &path)
+                && !home::projects::open_project_in_new_window(cx, &path)
+            {
+                crate::notifications::warning(
+                    window,
+                    cx,
+                    keyide_platform::notifications::WORKSPACE_GROUP,
+                    format!("无法打开项目：{}", path.display()),
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
 impl RootFrameHost {
     fn runtime(
         cx: &App,
@@ -794,6 +909,9 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                 runtime.handle.clone(),
             )
         };
+        if let Some(root) = project.root() {
+            crate::workbench::ide_frame::home::record_recent(&application, root);
+        }
         let binding = crate::runtime::window_sessions::attach_window(
             &application,
             window,
@@ -812,6 +930,15 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                         crate::workbench::ide_frame::MIN_WORKSPACE_WIDTH,
                         crate::workbench::ide_frame::MIN_WORKSPACE_HEIGHT,
                     )
+                }),
+            home: handle
+                .is_home()
+                .then(|| crate::workbench::ide_frame::FrameHome {
+                    recent_project: crate::settings::schema::load_last_folder(&application)
+                        .unwrap_or_else(|error| {
+                            keyide_platform::debug_log::error(format!("读取最近项目失败：{error}"));
+                            None
+                        }),
                 }),
         }
     }
@@ -841,6 +968,8 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
         })
         .detach();
         cx.observe(&session.task_status(), |_, _, cx| cx.notify())
+            .detach();
+        cx.observe(&session.notifications(), |_, _, cx| cx.notify())
             .detach();
     }
 
@@ -1010,6 +1139,51 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
         }
     }
 
+    fn title_bar_project_menu(
+        &self,
+        cx: &App,
+        host_window: keyide_platform::ui::host::HostWindowId,
+    ) -> Option<crate::chrome::title_bar::TitleBarProjectMenu> {
+        use crate::chrome::title_bar::TitleBarProjectMenu;
+        let runtime = Self::runtime(cx, host_window)?;
+        let (application, on_home) = {
+            let runtime = runtime.read(cx);
+            (runtime.application(), runtime.handle.is_home())
+        };
+        let projects = crate::runtime::workspace::runtimes(cx);
+        let mut open_projects = Vec::new();
+        let mut open_paths = Vec::new();
+        for runtime in projects {
+            let runtime = runtime.read(cx);
+            if runtime.handle.is_home() {
+                continue;
+            }
+            let Some(root) = runtime.project().root().map(std::path::Path::to_path_buf) else {
+                continue;
+            };
+            if open_paths.contains(&root) {
+                continue;
+            }
+            open_paths.push(root.clone());
+            open_projects.push(
+                crate::workbench::ide_frame::home::projects::open_project_entry(
+                    &application,
+                    &root,
+                ),
+            );
+        }
+        let recent_projects = crate::workbench::ide_frame::home::projects::recent_project_entries(
+            Some(&application),
+            None,
+            &open_paths,
+        );
+        Some(TitleBarProjectMenu {
+            on_home,
+            open_projects,
+            recent_projects,
+        })
+    }
+
     fn on_title_bar_dropdown_select(
         &self,
         frame: &mut crate::workbench::ide_frame::Workspace,
@@ -1020,6 +1194,13 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
     ) {
         use crate::chrome::title_bar::TitleBarDropdownKind;
         use crate::runtime::run::widget::RunWidgetProcessKind;
+        if matches!(
+            kind,
+            TitleBarDropdownKind::Project | TitleBarDropdownKind::Home
+        ) {
+            project_menu_select(frame, id, window, cx);
+            return;
+        }
         if kind != TitleBarDropdownKind::RunConfig {
             return;
         }
@@ -1058,8 +1239,10 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
         cx: &App,
         host_window: keyide_platform::ui::host::HostWindowId,
     ) -> Option<std::path::PathBuf> {
-        Self::runtime(cx, host_window)
-            .map(|runtime| runtime.read(cx).project().state_dir().to_path_buf())
+        Self::runtime(cx, host_window).and_then(|runtime| {
+            let runtime = runtime.read(cx);
+            (!runtime.handle.is_home()).then(|| runtime.project().state_dir().to_path_buf())
+        })
     }
 
     fn restore_project_session(
@@ -1166,7 +1349,19 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
         let Some(runtime) = Self::runtime(cx, host_window) else {
             return;
         };
-        let application = runtime.read(cx).application();
+        let runtime_state = runtime.read(cx);
+        if runtime_state.handle.is_home()
+            && runtime_state.project().documents().has_unsaved_changes()
+        {
+            crate::notifications::warning(
+                window,
+                cx,
+                keyide_platform::notifications::WORKSPACE_GROUP,
+                "Save changes to open a project.",
+            );
+            return;
+        }
+        let application = runtime_state.application();
         let project = match application.open_folder(path) {
             Ok(project) => project,
             Err(err) => {
@@ -1195,9 +1390,11 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             &project,
             window,
         );
+        crate::workbench::ide_frame::home::record_recent(&application, &root);
         if let Err(err) = crate::settings::schema::save_last_folder(&application, &root) {
             keyide_platform::debug_log::error(format!("保存上次文件夹失败: {err}"));
         }
+        frame.leave_home(window, cx);
         window.focus(&frame.focus_handle(), cx);
         self.restore_project_session(cx, window, host_window);
         crate::actions::state::bump(cx);
@@ -1280,6 +1477,7 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                 })
                 .detach();
             }
+            FrameAction::CloseProject => close_project(frame, window, cx),
             FrameAction::SaveAll => {
                 let Some(runtime) = runtime else { return };
                 let vfs = runtime.read(cx).project().vfs().clone();

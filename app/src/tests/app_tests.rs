@@ -23,13 +23,12 @@ fn the_default_window_size_clears_the_minimum() {
 }
 
 #[test]
-fn startup_candidates_prefer_cli_then_env_then_session_then_last_folder_then_cwd() {
+fn startup_candidates_prefer_cli_then_env_then_session_then_last_folder() {
     let candidates = startup_candidates(
         Some(PathBuf::from(r"D:\cli")),
         Some(PathBuf::from(r"D:\env")),
         Some(PathBuf::from(r"D:\session")),
         Some(PathBuf::from(r"D:\last")),
-        Some(PathBuf::from(r"D:\cwd")),
     );
     assert_eq!(
         candidates,
@@ -38,7 +37,6 @@ fn startup_candidates_prefer_cli_then_env_then_session_then_last_folder_then_cwd
             PathBuf::from(r"D:\env"),
             PathBuf::from(r"D:\session"),
             PathBuf::from(r"D:\last"),
-            PathBuf::from(r"D:\cwd"),
         ]
     );
     // 缺失或空字符串的候选被跳过，回退链不断。
@@ -47,7 +45,6 @@ fn startup_candidates_prefer_cli_then_env_then_session_then_last_folder_then_cwd
         Some(PathBuf::new()),
         None,
         Some(PathBuf::from(r"D:\last")),
-        None,
     );
     assert_eq!(candidates, vec![PathBuf::from(r"D:\last")]);
 }

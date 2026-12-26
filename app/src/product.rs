@@ -133,15 +133,20 @@ pub fn install(cx: &mut App, profile: &'static ProductProfile) {
     if profile.id == keyide_product_idea::ID {
         keyide_product_idea::settings_data::install(cx);
     }
-    keyide_ui::api::host::install_product_brand(
-        cx,
-        keyide_ui::api::host::ProductBrand::new(
-            profile.id,
-            profile.display_name,
-            profile.home_title,
-        )
-        .with_logo(profile.logo),
-    );
+    let mut brand = keyide_ui::api::host::ProductBrand::new(
+        profile.id,
+        profile.display_name,
+        profile.home_title,
+    )
+    .with_logo(profile.logo);
+    if profile.id == IDEA.id {
+        brand.home_default_keymap = Some(if cfg!(target_os = "macos") {
+            "IntelliJ (macOS)"
+        } else {
+            "IntelliJ (Windows)"
+        });
+    }
+    keyide_ui::api::host::install_product_brand(cx, brand);
     keyide_ui::api::actions::kernel::install_action_catalog_provider(
         cx,
         profile.action_catalog_provider(),

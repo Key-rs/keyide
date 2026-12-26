@@ -22,7 +22,8 @@ use gpui_kit::{
 pub use crate::actions::builtin::ToggleMainMenu;
 pub use dropdown::{
     TitleBarDropdown, TitleBarDropdownEvent, TitleBarDropdownItem, TitleBarDropdownKind,
-    default_title_bar_dropdown_items, fallback_dropdown_items,
+    TitleBarProjectEntry, TitleBarProjectMenu, default_title_bar_dropdown_items,
+    fallback_dropdown_items,
 };
 
 /// 标题栏的三态。`project == None` 时强制按 [`TitleBarMode::Home`] 画。

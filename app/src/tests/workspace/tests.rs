@@ -28,6 +28,343 @@ pub(super) fn shown(
 }
 
 #[gpui_kit::test]
+fn a_clean_start_shows_home_with_project_tools_and_a_separate_action_island(
+    cx: &mut TestAppContext,
+) {
+    let dir = std::env::temp_dir().join(format!("keyide-home-clean-start-{}", std::process::id()));
+    cx.update(|cx| crate::app::launch_in(cx, None, None, dir.clone(), &[]));
+    let handle = cx.open_window(size(px(1384.), px(992.)), |window, cx| {
+        let view = cx.new(|cx| Workspace::new(window, cx));
+        gpui_kit::base::Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("dock-area").is_none(),
+            "the working directory is not a project"
+        );
+        let projects = window.find("home-projects-panel").bounds();
+        let main = window.find("home-main-island").bounds();
+        let quick_actions = window.find("home-quick-actions").bounds();
+        let footer = window.find("home-shortcuts-footer").bounds();
+        assert_eq!(projects.origin.x, px(41.));
+        assert_eq!(projects.origin.y, px(43.));
+        assert_eq!(
+            main.origin.x,
+            projects.origin.x + projects.size.width + px(5.)
+        );
+        assert_eq!(main.origin.y, projects.origin.y);
+        assert!(quick_actions.origin.x >= main.origin.x);
+        assert!(quick_actions.origin.y + quick_actions.size.height < footer.origin.y);
+        assert_eq!(
+            footer.origin.y + footer.size.height,
+            main.origin.y + main.size.height
+        );
+    })
+    .unwrap();
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[gpui_kit::test]
+fn home_search_filters_opened_projects_and_reopens_the_match(cx: &mut TestAppContext) {
+    let (handle, view, base) = open_fresh_workspace(cx, "home-filter");
+    let initial = base.join("project");
+    let other = base.join("sample-other");
+    std::fs::create_dir_all(&other).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |frame, cx| frame.switch_folder(&other, window, cx));
+        window.render_frame(cx);
+        window.dispatch_action(
+            Box::new(keyide_ui::api::actions::builtin::CloseProjectAction),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find(("home-reopen-project", 1usize)).is_some());
+        window.click("home-project-search", cx);
+        window.input("project", cx);
+        assert!(window.try_find(("home-reopen-project", 1usize)).is_none());
+        window.click("home-reopen-project", cx);
+        assert_eq!(
+            crate::workspace_runtime::active_project(cx).unwrap().root(),
+            Some(initial.as_path()),
+        );
+    })
+    .unwrap();
+    std::fs::remove_dir_all(base).ok();
+}
+
+#[gpui_kit::test]
+fn title_bar_home_switcher_matches_idea_sections_and_reopens_a_recent_project(
+    cx: &mut TestAppContext,
+) {
+    let (handle, view, base) = open_fresh_workspace(cx, "home-switcher");
+    let initial = base.join("project");
+    let other = base.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |frame, cx| frame.switch_folder(&other, window, cx));
+        window.render_frame(cx);
+        window.dispatch_action(
+            Box::new(keyide_ui::api::actions::builtin::CloseProjectAction),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("titlebar-home", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let panel = window.find("titlebar-dropdown").bounds();
+        assert_eq!(panel.size.width, px(307.));
+        assert_eq!(panel.origin.x, px(77.));
+        assert_eq!(panel.origin.y, px(40.));
+        assert_eq!(
+            window.find("titlebar-project-menu-new-submenu").label(),
+            Some("New…")
+        );
+        assert_eq!(
+            window.find("titlebar-project-menu-open").label(),
+            Some("Open…")
+        );
+        assert_eq!(
+            window.find("titlebar-project-menu-clone").label(),
+            Some("Clone Repository…")
+        );
+        assert_eq!(
+            window.find("titlebar-project-menu-home").label(),
+            Some("IntelliJ IDEA Home")
+        );
+        // 首项 New… 初始选中；进入子菜单后应出现 New Project… / File / Markdown File。
+        window.press("enter", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("titlebar-project-submenu").is_some());
+        assert!(
+            window
+                .try_find("titlebar-project-submenu-new-project")
+                .is_some()
+        );
+        assert!(
+            window
+                .try_find("titlebar-project-submenu-new-file")
+                .is_some()
+        );
+        assert!(
+            window
+                .try_find("titlebar-project-submenu-new-markdown")
+                .is_some()
+        );
+        window.press("left", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("titlebar-project-submenu").is_none());
+        assert!(window.try_find("titlebar-dropdown").is_some());
+        // 最近项目按 MRU 排列：other 在前，initial 在后；点击 initial 重新打开。
+        let recent = window.find("titlebar-project-entry-8");
+        assert!(recent.label().unwrap().contains("project"));
+        window.click("titlebar-project-entry-8", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("titlebar-dropdown").is_none());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let root = cx.read(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .unwrap()
+            .root()
+            .map(std::path::Path::to_path_buf)
+    });
+    assert_eq!(root.as_deref(), Some(initial.as_path()));
+    std::fs::remove_dir_all(base).ok();
+}
+
+#[gpui_kit::test]
+fn title_bar_project_switcher_lists_open_projects_and_home_from_a_project_window(
+    cx: &mut TestAppContext,
+) {
+    let (handle, _, base) = open_fresh_workspace(cx, "project-switcher");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("titlebar-project", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("titlebar-project-menu-new-project").label(),
+            Some("New Project…")
+        );
+        assert_eq!(
+            window.find("titlebar-project-menu-home").label(),
+            Some("IntelliJ IDEA Home")
+        );
+        let panel = window.find("titlebar-dropdown").bounds();
+        assert_eq!(panel.size.width, px(307.));
+        assert_eq!(panel.origin.x, px(77.));
+        assert_eq!(panel.origin.y, px(40.));
+        assert!(window.find("titlebar-project-entry-7").label().is_some());
+        assert!(window.try_find("titlebar-project-submenu").is_none());
+        window.press("down", cx);
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("titlebar-dropdown").is_none());
+    })
+    .unwrap();
+    std::fs::remove_dir_all(base).ok();
+}
+
+#[gpui_kit::test]
+fn project_switcher_home_item_opens_home_without_closing_the_project_window(
+    cx: &mut TestAppContext,
+) {
+    let (handle, _, base) = open_fresh_workspace(cx, "project-home-window");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("titlebar-project", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("titlebar-project-menu-home", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let windows = cx.windows();
+    assert_eq!(windows.len(), 2, "Home 应作为独立窗口打开");
+    let home = windows
+        .into_iter()
+        .find(|window| *window != handle)
+        .expect("新 Home 窗口");
+    cx.update_window(home, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("workspace-home").is_some());
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("dock-area").is_some(), "原项目窗口保持打开");
+    })
+    .unwrap();
+    std::fs::remove_dir_all(base).ok();
+}
+
+#[gpui_kit::test]
+fn closing_the_last_project_from_the_menu_saves_it_and_returns_to_home(cx: &mut TestAppContext) {
+    let (handle, _, base) = open_fresh_workspace(cx, "close-project");
+    let project = cx.read(|cx| crate::workspace_runtime::active_project(cx).unwrap());
+    let folder = project.root().unwrap().to_path_buf();
+    let file = folder.join("draft.txt");
+    std::fs::write(&file, "old").unwrap();
+    let documents = project.documents();
+    documents.open(&file).unwrap();
+    documents.set_text(&file, "saved on close").unwrap();
+
+    cx.update_window(handle, |_, window, cx| {
+        use crate::action::{Place, carrier::to_menus, tree::tree};
+        use gpui_kit::MenuItem;
+        let file = to_menus(&tree(Place::MainMenu, cx), cx)
+            .into_iter()
+            .find(|menu| menu.name == "文件(F)")
+            .unwrap();
+        let action = file.items.into_iter().find_map(|item| match item {
+            MenuItem::Action {
+                name,
+                action,
+                disabled: false,
+                ..
+            } if name == "关闭项目(J)" => Some(action),
+            _ => None,
+        });
+        window.dispatch_action(action.expect("文件菜单必须启用关闭项目"), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "saved on close");
+    assert!(project.is_disposed());
+    assert_eq!(cx.windows(), vec![handle], "最后一个项目保留原窗口");
+
+    let application = project.application();
+    let saved = application.window_sessions().active_session().unwrap();
+    assert!(saved.project_id.is_none());
+    assert!(saved.project_root.is_none());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("workspace-home").is_some());
+        assert!(window.try_find("dock-area").is_none());
+        let close = crate::action::present(
+            crate::action::ActionId::new("CloseProject"),
+            crate::action::Place::MainMenu,
+            cx,
+        );
+        assert!(!close.visible && !close.enabled);
+    })
+    .unwrap();
+
+    cx.update_window(handle, |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| crate::app::launch_in(cx, None, None, base.join("config"), &[]));
+    let restored = cx.open_window(size(px(1384.), px(992.)), |window, cx| {
+        let view = cx.new(|cx| Workspace::new(window, cx));
+        gpui_kit::base::Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    cx.update_window(restored.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("workspace-home").is_some(),
+            "重启不应重开已关闭的项目"
+        );
+        window.click("home-reopen-project", cx);
+        assert!(window.try_find("workspace-home").is_none());
+        assert!(window.try_find("dock-area").is_some());
+        let project = crate::workspace_runtime::active_project(cx).unwrap();
+        assert_eq!(project.root(), Some(folder.as_path()));
+    })
+    .unwrap();
+    std::fs::remove_dir_all(&base).ok();
+}
+
+#[gpui_kit::test]
+fn closing_a_project_with_a_save_error_keeps_the_window_and_unsaved_text(cx: &mut TestAppContext) {
+    let (handle, _, base) = open_fresh_workspace(cx, "close-project-save-error");
+    let project = cx.read(|cx| crate::workspace_runtime::active_project(cx).unwrap());
+    let file = project.root().unwrap().join("deleted.txt");
+    std::fs::write(&file, "old").unwrap();
+    let documents = project.documents();
+    documents.open(&file).unwrap();
+    documents.set_text(&file, "unsaved").unwrap();
+    std::fs::remove_file(&file).unwrap();
+
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_action(
+            Box::new(keyide_ui::api::actions::builtin::CloseProjectAction),
+            cx,
+        );
+        window.render_frame(cx);
+        assert!(window.try_find("workspace-home").is_none());
+        let active = crate::workspace_runtime::active_project(cx).unwrap();
+        assert_eq!(active.id(), project.id());
+    })
+    .unwrap();
+    assert!(!project.is_disposed());
+    let document = documents.get(&file).unwrap();
+    assert!(document.borrow().is_dirty());
+    assert_eq!(document.borrow().text(), "unsaved");
+    std::fs::remove_dir_all(&base).ok();
+}
+
+#[gpui_kit::test]
 fn the_workspace_enables_the_spanning_bottom_dock(cx: &mut TestAppContext) {
     let base = std::env::temp_dir().join(format!(
         "keyide-workspace-spanning-dock-{}",

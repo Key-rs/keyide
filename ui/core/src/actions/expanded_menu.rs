@@ -864,12 +864,18 @@ impl Render for ExpandedMenu {
         let s = theme.active.settings.clone();
         let height = chrome.title_bar_height;
         let overlay_left = bar.logo_inset + bar.logo_size + bar.header_gap;
-        let params = open_gradient_params(&bar, height);
+        let params = if crate::runtime::workspace::handle_for_window(window, cx)
+            .is_some_and(|handle| handle.is_home())
+        {
+            crate::design::home_gradient_params(&bar, height)
+        } else {
+            open_gradient_params(&bar, height)
+        };
         let backdrop = img(Arc::new(current_title_bar_gradient(cx, params)))
             .absolute()
             .top_0()
             .left(-overlay_left)
-            .w(bar.open_gradient_left + bar.gradient_width)
+            .w(params.left_width + params.right_width)
             .h(height)
             .object_fit(ObjectFit::Fill);
         let titles: Vec<SharedString> = self.snapshot.iter().map(|m| m.title.clone()).collect();

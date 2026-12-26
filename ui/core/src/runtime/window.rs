@@ -58,6 +58,17 @@ impl WindowHandle {
         *self.inner.window_id.borrow()
     }
 
+    pub fn is_home(&self) -> bool {
+        self.inner.project.borrow().root().is_none()
+            && self.window_id().is_some_and(|id| {
+                self.inner
+                    .application
+                    .window_sessions()
+                    .window(id)
+                    .is_some_and(|session| session.project_id.is_none())
+            })
+    }
+
     pub fn set_window_id(&self, window_id: WindowId) {
         *self.inner.window_id.borrow_mut() = Some(window_id);
     }
@@ -339,6 +350,19 @@ pub fn runtime_for_host_window_id<T: 'static>(cx: &App, window: HostWindowId) ->
                 entry.handle().host_window_id().map(HostWindowId::value) == Some(window.value())
             })
             .and_then(|entry| entry.entity::<T>())
+    })
+    .flatten()
+}
+
+/// 某运行时实体当前绑定的原生窗口句柄。
+pub fn window_for_runtime<T: 'static>(cx: &App, runtime: &Entity<T>) -> Option<AnyWindowHandle> {
+    read_registry(cx, |registry| {
+        registry.by_window.iter().find_map(|(window, entry)| {
+            entry
+                .entity::<T>()
+                .is_some_and(|candidate| candidate.entity_id() == runtime.entity_id())
+                .then_some(*window)
+        })
     })
     .flatten()
 }

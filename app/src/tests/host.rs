@@ -807,6 +807,7 @@ impl keyide_ui::api::workbench::ide_frame::FrameHost for RootFrameHost {
                         crate::app::MIN_HEIGHT,
                     )
                 }),
+            home: None,
         }
     }
 
@@ -1069,6 +1070,9 @@ impl keyide_ui::api::workbench::ide_frame::FrameHost for RootFrameHost {
                     }
                 })
                 .detach();
+            }
+            FrameAction::CloseProject => {
+                keyide_ui::api::host::root::close_project(frame, window, cx)
             }
             FrameAction::SaveAll => {
                 let Some(runtime) = runtime else { return };

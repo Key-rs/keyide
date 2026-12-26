@@ -61,7 +61,7 @@ pub fn init_with_plugins(cx: &mut App, extra_plugins: &[&dyn Plugin]) {
     install_project(cx, application, project, None, false);
 }
 
-/// 生产入口：按 CLI 目录 > `KEYIDE_PROJECT_DIR` > 上次文件夹 > 当前目录选择初始文件夹。
+/// 生产入口：打开显式指定的目录，或恢复项目窗口；没有项目时显示首页。
 pub fn launch(cx: &mut App, cli_folder: Option<PathBuf>) {
     let config_dir = keyide_platform::paths::config_dir();
     let env_folder = std::env::var_os("KEYIDE_PROJECT_DIR").map(PathBuf::from);
@@ -246,6 +246,22 @@ pub fn launch_in(
             if primary.is_none() {
                 primary = pending.last().cloned();
             }
+        } else if let Some(home) = saved_windows
+            .iter()
+            .rev()
+            .find(|saved| saved.project_id.is_none() && saved.project_root.is_none())
+        {
+            let home_project = application.open_project(crate::product::active().home_title);
+            let runtime = keyide_ui::api::runtime::workspace::create_runtime_for_product(
+                cx,
+                application.clone(),
+                home_project,
+                None,
+                true,
+                Some(home.clone()),
+            );
+            primary = Some(runtime.clone());
+            pending.push(runtime);
         }
     }
 
@@ -259,8 +275,7 @@ pub fn launch_in(
         };
         let session_root =
             keyide_ui::api::runtime::window_sessions::saved_active_project_root(&application);
-        let cwd = std::env::current_dir().ok();
-        let candidates = startup_candidates(cli_folder, env_folder, session_root, last_folder, cwd);
+        let candidates = startup_candidates(cli_folder, env_folder, session_root, last_folder);
         let mut opened = None;
         for candidate in candidates {
             match application.open_folder(&candidate) {
@@ -276,12 +291,16 @@ pub fn launch_in(
                 }
             }
         }
-        let (project, root) = match opened {
+        let (project, root, restored_session) = match opened {
             Some(project) => {
                 let root = project.root().map(Path::to_path_buf);
-                (project, root)
+                (project, root, None)
             }
-            None => (application.open_project("keyide"), None),
+            None => {
+                let title = crate::product::active().home_title;
+                let id = sessions.open_home(title);
+                (application.open_project(title), None, sessions.window(id))
+            }
         };
         if let Some(root) = &root {
             remember_last_folder(&application, root);
@@ -292,7 +311,7 @@ pub fn launch_in(
             project,
             root,
             true,
-            None,
+            restored_session,
         );
         primary = Some(runtime.clone());
         pending.push(runtime);
@@ -326,9 +345,8 @@ fn startup_candidates(
     env_folder: Option<PathBuf>,
     session_folder: Option<PathBuf>,
     last_folder: Option<PathBuf>,
-    cwd: Option<PathBuf>,
 ) -> Vec<PathBuf> {
-    [cli_folder, env_folder, session_folder, last_folder, cwd]
+    [cli_folder, env_folder, session_folder, last_folder]
         .into_iter()
         .flatten()
         .filter(|path| !path.as_os_str().is_empty())

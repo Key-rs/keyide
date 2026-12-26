@@ -14,8 +14,8 @@ use keyide_platform::ui::action::{
     ActionContribution, ActionGroupContribution, ActionMember, ActionUpdateThread,
 };
 use keyide_ui::api::actions::builtin::{
-    BuildProjectAction, CleanProjectAction, DebugActiveAction, DebugContinueAction,
-    DebugStepInAction, DebugStepOutAction, DebugStepOverAction, GotoAction,
+    BuildProjectAction, CleanProjectAction, CloseProjectAction, DebugActiveAction,
+    DebugContinueAction, DebugStepInAction, DebugStepOutAction, DebugStepOverAction, GotoAction,
     HighlightUsagesInFileAction, OpenFolderAction, RebuildProjectAction, RenameSymbolAction,
     ResetToolWindowLayoutAction, RunActiveConfigAction, RunTestsAction, SaveAllAction,
     ShowLocalHistoryAction, ShowParameterInfoAction, ShowSettingsAction, StopActiveRunAction,
@@ -55,6 +55,18 @@ fn menu_entry(item: &crate::menu_data::MenuItem) -> Entry {
     } else {
         Entry::stub(item.title, places)
     };
+    if item.id == "CloseProject" {
+        entry.availability = Some(Rc::new(|cx, _| {
+            use keyide_platform::commands::CommandAvailability;
+            if keyide_ui::api::runtime::workspace::active_handle(cx)
+                .is_some_and(|handle| !handle.is_home())
+            {
+                CommandAvailability::ENABLED
+            } else {
+                CommandAvailability::HIDDEN
+            }
+        }));
+    }
     if let Some(icon) = item.icon {
         entry = entry.with_icon(icon);
     }
@@ -67,6 +79,7 @@ fn menu_entry(item: &crate::menu_data::MenuItem) -> Entry {
 fn live_action(entry_id: &str) -> Option<fn() -> Box<dyn keyide_ui::api::kit::Action>> {
     let build: fn() -> Box<dyn keyide_ui::api::kit::Action> = match entry_id {
         "OpenFile" => || Box::new(OpenFolderAction),
+        "CloseProject" => || Box::new(CloseProjectAction),
         "SaveAll" => || Box::new(SaveAllAction),
         "ShowSettings" => || Box::new(ShowSettingsAction),
         "LocalHistory" => || Box::new(ShowLocalHistoryAction),

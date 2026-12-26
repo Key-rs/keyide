@@ -276,11 +276,27 @@ impl WindowSessionService {
     /// 新建一个逻辑窗口并绑定到工程；活动窗口切换到此窗口。
     pub fn open_window(&self, project: &Project, geometry: Option<WindowGeometry>) -> WindowId {
         let geometry = geometry.filter(WindowGeometry::is_valid);
+        self.open_session(|id| session_for(id, project, geometry))
+    }
+
+    /// 分配没有绑定工程的首页窗口。
+    pub fn open_home(&self, title: &str) -> WindowId {
+        self.open_session(|window_id| WindowSession {
+            window_id,
+            project_id: None,
+            project_root: None,
+            project_name: String::new(),
+            title: title.to_string(),
+            geometry: None,
+        })
+    }
+
+    fn open_session(&self, create: impl FnOnce(WindowId) -> WindowSession) -> WindowId {
         let id = {
             let mut state = self.state.borrow_mut();
             let id = WindowId(state.next_id);
             state.next_id = state.next_id.saturating_add(1);
-            state.windows.push(session_for(id, project, geometry));
+            state.windows.push(create(id));
             state.active_window = Some(id);
             id
         };
@@ -340,6 +356,20 @@ impl WindowSessionService {
         drop(state);
         self.persist_best_effort();
         true
+    }
+
+    /// 保留逻辑窗口及其几何，但不再将已明确关闭的工程加入下次启动恢复。
+    pub fn show_home(&self, id: WindowId, title: &str) {
+        let mut state = self.state.borrow_mut();
+        if let Some(session) = state.windows.iter_mut().find(|entry| entry.window_id == id) {
+            session.project_id = None;
+            session.project_root = None;
+            session.project_name.clear();
+            session.title = title.to_string();
+            state.active_window = Some(id);
+            drop(state);
+            self.persist_best_effort();
+        }
     }
 
     pub fn update_title(&self, id: WindowId, title: impl Into<String>) -> bool {

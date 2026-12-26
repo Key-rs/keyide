@@ -226,6 +226,7 @@ pub struct ProductBrand {
     pub id: String,
     pub display_name: String,
     pub home_title: String,
+    pub home_default_keymap: Option<&'static str>,
     pub logo: Option<&'static [u8]>,
 }
 
@@ -239,6 +240,7 @@ impl ProductBrand {
             id: id.into(),
             display_name: display_name.into(),
             home_title: home_title.into(),
+            home_default_keymap: None,
             logo: None,
         }
     }

@@ -16,7 +16,7 @@ use gpui_kit::component::{ActiveTheme, Icon, IconName, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, DismissEvent, Entity, FocusHandle,
-    Focusable as _, Global, Hsla, Image, InteractiveElement as _, IntoElement, ObjectFit,
+    Focusable as _, Global, Image, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, Pixels, Point, ReadGlobal as _, Render, Size, Styled as _,
     StyledImage as _, Subscription, Task, Window, anchored, deferred, div, img, px,
 };
@@ -27,13 +27,14 @@ use keyide_platform::window_sessions::WindowId;
 
 use crate::actions::ShowDiffAction;
 use crate::actions::builtin::{
-    BuildProjectAction, CleanProjectAction, DebugActiveAction, DebugContinueAction,
-    DebugStepInAction, DebugStepOutAction, DebugStepOverAction, FocusToolWindow, GotoAction,
-    HideToolWindow, HighlightUsagesInFileAction, OpenFolderAction, OpenTitleBarDropdown,
-    OpenToolwindowMenu, RebuildProjectAction, RenameSymbolAction, ResetToolWindowLayoutAction,
-    RunActiveConfigAction, RunTestsAction, SaveAllAction, ShowLocalHistoryAction,
-    ShowParameterInfoAction, ShowSettingsAction, StopActiveRunAction, ToggleLineBreakpointAction,
-    ToggleMainMenu, ToggleSettingsEntryMenuAction, ToggleViewModeAction,
+    BuildProjectAction, CleanProjectAction, CloseProjectAction, DebugActiveAction,
+    DebugContinueAction, DebugStepInAction, DebugStepOutAction, DebugStepOverAction,
+    FocusToolWindow, GotoAction, HideToolWindow, HighlightUsagesInFileAction, OpenFolderAction,
+    OpenTitleBarDropdown, OpenToolwindowMenu, RebuildProjectAction, RenameSymbolAction,
+    ResetToolWindowLayoutAction, RunActiveConfigAction, RunTestsAction, SaveAllAction,
+    ShowLocalHistoryAction, ShowParameterInfoAction, ShowSettingsAction, StopActiveRunAction,
+    ToggleLineBreakpointAction, ToggleMainMenu, ToggleSettingsEntryMenuAction,
+    ToggleViewModeAction,
 };
 use crate::actions::carrier;
 use crate::actions::expanded_menu::ExpandedMenu;
@@ -54,6 +55,8 @@ use crate::tool_windows::dock::persistence;
 use crate::tool_windows::dock::skin::KeyideDock;
 use crate::tool_windows::dock::window_id;
 use crate::tool_windows::registry::Registry;
+
+pub(crate) mod home;
 
 /// 布局变化后等多久落盘：拖拽过程中会连续触发，没必要每次写文件。
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
@@ -82,11 +85,27 @@ pub fn default_workspace_size() -> Size<Pixels> {
     }
 }
 
+/// 生产入口与跨窗口打开共用的工作区窗口选项。
+pub(crate) fn workspace_window_options() -> gpui_kit::WindowOptions {
+    let mut options = gpui_kit::component::TitleBar::window_options();
+    options.window_min_size = Some(Size {
+        width: px(MIN_WORKSPACE_WIDTH),
+        height: px(MIN_WORKSPACE_HEIGHT),
+    });
+    options
+}
+
 /// 宿主在窗口构造阶段返回的会话绑定信息。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FrameWindowInit {
     pub window_session_id: Option<WindowId>,
     pub restored_size: Option<Size<Pixels>>,
+    pub home: Option<FrameHome>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrameHome {
+    pub recent_project: Option<PathBuf>,
 }
 
 /// 需要交还组合根处理的产品领域动作。
@@ -96,6 +115,7 @@ pub enum FrameAction {
     ShowParameterInfo,
     HighlightUsages,
     OpenFolder,
+    CloseProject,
     SaveAll,
     RunActive,
     StopRun,
@@ -167,6 +187,15 @@ pub trait FrameHost: 'static {
     ) -> Vec<title_bar::TitleBarDropdownItem> {
         let _ = (cx, host_window, kind);
         Vec::new()
+    }
+    /// 通用项目切换器的完整模型；None 时退回旧的扁平条目实现。
+    fn title_bar_project_menu(
+        &self,
+        cx: &App,
+        host_window: HostWindowId,
+    ) -> Option<title_bar::TitleBarProjectMenu> {
+        let _ = (cx, host_window);
+        None
     }
     /// 下拉弹层选中条目后的宿主路由（真实动作/持久化）。
     fn on_title_bar_dropdown_select(
@@ -298,11 +327,7 @@ impl FrameHost for DefaultFrameHost {
 }
 
 struct CachedGradient {
-    background: Hsla,
-    center: Hsla,
-    right_width: Pixels,
-    fade_height: Pixels,
-    left_width: Pixels,
+    params: crate::design::TitleBarGradientParams,
     image: Arc<Image>,
 }
 
@@ -316,6 +341,8 @@ pub struct ActionPopup {
 
 pub struct Workspace {
     focus_handle: FocusHandle,
+    home: Option<home::HomeView>,
+    project_operation: Option<keyide_platform::tasks::CancelToken>,
     /// 主停靠区（公开给宿主与组合根的布局持久化/恢复使用）。
     pub dock_area: Entity<DockArea>,
     app_menu_bar: Entity<AppMenuBar>,
@@ -337,6 +364,14 @@ pub struct Workspace {
     host: Rc<dyn FrameHost>,
     /// 主菜单显示模式（IDEA `ShowMode`）：汉堡态（默认）或合并到主工具栏，持久化在 `view-mode`。
     view_mode: title_bar::TitleBarMode,
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        if let Some(operation) = self.project_operation.take() {
+            operation.cancel();
+        }
+    }
 }
 
 impl Workspace {
@@ -363,25 +398,19 @@ impl Workspace {
             .unwrap_or_default()
     }
 
-    fn remembered_gradient(&mut self, bar: &crate::design::TitleBar, cx: &App) -> Arc<Image> {
-        let cache_hit = self.gradient_cache.as_ref().filter(|cache| {
-            cache.background == bar.background
-                && cache.center == bar.open_gradient
-                && cache.right_width == bar.gradient_width
-                && cache.fade_height == bar.gradient_height
-                && cache.left_width == bar.open_gradient_left
-        });
-        if let Some(cache) = cache_hit {
+    fn remembered_gradient(
+        &mut self,
+        params: crate::design::TitleBarGradientParams,
+        cx: &App,
+    ) -> Arc<Image> {
+        if let Some(cache) = &self.gradient_cache
+            && cache.params == params
+        {
             return cache.image.clone();
         }
-        let params = crate::design::open_gradient_params(bar, bar.gradient_height);
         let image = Arc::new(crate::design::current_title_bar_gradient(cx, params));
         self.gradient_cache = Some(CachedGradient {
-            background: bar.background,
-            center: bar.open_gradient,
-            right_width: bar.gradient_width,
-            fade_height: bar.gradient_height,
-            left_width: bar.open_gradient_left,
+            params,
             image: image.clone(),
         });
         image
@@ -435,7 +464,9 @@ impl Workspace {
             window,
             |this, dock_area, event: &DockEvent, window, cx| {
                 if matches!(event, DockEvent::LayoutChanged) {
-                    this.schedule_save(dock_area, window, cx);
+                    if this.home.is_none() {
+                        this.schedule_save(dock_area, window, cx);
+                    }
                     cx.notify();
                     crate::actions::state::bump(cx);
                 }
@@ -449,9 +480,9 @@ impl Workspace {
             move |_window, cx| {
                 let state_dir = host.state_dir(cx, host_window);
                 host.before_quit(cx, host_window);
-                let state = dock_area.read(cx).dump(cx);
-                let layout = tool_windows::saved_snapshot_for(host_window, cx);
                 let flush = state_dir.map(|config_dir| {
+                    let state = dock_area.read(cx).dump(cx);
+                    let layout = tool_windows::saved_snapshot_for(host_window, cx);
                     cx.background_executor().spawn(async move {
                         if let Err(err) = persistence::save_in(&config_dir, &state) {
                             eprintln!("退出前保存布局失败: {err}");
@@ -476,7 +507,12 @@ impl Workspace {
         if window.bounds().size != content {
             window.resize(content);
         }
-        window.set_window_title(&host.window_title(cx));
+        let title = if init.home.is_some() {
+            home::title(cx)
+        } else {
+            host.window_title(cx)
+        };
+        window.set_window_title(&title);
 
         let state_dir = host.state_dir(cx, host_window);
         let persisted_view_mode = state_dir
@@ -495,8 +531,10 @@ impl Workspace {
                 }
             })
             .unwrap_or(title_bar::TitleBarMode::Hamburger);
-        Self::install_layout(&dock_area, content, state_dir, window, cx);
-        host.restore_project_session(cx, window, host_window);
+        if init.home.is_none() {
+            Self::install_layout(&dock_area, content, state_dir, window, cx);
+            host.restore_project_session(cx, window, host_window);
+        }
         if window.focused(cx).is_none() {
             window.focus(&focus_handle, cx);
         }
@@ -534,9 +572,14 @@ impl Workspace {
 
         let palette = cx.new(|cx| Palette::new(window, cx));
         let dialog_runtime = host.dialog_runtime(cx, host_window);
+        let home = init
+            .home
+            .map(|state| home::HomeView::new(state, window, cx));
 
         Self {
             focus_handle,
+            home,
+            project_operation: None,
             dock_area,
             app_menu_bar,
             expanded_menu,
@@ -655,33 +698,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let host = self.host.clone();
-        let window_id = self.window_session_id;
-        let host_window = self.host_window;
         let dock_area = dock_area.clone();
         self._save_task = Some(cx.spawn_in(window, async move |this, window| {
             window.background_executor().timer(SAVE_DEBOUNCE).await;
 
             let result = this.update_in(window, |this, window, cx| {
-                host.update_window_geometry(cx, window, host_window, window_id);
-                let state = dock_area.read(cx).dump(cx);
-                let layout = tool_windows::saved_snapshot_for(host_window, cx);
-                if this.last_saved.as_ref() == Some(&state)
-                    && this.last_saved_layout.as_ref() == Some(&layout)
-                {
-                    return;
-                }
-                this.last_saved = Some(state.clone());
-                this.last_saved_layout = Some(layout.clone());
-                let Some(config_dir) = host.state_dir(cx, host_window) else {
-                    return;
-                };
-                if let Err(err) = persistence::save_in(&config_dir, &state) {
-                    host.log_error(&format!("保存布局失败: {err}"));
-                    host.notify_workspace_warning(window, cx, format!("布局存档写入失败：{err}"));
-                }
-                if let Err(err) = persistence::save_tool_window_layout_in(&config_dir, &layout) {
-                    host.log_error(&format!("保存工具窗口布局失败: {err}"));
-                }
+                host.update_window_geometry(cx, window, this.host_window, this.window_session_id);
+                this.save_layout(&dock_area, window, cx);
             });
 
             if let Err(err) = result {
@@ -690,12 +713,73 @@ impl Workspace {
         }));
     }
 
+    fn save_layout(&mut self, dock_area: &Entity<DockArea>, window: &mut Window, cx: &mut App) {
+        let Some(config_dir) = self.host.state_dir(cx, self.host_window) else {
+            return;
+        };
+        let state = dock_area.read(cx).dump(cx);
+        let layout = tool_windows::saved_snapshot_for(self.host_window, cx);
+        if self.last_saved.as_ref() == Some(&state)
+            && self.last_saved_layout.as_ref() == Some(&layout)
+        {
+            return;
+        }
+        self.last_saved = Some(state.clone());
+        self.last_saved_layout = Some(layout.clone());
+        if let Err(err) = persistence::save_in(&config_dir, &state) {
+            self.host.log_error(&format!("保存布局失败: {err}"));
+            self.host
+                .notify_workspace_warning(window, cx, format!("布局存档写入失败：{err}"));
+        }
+        if let Err(err) = persistence::save_tool_window_layout_in(&config_dir, &layout) {
+            self.host.log_error(&format!("保存工具窗口布局失败: {err}"));
+            self.host
+                .notify_workspace_warning(window, cx, format!("布局存档写入失败：{err}"));
+        }
+    }
+
+    pub(crate) fn save_before_project_close(&mut self, window: &mut Window, cx: &mut App) {
+        self._save_task = None;
+        self.save_layout(&self.dock_area.clone(), window, cx);
+    }
+
+    pub(crate) fn enter_home(
+        &mut self,
+        recent_project: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.home = Some(home::HomeView::new(
+            FrameHome { recent_project },
+            window,
+            cx,
+        ));
+        self.last_saved = None;
+        self.last_saved_layout = None;
+        self.action_popup = None;
+        window.set_window_title(&home::title(cx));
+        cx.notify();
+    }
+
+    pub(crate) fn leave_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.home.take().is_some() {
+            window.set_window_title(&self.host.window_title(cx));
+            Self::install_layout(
+                &self.dock_area,
+                window.bounds().size,
+                self.host.state_dir(cx, self.host_window),
+                window,
+                cx,
+            );
+        }
+    }
+
     pub fn switch_folder(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let host = self.host.clone();
         host.switch_folder(self, path, window, cx);
     }
 
-    fn dispatch_host_action(
+    pub(crate) fn dispatch_host_action(
         &mut self,
         action: FrameAction,
         window: &mut Window,
@@ -880,6 +964,17 @@ impl Workspace {
         let Some(kind) = title_bar::TitleBarDropdownKind::from_key(&action.menu) else {
             return;
         };
+        if matches!(
+            kind,
+            title_bar::TitleBarDropdownKind::Project | title_bar::TitleBarDropdownKind::Home
+        ) && let Some(menu) = self.host.title_bar_project_menu(cx, self.host_window)
+        {
+            self.titlebar_dropdown.update(cx, |dropdown, cx| {
+                dropdown.open_project(kind, menu, window, cx);
+            });
+            cx.notify();
+            return;
+        }
         let content = current_title_bar_content(cx);
         let project_name = self
             .host
@@ -952,6 +1047,15 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.dispatch_host_action(FrameAction::OpenFolder, window, cx);
+    }
+
+    fn on_close_project(
+        &mut self,
+        _: &CloseProjectAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::CloseProject, window, cx);
     }
 
     pub fn on_save_all(&mut self, _: &SaveAllAction, window: &mut Window, cx: &mut Context<Self>) {
@@ -1124,7 +1228,54 @@ impl Render for Workspace {
         };
         let running = self.host.is_running(cx, self.host_window);
         let bar = theme.active.title_bar.clone();
-        let gradient = self.remembered_gradient(&bar, cx);
+        let params = if self.home.is_some() {
+            crate::design::home_gradient_params(&bar, bar.gradient_height)
+        } else {
+            crate::design::open_gradient_params(&bar, bar.gradient_height)
+        };
+        let gradient = self.remembered_gradient(params, cx);
+        let body = if let Some(home) = &self.home {
+            home::render(home, &theme, cx)
+        } else {
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_row()
+                        .child(rail::left_rail(
+                            &self.dock_area,
+                            &self.rail_more_menu,
+                            window,
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .pt(DOCK_TOP_INSET)
+                                .child(self.dock_area.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(theme.active.stripe.width - RIGHT_RAIL_WIDTH_ADJUST)
+                                .child(rail::right_rail(
+                                    &self.dock_area,
+                                    &self.rail_more_menu,
+                                    window,
+                                    cx,
+                                )),
+                        ),
+                )
+                .child(status_bar::status_bar(cx, self.host_window))
+                .into_any_element()
+        };
         div()
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_focus_tool_window))
@@ -1136,6 +1287,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_show_parameter_info))
             .on_action(cx.listener(Self::on_highlight_usages))
             .on_action(cx.listener(Self::on_open_folder))
+            .on_action(cx.listener(Self::on_close_project))
             .on_action(cx.listener(Self::on_save_all))
             .on_action(cx.listener(Self::on_run_active))
             .on_action(
@@ -1193,12 +1345,12 @@ impl Render for Workspace {
                     .absolute()
                     .left_0()
                     .top_0()
-                    .w(bar.open_gradient_left + bar.gradient_width)
-                    .h(bar.gradient_height)
+                    .w(params.left_width + params.right_width)
+                    .h(params.bar_height)
                     .object_fit(ObjectFit::Fill),
             )
             .child(title_bar::title_bar_with_actions(
-                Some(project),
+                self.home.is_none().then_some(project),
                 self.view_mode,
                 self.app_menu_bar.clone(),
                 Some(self.merged_menu_bar.clone()),
@@ -1212,38 +1364,7 @@ impl Render for Workspace {
                 run_configuration.is_some(),
                 cx,
             ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_row()
-                    .child(rail::left_rail(
-                        &self.dock_area,
-                        &self.rail_more_menu,
-                        window,
-                        cx,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .pt(DOCK_TOP_INSET)
-                            .child(self.dock_area.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(theme.active.stripe.width - RIGHT_RAIL_WIDTH_ADJUST)
-                            .child(rail::right_rail(
-                                &self.dock_area,
-                                &self.rail_more_menu,
-                                window,
-                                cx,
-                            )),
-                    ),
-            )
-            .child(status_bar::status_bar(cx, self.host_window))
+            .child(body)
             .child(self.dialog_runtime.clone())
             .child(self.settings_entry_menu.clone())
             .child(self.titlebar_dropdown.clone())

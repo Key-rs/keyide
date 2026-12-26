@@ -53,6 +53,10 @@ pub fn attach_window(
 ) -> Option<WindowSessionBinding> {
     let sessions = application.window_sessions();
     let (window_id, restored_geometry) = match restored {
+        Some(saved) if saved.project_id.is_none() && saved.project_root.is_none() => {
+            sessions.set_active(saved.window_id);
+            (saved.window_id, saved.geometry)
+        }
         Some(saved) => {
             let restored_geometry = saved.geometry;
             let window_id = sessions.reopen_window(saved.window_id, project, None);

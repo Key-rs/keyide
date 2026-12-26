@@ -50,6 +50,17 @@ pub fn open_gradient_params(bar: &TitleBar, bar_height: Pixels) -> TitleBarGradi
     )
 }
 
+pub(crate) fn home_gradient_params(bar: &TitleBar, bar_height: Pixels) -> TitleBarGradientParams {
+    TitleBarGradientParams::new(
+        bar.background,
+        bar.home_gradient,
+        bar.gradient_width,
+        bar.gradient_height,
+        bar_height,
+        bar.home_gradient_left,
+    )
+}
+
 /// 标题栏渐变图像提供者（产品包实现；例如品牌渐变算法）。
 pub trait TitleBarGradientProvider: 'static {
     fn gradient_image(&self, params: TitleBarGradientParams) -> Image;

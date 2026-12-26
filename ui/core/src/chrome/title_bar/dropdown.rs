@@ -25,6 +25,14 @@ const MENU_RADIUS: Pixels = px(8.0);
 const MENU_PADDING: Pixels = px(4.0);
 const ITEM_GAP: Pixels = px(2.0);
 
+const PROJECT_MENU_WIDTH: Pixels = px(307.0);
+const PROJECT_ROW_HEIGHT: Pixels = px(24.0);
+const PROJECT_ROW_INSET: Pixels = px(7.0);
+const PROJECT_TOP_PADDING: Pixels = px(7.0);
+const PROJECT_BOTTOM_PADDING: Pixels = px(8.0);
+const PROJECT_PANEL_X_OFFSET: Pixels = px(11.0);
+const PROJECT_SUBMENU_WIDTH: Pixels = px(188.0);
+
 /// 标题栏可展开的下拉弹层种类。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TitleBarDropdownKind {
@@ -76,6 +84,38 @@ impl TitleBarDropdownKind {
             TitleBarDropdownKind::NewChatMenu => "新建会话选项菜单",
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TitleBarProjectEntry {
+    pub id: String,
+    pub name: String,
+    pub path_text: String,
+    pub branch: Option<String>,
+}
+
+impl TitleBarProjectEntry {
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        path_text: impl Into<String>,
+        branch: Option<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            path_text: path_text.into(),
+            branch,
+        }
+    }
+}
+
+/// 通用项目切换器菜单：当前 Home/工程窗口共用同一份模型。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TitleBarProjectMenu {
+    pub on_home: bool,
+    pub open_projects: Vec<TitleBarProjectEntry>,
+    pub recent_projects: Vec<TitleBarProjectEntry>,
 }
 
 /// 标题栏下拉弹层条目（中性 DTO）。
@@ -154,11 +194,68 @@ pub enum TitleBarDropdownEvent {
     Closed,
 }
 
+enum DropdownBody {
+    Items(Vec<TitleBarDropdownItem>),
+    Project(TitleBarProjectMenu),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProjectActionIcon {
+    Add,
+    Open,
+    Clone,
+    Home,
+    Text,
+    Markdown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ProjectRow {
+    Action {
+        id: &'static str,
+        label: &'static str,
+        icon: ProjectActionIcon,
+        submenu: bool,
+    },
+    Separator,
+    Home,
+    Header(&'static str),
+    Project(TitleBarProjectEntry),
+}
+
+impl ProjectRow {
+    fn is_selectable(&self) -> bool {
+        !matches!(self, Self::Separator | Self::Header(_))
+    }
+
+    fn has_submenu(&self) -> bool {
+        matches!(self, Self::Action { submenu: true, .. })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum NewSubmenuRow {
+    Action {
+        id: &'static str,
+        label: &'static str,
+        icon: ProjectActionIcon,
+    },
+    Separator,
+}
+
+impl NewSubmenuRow {
+    fn is_selectable(&self) -> bool {
+        matches!(self, Self::Action { .. })
+    }
+}
+
 struct OpenDropdown {
     kind: TitleBarDropdownKind,
     origin: Point<Pixels>,
-    items: Vec<TitleBarDropdownItem>,
+    body: DropdownBody,
     selected: Option<usize>,
+    submenu_open: bool,
+    submenu_selected: Option<usize>,
 }
 
 /// 标题栏下拉弹层实体：由 Workspace 持有并订阅事件路由到宿主。
@@ -166,6 +263,83 @@ pub struct TitleBarDropdown {
     focus_handle: FocusHandle,
     open: Option<OpenDropdown>,
     previous_focus: Option<FocusHandle>,
+}
+
+fn project_rows(menu: &TitleBarProjectMenu) -> Vec<ProjectRow> {
+    let mut rows = Vec::new();
+    if menu.on_home {
+        rows.push(ProjectRow::Action {
+            id: "new-submenu",
+            label: "New…",
+            icon: ProjectActionIcon::Add,
+            submenu: true,
+        });
+    } else {
+        rows.push(ProjectRow::Action {
+            id: "new-project",
+            label: "New Project…",
+            icon: ProjectActionIcon::Add,
+            submenu: false,
+        });
+    }
+    rows.push(ProjectRow::Action {
+        id: "open",
+        label: "Open…",
+        icon: ProjectActionIcon::Open,
+        submenu: false,
+    });
+    rows.push(ProjectRow::Action {
+        id: "clone",
+        label: "Clone Repository…",
+        icon: ProjectActionIcon::Clone,
+        submenu: false,
+    });
+    rows.push(ProjectRow::Separator);
+    rows.push(ProjectRow::Home);
+    if !menu.open_projects.is_empty() {
+        rows.push(ProjectRow::Separator);
+        rows.push(ProjectRow::Header("Open Projects"));
+        rows.extend(menu.open_projects.iter().cloned().map(ProjectRow::Project));
+    }
+    if !menu.recent_projects.is_empty() {
+        rows.push(ProjectRow::Separator);
+        rows.push(ProjectRow::Header("Recent Projects"));
+        rows.extend(
+            menu.recent_projects
+                .iter()
+                .cloned()
+                .map(ProjectRow::Project),
+        );
+    }
+    rows
+}
+
+fn new_submenu_rows() -> [NewSubmenuRow; 4] {
+    [
+        NewSubmenuRow::Action {
+            id: "new-project",
+            label: "New Project…",
+            icon: ProjectActionIcon::Add,
+        },
+        NewSubmenuRow::Separator,
+        NewSubmenuRow::Action {
+            id: "new-file",
+            label: "File",
+            icon: ProjectActionIcon::Text,
+        },
+        NewSubmenuRow::Action {
+            id: "new-markdown",
+            label: "Markdown File",
+            icon: ProjectActionIcon::Markdown,
+        },
+    ]
+}
+
+fn first_selectable<T: Clone>(
+    rows: impl IntoIterator<Item = T>,
+    selectable: impl Fn(&T) -> bool,
+) -> Option<usize> {
+    rows.into_iter().position(|row| selectable(&row))
 }
 
 impl TitleBarDropdown {
@@ -186,15 +360,19 @@ impl TitleBarDropdown {
     }
 
     pub fn items(&self) -> &[TitleBarDropdownItem] {
-        self.open
-            .as_ref()
-            .map(|open| open.items.as_slice())
-            .unwrap_or(&[])
+        match self.open.as_ref().map(|open| &open.body) {
+            Some(DropdownBody::Items(items)) => items.as_slice(),
+            _ => &[],
+        }
     }
 
     /// 当前键盘/悬停选中项下标。
     pub fn selected_index(&self) -> Option<usize> {
         self.open.as_ref().and_then(|open| open.selected)
+    }
+
+    pub fn submenu_open(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| open.submenu_open)
     }
 
     /// 打开弹层：锚点在标题栏下缘（`anchor_x` 为触发控件左缘/点击点）。
@@ -217,8 +395,49 @@ impl TitleBarDropdown {
         self.open = Some(OpenDropdown {
             kind,
             origin,
-            items,
+            body: DropdownBody::Items(items),
             selected,
+            submenu_open: false,
+            submenu_selected: None,
+        });
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    /// 打开通用项目切换器：Home 与工程窗口共用同一形态，锚点与 IDEA 的
+    /// ProjectWidget 弹层一致（标题栏下缘、项目 pill 左移 11px）。
+    pub fn open_project(
+        &mut self,
+        kind: TitleBarDropdownKind,
+        menu: TitleBarProjectMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(theme) = current_ide_theme(cx) else {
+            return;
+        };
+        let bar = &theme.active.title_bar;
+        let combo_left = bar.logo_inset
+            + bar.logo_size
+            + bar.header_gap
+            + bar.button_size
+            + bar.toolbar_inset_left;
+        let origin = point(
+            (combo_left - PROJECT_PANEL_X_OFFSET).max(px(8.)),
+            theme.active.chrome.title_bar_height,
+        );
+        let rows = project_rows(&menu);
+        let selected = first_selectable(rows, ProjectRow::is_selectable);
+        if self.open.is_none() {
+            self.previous_focus = window.focused(cx);
+        }
+        self.open = Some(OpenDropdown {
+            kind,
+            origin,
+            body: DropdownBody::Project(menu),
+            selected,
+            submenu_open: false,
+            submenu_selected: None,
         });
         window.focus(&self.focus_handle, cx);
         cx.notify();
@@ -239,39 +458,182 @@ impl TitleBarDropdown {
         let Some(open) = self.open.as_ref() else {
             return;
         };
-        let Some(item) = open.items.get(index).cloned() else {
+        let DropdownBody::Items(items) = &open.body else {
+            return;
+        };
+        let Some(item) = items.get(index).cloned() else {
             return;
         };
         if item.disabled {
             return;
         }
         let kind = open.kind;
+        self.finish_selection(kind, item.id, window, cx);
+    }
+
+    fn finish_selection(
+        &mut self,
+        kind: TitleBarDropdownKind,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.open = None;
         if let Some(previous) = self.previous_focus.take() {
             window.focus(&previous, cx);
         }
-        cx.emit(TitleBarDropdownEvent::Selected { kind, id: item.id });
+        cx.emit(TitleBarDropdownEvent::Selected { kind, id });
         cx.notify();
+    }
+
+    fn activate_project_row(
+        &mut self,
+        row_index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        let DropdownBody::Project(menu) = &open.body else {
+            return;
+        };
+        let rows = project_rows(menu);
+        let Some(row) = rows.get(row_index) else {
+            return;
+        };
+        if row.has_submenu() {
+            open.selected = Some(row_index);
+            open.submenu_open = true;
+            open.submenu_selected = first_selectable(new_submenu_rows(), |row| row.is_selectable());
+            cx.notify();
+            return;
+        }
+        let (kind, id) = match row {
+            ProjectRow::Action { id, .. } => (open.kind, (*id).to_string()),
+            ProjectRow::Home => (open.kind, "goto-home".to_string()),
+            ProjectRow::Project(entry) => (open.kind, entry.id.clone()),
+            ProjectRow::Separator | ProjectRow::Header(_) => return,
+        };
+        self.finish_selection(kind, id, window, cx);
+    }
+
+    fn activate_submenu_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.open.as_ref() else {
+            return;
+        };
+        let rows = new_submenu_rows();
+        let Some(NewSubmenuRow::Action { id, .. }) = rows.get(index) else {
+            return;
+        };
+        let kind = open.kind;
+        let id = (*id).to_string();
+        self.finish_selection(kind, id, window, cx);
+    }
+
+    fn open_submenu(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        let DropdownBody::Project(menu) = &open.body else {
+            return;
+        };
+        let rows = project_rows(menu);
+        if !rows
+            .get(open.selected.unwrap_or(usize::MAX))
+            .is_some_and(ProjectRow::has_submenu)
+        {
+            return;
+        }
+        open.submenu_open = true;
+        open.submenu_selected = first_selectable(new_submenu_rows(), |row| row.is_selectable());
+        cx.notify();
+    }
+
+    fn activate_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.open.as_ref() else {
+            return;
+        };
+        match &open.body {
+            DropdownBody::Items(_) => {
+                if let Some(index) = open.selected {
+                    self.activate(index, window, cx);
+                }
+            }
+            DropdownBody::Project(_) => {
+                if open.submenu_open {
+                    if let Some(index) = open.submenu_selected {
+                        self.activate_submenu_row(index, window, cx);
+                    }
+                } else if let Some(index) = open.selected {
+                    self.activate_project_row(index, window, cx);
+                }
+            }
+        }
     }
 
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        let len = open.items.len() as isize;
-        if len == 0 {
-            return;
-        }
-        let current = open
-            .selected
-            .or_else(|| open.items.iter().position(|item| !item.disabled))
-            .unwrap_or(0) as isize;
-        for step in 1..=len {
-            let index = (current + delta * step).rem_euclid(len) as usize;
-            if !open.items[index].disabled {
-                open.selected = Some(index);
-                cx.notify();
-                return;
+        match &open.body {
+            DropdownBody::Items(items) => {
+                let len = items.len() as isize;
+                if len == 0 {
+                    return;
+                }
+                let current = open
+                    .selected
+                    .or_else(|| items.iter().position(|item| !item.disabled))
+                    .unwrap_or(0) as isize;
+                for step in 1..=len {
+                    let index = (current + delta * step).rem_euclid(len) as usize;
+                    if !items[index].disabled {
+                        open.selected = Some(index);
+                        cx.notify();
+                        return;
+                    }
+                }
+            }
+            DropdownBody::Project(menu) => {
+                if open.submenu_open {
+                    let rows = new_submenu_rows();
+                    let len = rows.len() as isize;
+                    if len == 0 {
+                        return;
+                    }
+                    let current = open.submenu_selected.unwrap_or(0) as isize;
+                    for step in 1..=len {
+                        let index = (current + delta * step).rem_euclid(len) as usize;
+                        if rows[index].is_selectable() {
+                            open.submenu_selected = Some(index);
+                            cx.notify();
+                            return;
+                        }
+                    }
+                } else {
+                    let rows = project_rows(menu);
+                    let len = rows.len() as isize;
+                    if len == 0 {
+                        return;
+                    }
+                    let current = open.selected.unwrap_or(0) as isize;
+                    for step in 1..=len {
+                        let index = (current + delta * step).rem_euclid(len) as usize;
+                        if rows[index].is_selectable() {
+                            open.selected = Some(index);
+                            open.submenu_open = rows[index].has_submenu();
+                            open.submenu_selected = rows[index]
+                                .has_submenu()
+                                .then(|| {
+                                    first_selectable(new_submenu_rows(), |row| row.is_selectable())
+                                })
+                                .flatten();
+                            cx.notify();
+                            return;
+                        }
+                    }
+                }
             }
         }
     }
@@ -288,7 +650,15 @@ impl TitleBarDropdown {
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
             "escape" => {
-                self.close(window, cx);
+                if self.open.as_ref().is_some_and(|open| open.submenu_open) {
+                    if let Some(open) = self.open.as_mut() {
+                        open.submenu_open = false;
+                        open.submenu_selected = None;
+                    }
+                    cx.notify();
+                } else {
+                    self.close(window, cx);
+                }
                 cx.stop_propagation();
             }
             "down" => {
@@ -299,10 +669,22 @@ impl TitleBarDropdown {
                 self.move_selection(-1, cx);
                 cx.stop_propagation();
             }
-            "enter" | "space" => {
-                if let Some(index) = self.selected_index() {
-                    self.activate(index, window, cx);
+            "right" => {
+                self.open_submenu(cx);
+                cx.stop_propagation();
+            }
+            "left" => {
+                if let Some(open) = self.open.as_mut()
+                    && open.submenu_open
+                {
+                    open.submenu_open = false;
+                    open.submenu_selected = None;
+                    cx.notify();
                 }
+                cx.stop_propagation();
+            }
+            "enter" | "space" => {
+                self.activate_selected(window, cx);
                 cx.stop_propagation();
             }
             _ => {}
@@ -383,7 +765,8 @@ fn render_item(
         .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
             if *hovered
                 && let Some(open) = this.open.as_mut()
-                && !open.items[item_id_for_hover].disabled
+                && let DropdownBody::Items(items) = &open.body
+                && !items[item_id_for_hover].disabled
                 && open.selected != Some(item_id_for_hover)
             {
                 open.selected = Some(item_id_for_hover);
@@ -415,6 +798,397 @@ fn render_item(
         .into_any_element()
 }
 
+const MENU_ADD_SVG: &[u8] = br##"<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M7.5 1C7.77614 1 8 1.22386 8 1.5V7H13.5C13.7761 7 14 7.22386 14 7.5C14 7.77614 13.7761 8 13.5 8H8V13.5C8 13.7761 7.77614 14 7.5 14C7.22386 14 7 13.7761 7 13.5V8H1.5C1.22386 8 1 7.77614 1 7.5C1 7.22386 1.22386 7 1.5 7H7V1.5C7 1.22386 7.22386 1 7.5 1Z" fill="#6C707E"/></svg>"##;
+const MENU_OPEN_SVG: &[u8] = br##"<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8.15132 4.35836L8.29689 4.5H8.5H13C13.8284 4.5 14.5 5.17157 14.5 6V12.1333C14.5 12.919 13.9104 13.5 13.25 13.5H2.75C2.08955 13.5 1.5 12.919 1.5 12.1333V3.86667C1.5 3.08099 2.08955 2.5 2.75 2.5H6.03823C6.16847 2.5 6.29357 2.55082 6.38691 2.64164L8.15132 4.35836Z" stroke="#6C707E"/></svg>"##;
+
+fn project_icon(icon: ProjectActionIcon, color: gpui_kit::Hsla, cx: &App) -> AnyElement {
+    let data = match icon {
+        ProjectActionIcon::Add => MENU_ADD_SVG.to_vec().into(),
+        ProjectActionIcon::Open => MENU_OPEN_SVG.to_vec().into(),
+        ProjectActionIcon::Clone => current_icon(cx, "gitBranch"),
+        ProjectActionIcon::Home => current_icon(cx, "home"),
+        ProjectActionIcon::Text => current_icon(cx, "text"),
+        ProjectActionIcon::Markdown => current_icon(cx, "markdown"),
+    };
+    Icon::default()
+        .data(data.as_ref())
+        .size(px(16.))
+        .text_color(color)
+        .into_any_element()
+}
+
+fn project_avatar(entry: &TitleBarProjectEntry, bar: &crate::design::TitleBar) -> AnyElement {
+    let initial = entry
+        .name
+        .chars()
+        .find(|ch| ch.is_alphanumeric())
+        .map(|ch| ch.to_uppercase().collect::<String>())
+        .unwrap_or_default();
+    div()
+        .flex_none()
+        .size(px(20.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(bar.avatar_radius)
+        .overflow_hidden()
+        .bg(gpui_kit::linear_gradient(
+            45.,
+            gpui_kit::linear_color_stop(bar.avatar_end, 0.),
+            gpui_kit::linear_color_stop(bar.avatar_start, 1.),
+        ))
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(bar.avatar_foreground)
+        .child(initial)
+        .into_any_element()
+}
+
+fn render_project_panel(
+    rows: &[ProjectRow],
+    selected: Option<usize>,
+    submenu_open: bool,
+    submenu_selected: Option<usize>,
+    focus: &FocusHandle,
+    cx: &mut Context<TitleBarDropdown>,
+) -> AnyElement {
+    let Some(theme) = current_ide_theme(cx) else {
+        return div().into_any_element();
+    };
+    let s = theme.active.settings.clone();
+    let bar = theme.active.title_bar.clone();
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut after_separator = false;
+    for (index, row) in rows.iter().enumerate() {
+        match row {
+            ProjectRow::Separator => {
+                children.push(
+                    div()
+                        .flex_none()
+                        .w_full()
+                        .h(px(1.))
+                        .mt(px(if after_separator { 9. } else { 4. }))
+                        .mb(px(if after_separator { 7. } else { 8. }))
+                        .bg(s.menu_border)
+                        .into_any_element(),
+                );
+                after_separator = true;
+            }
+            ProjectRow::Header(label) => {
+                children.push(
+                    div()
+                        .h(px(20.))
+                        .pb(px(3.))
+                        .pl(px(8.))
+                        .flex()
+                        .items_center()
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(s.menu_secondary)
+                        .child(*label)
+                        .into_any_element(),
+                );
+            }
+            ProjectRow::Action {
+                id,
+                label,
+                icon,
+                submenu,
+            } => {
+                let is_selected = selected == Some(index);
+                let icon_color = if is_selected { s.text } else { s.icon };
+                let has_submenu = *submenu;
+                let label = *label;
+                let icon = *icon;
+                let row = div()
+                    .id(SharedString::from(format!("titlebar-project-menu-{id}")))
+                    .aria_label(label)
+                    .test_support()
+                    .h(PROJECT_ROW_HEIGHT)
+                    .w_full()
+                    .pl(px(8.))
+                    .pr(px(0.))
+                    .rounded(px(4.))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(s.text)
+                    .when(is_selected, |row| row.bg(s.row_selected_bg))
+                    .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
+                        if let Some(open) = this.open.as_mut()
+                            && *hovered
+                        {
+                            open.selected = Some(index);
+                            if has_submenu {
+                                open.submenu_open = true;
+                                open.submenu_selected =
+                                    first_selectable(new_submenu_rows(), |row| row.is_selectable());
+                            } else {
+                                open.submenu_open = false;
+                                open.submenu_selected = None;
+                            }
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.activate_project_row(index, window, cx);
+                    }))
+                    .child(project_icon(icon, icon_color, cx))
+                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .when(has_submenu, |row| {
+                        row.child(
+                            Icon::default()
+                                .data(current_icon(cx, "chevronRight").as_ref())
+                                .size(px(16.))
+                                .text_color(icon_color),
+                        )
+                    });
+                children.push(row.into_any_element());
+            }
+            ProjectRow::Home => {
+                let is_selected = selected == Some(index);
+                let row = div()
+                    .id("titlebar-project-menu-home")
+                    .aria_label("IntelliJ IDEA Home")
+                    .test_support()
+                    .h(PROJECT_ROW_HEIGHT)
+                    .w_full()
+                    .px(px(8.))
+                    .rounded(px(4.))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(s.text)
+                    .when(is_selected, |row| row.bg(s.row_selected_bg))
+                    .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
+                        if let Some(open) = this.open.as_mut()
+                            && *hovered
+                        {
+                            open.selected = Some(index);
+                            open.submenu_open = false;
+                            open.submenu_selected = None;
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.activate_project_row(index, window, cx);
+                    }))
+                    .child(project_icon(
+                        ProjectActionIcon::Home,
+                        if is_selected { s.text } else { s.icon },
+                        cx,
+                    ))
+                    .child("IntelliJ IDEA Home");
+                children.push(row.into_any_element());
+            }
+            ProjectRow::Project(entry) => {
+                let is_selected = selected == Some(index);
+                let name = SharedString::from(entry.name.clone());
+                let path_text = SharedString::from(entry.path_text.clone());
+                let branch = entry.branch.clone().map(SharedString::from);
+                let avatar = project_avatar(entry, &bar);
+                let row = div()
+                    .id(SharedString::from(format!(
+                        "titlebar-project-entry-{index}"
+                    )))
+                    .test_support()
+                    .aria_label(format!("{} {}", entry.name, entry.path_text))
+                    .w_full()
+                    .pt(px(6.))
+                    .pb(px(6.))
+                    .px(px(8.))
+                    .flex()
+                    .flex_none()
+                    .items_start()
+                    .gap(px(8.))
+                    .cursor_pointer()
+                    .when(is_selected, |row| row.bg(s.row_selected_bg))
+                    .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
+                        if let Some(open) = this.open.as_mut()
+                            && *hovered
+                        {
+                            open.selected = Some(index);
+                            open.submenu_open = false;
+                            open.submenu_selected = None;
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.activate_project_row(index, window, cx);
+                    }))
+                    .child(avatar)
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .h(px(20.))
+                                    .line_height(px(20.))
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .text_color(s.text)
+                                    .child(name),
+                            )
+                            .child(
+                                div()
+                                    .mt(px(1.))
+                                    .h(px(16.))
+                                    .line_height(px(16.))
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_size(px(10.5))
+                                    .text_color(s.menu_secondary)
+                                    .child(path_text),
+                            )
+                            .when_some(branch, |column, branch| {
+                                column.child(
+                                    div()
+                                        .relative()
+                                        .top(px(1.))
+                                        .h(px(20.))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.))
+                                        .text_size(px(11.))
+                                        .line_height(px(20.))
+                                        .text_color(s.menu_secondary)
+                                        .child(project_icon(
+                                            ProjectActionIcon::Clone,
+                                            s.menu_secondary,
+                                            cx,
+                                        ))
+                                        .child(div().truncate().child(branch)),
+                                )
+                            }),
+                    );
+                children.push(row.into_any_element());
+            }
+        }
+    }
+    let submenu = submenu_open.then(|| {
+        let rows: Vec<AnyElement> = new_submenu_rows()
+            .into_iter()
+            .enumerate()
+            .map(|(index, row)| match row {
+                NewSubmenuRow::Separator => div()
+                    .w_full()
+                    .h(px(1.))
+                    .my(px(4.))
+                    .bg(s.menu_border)
+                    .into_any_element(),
+                NewSubmenuRow::Action { id, label, icon } => {
+                    let is_selected = submenu_selected == Some(index);
+                    let row = div()
+                        .id(SharedString::from(format!("titlebar-project-submenu-{id}")))
+                        .aria_label(label)
+                        .test_support()
+                        .h(PROJECT_ROW_HEIGHT)
+                        .w_full()
+                        .px(px(8.))
+                        .rounded(px(4.))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(4.))
+                        .cursor_pointer()
+                        .text_size(px(12.))
+                        .text_color(s.text)
+                        .when(is_selected, |row| row.bg(s.row_selected_bg))
+                        .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
+                            if let Some(open) = this.open.as_mut()
+                                && *hovered
+                            {
+                                open.submenu_selected = Some(index);
+                                cx.notify();
+                            }
+                        }))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.activate_submenu_row(index, window, cx);
+                        }))
+                        .child(project_icon(
+                            icon,
+                            if is_selected { s.text } else { s.icon },
+                            cx,
+                        ))
+                        .child(label);
+                    row.into_any_element()
+                }
+            })
+            .collect();
+        div()
+            .id("titlebar-project-submenu")
+            .test_support()
+            .aria_label("New")
+            .occlude()
+            .flex_none()
+            .w(PROJECT_SUBMENU_WIDTH)
+            .py(px(7.))
+            .px(PROJECT_ROW_INSET)
+            .flex()
+            .flex_col()
+            .rounded(px(8.))
+            .bg(s.menu_bg)
+            .border_1()
+            .border_color(s.menu_border)
+            .children(rows)
+    });
+    let panel = div()
+        .id("titlebar-dropdown")
+        .aria_label("项目切换菜单")
+        .test_support()
+        .relative()
+        .occlude()
+        .track_focus(focus)
+        .on_key_down(cx.listener(TitleBarDropdown::on_key_down))
+        .w(PROJECT_MENU_WIDTH)
+        .pt(PROJECT_TOP_PADDING)
+        .pb(PROJECT_BOTTOM_PADDING)
+        .px(PROJECT_ROW_INSET)
+        .flex()
+        .flex_col()
+        .font_family(current_ui_font(cx))
+        .rounded(MENU_RADIUS)
+        .bg(s.menu_bg)
+        .border_1()
+        .border_color(s.menu_border)
+        .shadow(vec![
+            gpui_kit::BoxShadow::new(
+                px(0.),
+                px(4.),
+                gpui_kit::Hsla::from(gpui_kit::rgb(0x000000)).opacity(0.28),
+            )
+            .blur_radius(px(12.)),
+            gpui_kit::BoxShadow::new(
+                px(0.),
+                px(1.),
+                gpui_kit::Hsla::from(gpui_kit::rgb(0x000000)).opacity(0.36),
+            )
+            .blur_radius(px(3.)),
+        ])
+        .children(children);
+    div()
+        .id("titlebar-project-surface")
+        .test_support()
+        .flex()
+        .items_start()
+        .on_mouse_down_out(cx.listener(TitleBarDropdown::on_mouse_down_out))
+        .child(panel)
+        .when_some(submenu, |surface, submenu| {
+            surface.child(submenu.mt(px(8.)))
+        })
+        .into_any_element()
+}
 impl Render for TitleBarDropdown {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(open) = self.open.as_ref() else {
@@ -427,31 +1201,55 @@ impl Render for TitleBarDropdown {
         let origin = open.origin;
         let kind = open.kind;
         let selected = open.selected;
-        let items: Vec<TitleBarDropdownItem> = open.items.clone();
-        let rows: Vec<AnyElement> = items
-            .iter()
-            .enumerate()
-            .map(|(index, item)| render_item(item, index, selected == Some(index), cx))
-            .collect();
-        let panel = div()
-            .id("titlebar-dropdown")
-            .aria_label(kind.aria_label())
-            .test_support()
-            .occlude()
-            .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(Self::on_key_down))
-            .on_mouse_down_out(cx.listener(Self::on_mouse_down_out))
-            .w(MENU_WIDTH)
-            .py(MENU_PADDING)
-            .flex()
-            .flex_col()
-            .gap(ITEM_GAP)
-            .font_family(current_ui_font(cx))
-            .rounded(MENU_RADIUS)
-            .bg(s.menu_bg)
-            .border_1()
-            .border_color(s.menu_border)
-            .children(rows);
+        let project = match &open.body {
+            DropdownBody::Project(menu) => Some((
+                project_rows(menu),
+                selected,
+                open.submenu_open,
+                open.submenu_selected,
+            )),
+            DropdownBody::Items(_) => None,
+        };
+        let items: Vec<TitleBarDropdownItem> = match &open.body {
+            DropdownBody::Items(items) => items.clone(),
+            DropdownBody::Project(_) => Vec::new(),
+        };
+        let panel = if let Some((rows, selected, submenu_open, submenu_selected)) = project {
+            render_project_panel(
+                &rows,
+                selected,
+                submenu_open,
+                submenu_selected,
+                &self.focus_handle,
+                cx,
+            )
+        } else {
+            let rows: Vec<AnyElement> = items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| render_item(item, index, selected == Some(index), cx))
+                .collect();
+            div()
+                .id("titlebar-dropdown")
+                .aria_label(kind.aria_label())
+                .test_support()
+                .occlude()
+                .track_focus(&self.focus_handle)
+                .on_key_down(cx.listener(Self::on_key_down))
+                .on_mouse_down_out(cx.listener(Self::on_mouse_down_out))
+                .w(MENU_WIDTH)
+                .py(MENU_PADDING)
+                .flex()
+                .flex_col()
+                .gap(ITEM_GAP)
+                .font_family(current_ui_font(cx))
+                .rounded(MENU_RADIUS)
+                .bg(s.menu_bg)
+                .border_1()
+                .border_color(s.menu_border)
+                .children(rows)
+                .into_any_element()
+        };
         deferred(
             anchored()
                 .position(origin)

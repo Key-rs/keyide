@@ -24,6 +24,7 @@ use keyide_platform::vfs::LocalFileSystem;
 
 pub mod commit;
 pub mod diff;
+mod home;
 pub mod settings;
 pub mod vcs;
 
@@ -146,6 +147,27 @@ impl VcsProvider for GitVcs {
     fn can_handle(&self, root: &Path) -> bool {
         let marker = root.join(".git");
         LocalFileSystem.is_dir(&marker) || LocalFileSystem.is_file(&marker)
+    }
+
+    fn current_branch(&self, root: &Path) -> Option<String> {
+        home::branch(root)
+    }
+
+    fn supports_clone(&self) -> bool {
+        true
+    }
+
+    fn clone_directory_name<'a>(&self, source: &'a str) -> Option<&'a str> {
+        home::suggested_name(source)
+    }
+
+    fn clone_repository(
+        &self,
+        source: &str,
+        destination: &Path,
+        cancel: &CancelToken,
+    ) -> Result<(), VcsError> {
+        home::clone(&self.program, source, destination, cancel)
     }
 
     fn settings_support(&self) -> VcsSettingsSupport {

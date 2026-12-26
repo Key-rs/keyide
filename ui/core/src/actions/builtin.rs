@@ -17,6 +17,10 @@ pub struct OpenFolderAction;
 
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
 #[action(namespace = workspace, no_json)]
+pub struct CloseProjectAction;
+
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = workspace, no_json)]
 pub struct SaveAllAction;
 
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]

@@ -24,6 +24,7 @@ pub use content::{
 pub use editor_colors::{
     EditorColorsManager, EditorColorsScheme, TextAttributes, TextAttributesKey,
 };
+pub(crate) use gradient::home_gradient_params;
 pub use gradient::{
     SolidTitleBarGradientProvider, TitleBarGradientParams, TitleBarGradientProvider,
     current_title_bar_gradient, install_title_bar_gradient_provider, open_gradient_params,

@@ -74,6 +74,51 @@ fn build_runtime_for_root(
 }
 
 #[gpui_kit::test]
+fn closing_one_project_leaves_the_other_workspace_and_its_session_open(cx: &mut TestAppContext) {
+    let base =
+        std::env::temp_dir().join(format!("keyide-close-two-projects-{}", std::process::id()));
+    let root_a = base.join("project-a");
+    let root_b = base.join("project-b");
+    std::fs::create_dir_all(&root_a).unwrap();
+    std::fs::create_dir_all(&root_b).unwrap();
+    cx.update(|cx| crate::app::init_with_folder_in(cx, &root_a, base.join("config"), &[]).unwrap());
+    let (handle_a, view_a) = open_workspace(cx, size(px(1384.), px(992.)));
+    let project_a = cx.read(|cx| runtime_of(&view_a, cx).read(cx).project());
+    let application = project_a.application();
+    let runtime_b = build_runtime_for_root(cx, application, &root_b);
+    let (handle_b, _) = open_workspace(cx, size(px(1384.), px(992.)));
+    let project_b = cx.read(|cx| runtime_b.read(cx).project());
+    let file_b = root_b.join("open.txt");
+    std::fs::write(&file_b, "B").unwrap();
+    open_in_window(cx, handle_b, &runtime_b, &file_b);
+
+    cx.update_window(handle_a, |_, window, cx| {
+        window.render_frame(cx);
+        window.dispatch_action(
+            Box::new(keyide_ui::api::actions::builtin::CloseProjectAction),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    assert_eq!(cx.windows(), vec![handle_b]);
+    assert!(project_a.is_disposed());
+    assert!(!project_b.is_disposed());
+    let sessions = application.window_sessions().windows();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].project_id, Some(project_b.id()));
+    cx.update_window(handle_b, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("workspace-home").is_none());
+        let editor = runtime_b.read(cx).session.editor();
+        assert_eq!(editor.read(cx).tabs()[0].path(), file_b);
+    })
+    .unwrap();
+    std::fs::remove_dir_all(&base).ok();
+}
+
+#[gpui_kit::test]
 fn settings_window_binds_to_the_parent_window_project_and_rebinds_on_reopen(
     cx: &mut TestAppContext,
 ) {
