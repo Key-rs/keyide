@@ -86,8 +86,14 @@ pub fn default_workspace_size() -> Size<Pixels> {
 }
 
 /// 生产入口与跨窗口打开共用的工作区窗口选项。
-pub(crate) fn workspace_window_options() -> gpui_kit::WindowOptions {
+///
+/// 每次启动都以默认尺寸居中作为还原边界，并直接进入最大化（铺满当前显示器工作区）；
+/// 用户从最大化还原时窗口仍回到屏幕中央，而不是沿用旧会话的偏移位置。
+pub fn workspace_window_options(cx: &App) -> gpui_kit::WindowOptions {
     let mut options = gpui_kit::component::TitleBar::window_options();
+    options.window_bounds = Some(gpui_kit::WindowBounds::Maximized(
+        gpui_kit::Bounds::centered(None, default_workspace_size(), cx),
+    ));
     options.window_min_size = Some(Size {
         width: px(MIN_WORKSPACE_WIDTH),
         height: px(MIN_WORKSPACE_HEIGHT),
@@ -503,8 +509,12 @@ impl Workspace {
         })
         .detach();
 
-        let content = init.restored_size.unwrap_or_else(default_workspace_size);
-        if window.bounds().size != content {
+        let content = if restore_window_size {
+            init.restored_size.unwrap_or_else(default_workspace_size)
+        } else {
+            default_workspace_size()
+        };
+        if restore_window_size && window.bounds().size != content {
             window.resize(content);
         }
         let title = if init.home.is_some() {

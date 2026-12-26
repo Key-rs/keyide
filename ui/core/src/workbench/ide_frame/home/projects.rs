@@ -297,9 +297,9 @@ pub(crate) fn open_project_in_new_window(cx: &mut gpui_kit::App, path: &Path) ->
 
 fn open_workspace_window(cx: &mut gpui_kit::App) -> bool {
     gpui_kit::open_window(
-        crate::workbench::ide_frame::workspace_window_options(),
+        crate::workbench::ide_frame::workspace_window_options(cx),
         cx,
-        |window, cx| cx.new(|cx| Workspace::new(window, cx)),
+        |window, cx| cx.new(|cx| Workspace::new_startup(window, cx)),
     )
     .detach_and_log_err(cx);
     true

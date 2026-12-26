@@ -1,6 +1,7 @@
 //! 应用装配测试：默认窗口尺寸、启动候选目录顺序。
 
 use super::*;
+use gpui_kit::TestAppContext;
 
 #[test]
 fn the_default_window_size_is_the_measured_idea_client_area() {
@@ -20,6 +21,34 @@ fn the_default_window_size_clears_the_minimum() {
     let size = default_size();
     assert!(f32::from(size.width) > MIN_WIDTH);
     assert!(f32::from(size.height) > MIN_HEIGHT);
+}
+
+#[gpui_kit::test]
+fn startup_window_options_center_and_maximize_on_the_primary_display(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let options = window_options(cx);
+        let Some(gpui_kit::WindowBounds::Maximized(restore)) = options.window_bounds else {
+            panic!("启动窗口应以最大化状态打开");
+        };
+        let display = cx.primary_display().expect("测试显示器");
+        let visible = display.visible_bounds();
+        let expected_size = default_size();
+        let expected_origin = gpui_kit::point(
+            px(f32::from(visible.center().x) - f32::from(expected_size.width) / 2.),
+            px(f32::from(visible.center().y) - f32::from(expected_size.height) / 2.),
+        );
+        assert_eq!(restore.size, expected_size, "还原尺寸取默认客户区");
+        assert_eq!(restore.origin, expected_origin, "还原位置居中");
+        assert_eq!(
+            options.window_min_size,
+            Some(Size {
+                width: px(MIN_WIDTH),
+                height: px(MIN_HEIGHT),
+            })
+        );
+        let titlebar = options.titlebar.expect("标题栏选项");
+        assert!(titlebar.appears_transparent, "保留自绘标题栏");
+    });
 }
 
 #[test]

@@ -1,4 +1,3 @@
-use gpui_kit::component::TitleBar;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, AppContext as _, Pixels, Size, TaskExt as _, WindowOptions, px};
 use keyide_platform::Application;
@@ -15,6 +14,16 @@ pub(crate) const MIN_HEIGHT: f32 = keyide_ui::api::workbench::ide_frame::MIN_WOR
 #[allow(dead_code)]
 pub fn default_size() -> Size<Pixels> {
     keyide_ui::api::workbench::ide_frame::default_workspace_size()
+}
+
+/// 工作区窗口默认选项：启动时居中并最大化。
+pub fn window_options(cx: &gpui_kit::App) -> WindowOptions {
+    let mut options = keyide_ui::api::workbench::ide_frame::workspace_window_options(cx);
+    options.window_min_size = Some(Size {
+        width: px(MIN_WIDTH),
+        height: px(MIN_HEIGHT),
+    });
+    options
 }
 
 /// 主题目录：环境变量优先，没给就沿用 gpui-kit 自己的默认相对路径。
@@ -541,14 +550,6 @@ pub(crate) fn export_diagnostics(
     Some(diagnostic_bundle(cx)?.write_to_dir(directory))
 }
 
-pub fn window_options() -> WindowOptions {
-    let mut options = TitleBar::window_options();
-    options.window_min_size = Some(Size {
-        width: px(MIN_WIDTH),
-        height: px(MIN_HEIGHT),
-    });
-    options
-}
 
 #[cfg(test)]
 #[path = "tests/app_tests.rs"]
