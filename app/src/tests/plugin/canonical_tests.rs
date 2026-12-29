@@ -573,8 +573,29 @@ fn plugin_ui_manages_trusted_publishers_and_repository_message(cx: &mut TestAppC
         window.render_frame(cx);
         window.click("settings-plugins-check-updates", cx);
         window.render_frame(cx);
-        assert!(window.try_find("settings-plugins-manage-message").is_some());
+        assert!(
+            window.try_find("settings-plugins-manage-busy").is_some()
+                || window.try_find("settings-plugins-manage-message").is_some()
+        );
     })
     .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        let done = cx
+            .update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                window.try_find("settings-plugins-manage-busy").is_none()
+                    && window.try_find("settings-plugins-manage-message").is_some()
+            })
+            .unwrap();
+        if done {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "仓库检查未完成");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     let _ = std::fs::remove_dir_all(&root);
 }

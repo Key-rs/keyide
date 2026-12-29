@@ -19,9 +19,9 @@
 ## 验证记录（2026-12-29）
 
 - `keyide-plugin-api` 18 passed；`keyide-plugin-signing` 3 passed；`keyide-plugin-sdk` 1 passed；`keyide-plugin-cli` 集成测试 12 passed（含 `migrate` 测试）。
-- `keyide-platform` 定向测试 53 passed（canonical 13、wasm_host 1、contract 2、extension_host 回归、boundary 16；含远程 HTTP 仓库、Windows Job Object 受信任进程与全局并发限制）。
-- 组合根 `canonical_plugin_tests` + `p2_2b_tests` + `p2_2c_tests` + `p2_2d_tests` 12 passed（含签名与仓库面板、后台 Wasm 命令取消按钮测试）。
-- `cargo fmt --all -- --check` 通过；严格 Clippy（`-D warnings`）覆盖 `keyide-plugin-api`、`keyide-plugin-signing`、`keyide-plugin-sdk`、`keyide-plugin-cli`、`keyide-platform`、`keyide-ui`、`keyide` 通过；`python tools/i18n_check.py` 通过（overlay 231 keys）。
+- `keyide-platform` 定向测试 53 passed（canonical 13、wasm_host 1、contract 2、extension_host 回归、boundary 16；含远程 HTTP 仓库、配置仓库刷新缓存、Windows Job Object 受信任进程与全局并发限制）。
+- 组合根 `canonical_plugin_tests` + `p2_2b_tests` + `p2_2c_tests` + `p2_2d_tests` 12 passed（含异步仓库面板、后台 Wasm 命令取消按钮测试）。
+- `cargo fmt --all -- --check` 通过；严格 Clippy（`-D warnings`）覆盖 `keyide-plugin-api`、`keyide-plugin-signing`、`keyide-plugin-sdk`、`keyide-plugin-cli`、`keyide-platform`、`keyide-ui`、`keyide` 通过；`python tools/i18n_check.py` 通过（overlay 239 keys）。
 - 手工验证 `scaffold --wasm` 模板可离线构建为 `wasm32-wasip2` 并通过 `keyide-plugin pack` 打包。
 
 ## 跟进优化（P2.1，2026-12-29）
@@ -37,9 +37,19 @@
   `trusted_process` 清单，复制包内相对入口，映射权限/贡献/依赖/激活，生成 `MIGRATION_NOTES.md`；
   对无法安全映射的网络/文件系统约束报错拒绝。
 
+
+## 跟进优化（P2.2，2026-12-29）
+
+- 仓库检查与升级包下载移出 UI 线程：`RepositoryClient` 只包含可发送的密钥/缓存路径快照，UI 用后台线程 + GPUI
+  定时轮询结果，面板显示「正在检查更新… / 正在下载并校验安装包…」和禁用重复任务提示。
+- 已检查成功的仓库保存到 `repositories.json`；应用启动时 `start_background_update_check` 在后台刷新已配置仓库，
+  合并去重后的可用更新摘要写入 `updates.json`；插件页打开时展示缓存更新，并可按来源执行升级确认流程。
+- 设置页可移除已配置仓库；仓库检查错误写入 `updates.json` 的 `errors` 供诊断（UI 显示最近一次操作结果）。
+- 回归：远程 HTTP 仓库测试覆盖更新检查、配置仓库同步刷新、缓存读取与移除仓库；UI 测试覆盖异步仓库错误结果轮询。
+
 ## 已知边界
 
-- 仓库检查/升级为手动触发；尚无定时自动更新调度、市场 UI。
+- 已配置仓库在启动时后台检查一次并缓存更新摘要，手动检查/下载在后台线程执行；尚无定时周期刷新与市场 UI。
 - 受信任发布者公钥管理位于插件页「签名与仓库」面板与 `trusted-publishers.json`，无独立密钥管理页。
 - Wasm 执行仍有全局并发限制，但各命令运行在应用进程的独立工作线程中；独立 OS 进程隔离尚未实现。
 - `keyide-plugin migrate` 仅处理静态清单；旧 JSON-RPC 动态握手/任意 UI API 仍需人工改写。

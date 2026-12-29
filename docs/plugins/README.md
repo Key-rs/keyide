@@ -24,7 +24,7 @@ Phase 1（原生插件平台 MVP）已完成；Phase 2 已完成运行时加固�
 | 包格式 | [package-format.md](package-format.md) | `.keyplugin` ZIP 布局、限额、路径安全、安装器集成 |
 | 规范插件管理器 | `platform/src/extension_host/canonical` | 登记/安装/升级/卸载/启停、权限差异、依赖诊断、状态与日志 |
 | Wasm 宿主 | `platform/src/extension_host/wasm_host.rs`、`platform/wit/plugin.wit` | Wasmtime 组件宿主：fuel/内存/实例上限、文件/网络权限代理、日志 |
-| 插件页 | `ui/core/src/settings/pages/plugins_page.rs` | 从目录/`.keyplugin` 安装、权限确认、升级、启停/重启/停止/卸载、取消后台命令、诊断与日志；「签名与仓库」面板管理受信任发布者并检查仓库更新 |
+| 插件页 | `ui/core/src/settings/pages/plugins_page.rs` | 从目录/`.keyplugin` 安装、权限确认、升级、启停/重启/停止/卸载、取消后台命令、诊断与日志；「签名与仓库」面板管理受信任发布者、自动检查仓库与后台更新检查/下载 |
 
 ## 快速校验与打包
 
@@ -54,11 +54,12 @@ OK com.example.todo 0.1.0 [declarative] api=1 manifest=1 permissions=3 commands=
 2. 在右侧安装栏输入插件目录或 `.keyplugin` 文件路径，点击“安装…”。
 3. 权限确认卡会展示运行类型、权限与约束、可执行文件声明、依赖和升级新增权限；
    已验证签名包会显示签名发布者与摘要；`trusted_process` 会显示“非沙箱”警告。取消不写任何安装状态。
-   「签名与仓库」可添加/移除受信任发布者公钥，并输入本地 `index.json` 或 HTTP(S) 仓库索引 URL 检查升级。
+   「签名与仓库」可添加/移除受信任发布者公钥，输入本地 `index.json` 或 HTTP(S) 仓库索引 URL 在后台检查更新；
+   检查成功的仓库会保存到 `repositories.json`，应用启动时后台检查并缓存到 `updates.json`，面板会显示可用升级。
 4. 确认后插件出现在列表和右侧详情卡，可查看状态、权限、包/数据/缓存目录、错误与日志，并可启用/禁用、重启、停止、卸载。
 
-安装状态与文件位于 `<config_dir>/plugin-manager/`：`packages/<id>`、`data/<id>`、`cache/<id>`、`state.json`；
-卸载删除包与缓存，保留数据与设置。
+安装状态与文件位于 `<config_dir>/plugin-manager/`：`packages/<id>`、`data/<id>`、`cache/<id>`、`state.json`、
+`trusted-publishers.json`、`repositories.json`、`updates.json`；卸载删除包与缓存，保留数据与设置。
 
 ## 示例与验证
 
@@ -77,7 +78,7 @@ OK com.example.todo 0.1.0 [declarative] api=1 manifest=1 permissions=3 commands=
 - 不改变现有 Extension Host 加载链路：旧的 `config/extensions/*.json`（v1/v2 JSON-RPC 协议）仍由
   `keyide_platform::extension_host` 内部加载；它是**内部迁移输入**，不是公开 SDK。规范插件通过
   `CanonicalPluginManager` 接入同一贡献管线 `ContributionPipeline`。
-- 不提供远程插件市场、定时自动更新调度；仓库检查/升级为手动触发（支持本地索引与 HTTP(S) 索引 URL）。
+- 不提供远程插件市场与定时周期刷新；已配置仓库在应用启动时后台检查一次，也可在插件页手动触发。
 - 旧 Extension Host 静态清单可通过 `keyide-plugin migrate` 生成 `trusted_process` 包；动态 JSON-RPC/UI API 仍需人工改写。
 - 不提供 OpenIDEA / VS Code 适配层、WebView/TreeView 插件 API、secrets API。
 - Wasm 命令在后台工作线程执行并支持取消，仍受 fuel（1,500,000）/内存（64 MiB）/实例（8）与 5s HTTP 超时限制；

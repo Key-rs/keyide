@@ -1020,7 +1020,7 @@ fn remote_repository_fetches_verify_signatures_and_upgrade() {
     let address = listener.local_addr().unwrap();
     let server_files = files.clone();
     std::thread::spawn(move || {
-        for stream in listener.incoming().take(8) {
+        for stream in listener.incoming().take(16) {
             let Ok(mut stream) = stream else { break };
             let mut request = [0u8; 2048];
             let Ok(read) = stream.read(&mut request) else {
@@ -1050,12 +1050,22 @@ fn remote_repository_fetches_verify_signatures_and_upgrade() {
         .unwrap();
     assert_eq!(updates.len(), 1);
     assert_eq!(updates[0].available_version, "0.2.0");
+    assert_eq!(updates[0].source, index_url);
+    manager.add_repository(&index_url).unwrap();
+    assert_eq!(manager.repositories(), vec![index_url.clone()]);
+    let refreshed = manager.refresh_configured_repositories();
+    assert_eq!(refreshed.len(), 1);
+    assert_eq!(refreshed[0].source, index_url);
+    assert_eq!(manager.cached_repository_updates().len(), 1);
+    assert_eq!(manager.repositories(), vec![index_url.clone()]);
     let plan = manager
         .prepare_repository_install_from(&application, &index_url, "com.example.todo")
         .unwrap();
     assert!(plan.is_upgrade);
     let summary = manager.install_confirmed(&application, &plan).unwrap();
     assert_eq!(summary.manifest.version.to_string(), "0.2.0");
+    manager.remove_repository(&index_url).unwrap();
+    assert!(manager.repositories().is_empty());
     let _ = fs::remove_dir_all(&root);
 }
 

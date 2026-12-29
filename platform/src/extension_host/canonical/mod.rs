@@ -7,7 +7,7 @@
 
 pub mod contributions;
 mod integrity;
-mod repository;
+pub mod repository;
 pub mod source;
 #[cfg(test)]
 mod tests;
@@ -44,6 +44,8 @@ const DATA_DIR: &str = "data";
 const CACHE_DIR: &str = "cache";
 const STATE_FILE: &str = "state.json";
 const TRUSTED_PUBLISHERS_FILE: &str = "trusted-publishers.json";
+const REPOSITORIES_FILE: &str = "repositories.json";
+const UPDATES_CACHE_FILE: &str = "updates.json";
 const STATE_VERSION: u32 = 2;
 const MAX_LOG_ENTRIES: usize = 120;
 const MAX_SUMMARY_LOGS: usize = 30;
@@ -88,11 +90,14 @@ pub struct InstallPlan {
     pub expected_package_sha256: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RepositoryUpdate {
     pub plugin_id: String,
     pub installed_version: String,
     pub available_version: String,
+    #[serde(default)]
+    pub source: String,
 }
 
 impl InstallPlan {
@@ -184,6 +189,9 @@ struct Inner {
     state_path: PathBuf,
     trusted_publishers_path: PathBuf,
     trusted_publishers: BTreeMap<String, String>,
+    repositories_path: PathBuf,
+    repositories: Vec<String>,
+    updates_cache_path: PathBuf,
     records: BTreeMap<String, StoredPlugin>,
     runtime: BTreeMap<String, RuntimeEntry>,
     load_failures: Vec<String>,
@@ -206,6 +214,8 @@ impl CanonicalPluginManager {
         let cache_dir = root.join(CACHE_DIR);
         let state_path = root.join(STATE_FILE);
         let trusted_publishers_path = root.join(TRUSTED_PUBLISHERS_FILE);
+        let repositories_path = root.join(REPOSITORIES_FILE);
+        let updates_cache_path = root.join(UPDATES_CACHE_FILE);
         let mut inner = Inner {
             packages_dir,
             data_dir,
@@ -213,6 +223,9 @@ impl CanonicalPluginManager {
             state_path,
             trusted_publishers_path: trusted_publishers_path.clone(),
             trusted_publishers: load_trusted_publishers(&trusted_publishers_path),
+            repositories: load_repositories(&repositories_path),
+            repositories_path,
+            updates_cache_path,
             records: BTreeMap::new(),
             runtime: BTreeMap::new(),
             load_failures: Vec::new(),
@@ -610,19 +623,26 @@ impl CanonicalPluginManager {
         .map_err(|error| format!("写入 {} 失败: {error}", path.display()))
     }
 
-    fn trusted_publisher_keys(&self) -> Result<Vec<String>, String> {
-        let keys: Vec<String> = self
-            .inner
+    fn repository_cache_dir(&self) -> PathBuf {
+        self.inner
             .borrow()
-            .trusted_publishers
-            .values()
-            .cloned()
-            .collect();
-        if keys.is_empty() {
-            Err("尚未配置受信任发布者公钥，请先在“签名与仓库”中添加".to_string())
-        } else {
-            Ok(keys)
-        }
+            .state_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("repository")
+    }
+
+    pub fn repository_client(&self) -> repository::RepositoryClient {
+        repository::RepositoryClient::new(self.trusted_publishers(), self.repository_cache_dir())
+    }
+
+    fn installed_versions(&self) -> Vec<(String, String)> {
+        self.inner
+            .borrow()
+            .records
+            .iter()
+            .map(|(id, record)| (id.clone(), record.manifest.version.to_string()))
+            .collect()
     }
 
     pub fn check_repository_updates(
@@ -631,11 +651,12 @@ impl CanonicalPluginManager {
         index_path: &Path,
         public_key_b64: &str,
     ) -> Result<Vec<RepositoryUpdate>, String> {
-        self.check_repository_updates_with_keys(
-            application,
-            &index_path.to_string_lossy(),
-            &[public_key_b64.to_string()],
-        )
+        self.ensure_initialized(application);
+        let client = repository::RepositoryClient::with_verify_key(
+            public_key_b64,
+            self.repository_cache_dir(),
+        );
+        client.check_updates(&index_path.to_string_lossy(), &self.installed_versions())
     }
 
     /// 使用已保存的受信任发布者公钥校验仓库索引，检查已安装插件是否有升级。
@@ -644,45 +665,11 @@ impl CanonicalPluginManager {
         application: &Application,
         source: &str,
     ) -> Result<Vec<RepositoryUpdate>, String> {
-        let keys = self.trusted_publisher_keys()?;
-        self.check_repository_updates_with_keys(application, source, &keys)
-    }
-
-    fn check_repository_updates_with_keys(
-        &self,
-        application: &Application,
-        source: &str,
-        verify_keys: &[String],
-    ) -> Result<Vec<RepositoryUpdate>, String> {
         self.ensure_initialized(application);
-        let loaded = repository::load(source, verify_keys)?;
-        let installed: Vec<(String, PluginVersion)> = self
-            .inner
-            .borrow()
-            .records
-            .iter()
-            .map(|(id, record)| (id.clone(), record.manifest.version.clone()))
-            .collect();
-        let mut updates = Vec::new();
-        for (plugin_id, installed_version) in installed {
-            let Some(entry) = loaded.index.latest_for(&plugin_id)? else {
-                continue;
-            };
-            let available = PluginVersion::parse(&entry.version)
-                .map_err(|error| format!("仓库条目 {} 版本无效: {error}", entry.id))?;
-            if available > installed_version {
-                updates.push(RepositoryUpdate {
-                    plugin_id,
-                    installed_version: installed_version.to_string(),
-                    available_version: entry.version.clone(),
-                });
-            }
-        }
-        updates.sort_by(|left, right| left.plugin_id.cmp(&right.plugin_id));
-        Ok(updates)
+        self.repository_client()
+            .check_updates(source, &self.installed_versions())
     }
 
-    /// 显式公钥版本的仓库升级计划（原有 API）。
     pub fn prepare_repository_install(
         &self,
         application: &Application,
@@ -690,13 +677,18 @@ impl CanonicalPluginManager {
         public_key_b64: &str,
         plugin_id: &str,
     ) -> Result<InstallPlan, String> {
-        self.prepare_repository_install_with(
-            application,
-            &index_path.to_string_lossy(),
-            &[public_key_b64.to_string()],
-            Some(public_key_b64),
-            plugin_id,
-        )
+        self.ensure_initialized(application);
+        let client = repository::RepositoryClient::with_verify_key(
+            public_key_b64,
+            self.repository_cache_dir(),
+        );
+        let fetched = client.fetch_package(&index_path.to_string_lossy(), plugin_id)?;
+        Ok(self.build_install_plan(
+            fetched.manifest,
+            &fetched.source,
+            Some(fetched.signature),
+            Some(fetched.expected_sha256),
+        ))
     }
 
     /// 使用受信任发布者列表校验仓库索引与包签名，生成待确认的安装/升级计划。
@@ -706,94 +698,104 @@ impl CanonicalPluginManager {
         source: &str,
         plugin_id: &str,
     ) -> Result<InstallPlan, String> {
-        let keys = self.trusted_publisher_keys()?;
-        self.prepare_repository_install_with(application, source, &keys, None, plugin_id)
+        self.ensure_initialized(application);
+        let fetched = self.repository_client().fetch_package(source, plugin_id)?;
+        Ok(self.plan_fetched_package(fetched))
     }
 
-    fn prepare_repository_install_with(
+    /// 将后台线程已经下载并校验的仓库包转换为安装计划（在 UI 线程快速完成）。
+    pub fn plan_fetched_package(
         &self,
-        application: &Application,
-        source: &str,
-        verify_keys: &[String],
-        publisher_key_override: Option<&str>,
-        plugin_id: &str,
-    ) -> Result<InstallPlan, String> {
-        self.ensure_initialized(application);
-        let loaded = repository::load(source, verify_keys)?;
-        let entry = loaded
-            .index
-            .latest_for(plugin_id)?
-            .cloned()
-            .ok_or_else(|| format!("仓库索引中没有插件 {plugin_id}"))?;
-        let publisher_key = match publisher_key_override {
-            Some(key) => key.to_string(),
-            None => self
-                .inner
-                .borrow()
-                .trusted_publishers
-                .get(&entry.publisher)
-                .cloned()
-                .ok_or_else(|| {
-                    format!(
-                        "仓库包发布者 `{}` 未受信任，请先添加其公钥",
-                        entry.publisher
-                    )
-                })?,
-        };
-        let bytes = loaded.read_package(&entry)?;
-        repository::verify_entry_signature(&publisher_key, &entry, &bytes)?;
-        let repository_cache = self
-            .inner
-            .borrow()
-            .state_path
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join("repository");
-        fs::create_dir_all(&repository_cache).map_err(|error| {
-            format!(
-                "{}: cannot create repository cache: {error}",
-                repository_cache.display()
-            )
-        })?;
-        let cached_package =
-            repository_cache.join(format!("{}-{}.keyplugin", entry.id, entry.version));
-        atomic_write(&cached_package, |output| {
-            std::io::Write::write_all(output, &bytes)
-        })
-        .map_err(|error| {
-            format!(
-                "{}: cannot cache repository package: {error}",
-                cached_package.display()
-            )
-        })?;
-        let signature_json = serde_json::to_string_pretty(&entry.signature)
-            .map_err(|error| format!("cannot serialize repository signature: {error}"))?;
-        let signature_path = PathBuf::from(format!("{}.sig", cached_package.display()));
-        atomic_write(&signature_path, |output| {
-            std::io::Write::write_all(output, signature_json.as_bytes())
-        })
-        .map_err(|error| {
-            format!(
-                "{}: cannot cache repository signature: {error}",
-                signature_path.display()
-            )
-        })?;
-        let inspected = inspect_source(&cached_package)?;
-        if inspected.manifest.id != entry.id
-            || inspected.manifest.version.to_string() != entry.version
-            || inspected.manifest.publisher != entry.publisher
-        {
-            return Err(format!(
-                "{}: package metadata does not match repository entry",
-                cached_package.display()
-            ));
+        fetched: repository::FetchedRepositoryPackage,
+    ) -> InstallPlan {
+        self.build_install_plan(
+            fetched.manifest,
+            &fetched.source,
+            Some(fetched.signature),
+            Some(fetched.expected_sha256),
+        )
+    }
+
+    pub fn repositories(&self) -> Vec<String> {
+        self.inner.borrow().repositories.clone()
+    }
+
+    pub fn add_repository(&self, source: &str) -> Result<(), String> {
+        let source = source.trim();
+        if source.is_empty() {
+            return Err("仓库索引路径或 URL 不能为空".to_string());
         }
-        Ok(self.build_install_plan(
-            inspected.manifest,
-            &cached_package,
-            Some(entry.signature),
-            Some(entry.sha256),
-        ))
+        {
+            let mut inner = self.inner.borrow_mut();
+            if !inner.repositories.iter().any(|existing| existing == source) {
+                inner.repositories.push(source.to_string());
+            }
+        }
+        self.persist_repositories()
+    }
+
+    pub fn remove_repository(&self, source: &str) -> Result<(), String> {
+        self.inner
+            .borrow_mut()
+            .repositories
+            .retain(|existing| existing != source.trim());
+        self.persist_repositories()
+    }
+
+    fn persist_repositories(&self) -> Result<(), String> {
+        let (path, sources) = {
+            let inner = self.inner.borrow();
+            (inner.repositories_path.clone(), inner.repositories.clone())
+        };
+        let document = serde_json::json!({
+            "schemaVersion": 1,
+            "sources": sources,
+        });
+        let json = serde_json::to_string_pretty(&document)
+            .map_err(|error| format!("序列化插件仓库列表失败: {error}"))?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("无法创建目录 {}: {error}", parent.display()))?;
+        }
+        atomic_write(&path, |output| {
+            std::io::Write::write_all(output, json.as_bytes())
+        })
+        .map_err(|error| format!("写入 {} 失败: {error}", path.display()))
+    }
+
+    pub fn cached_repository_updates(&self) -> Vec<RepositoryUpdate> {
+        let path = self.inner.borrow().updates_cache_path.clone();
+        load_update_cache(&path).0
+    }
+
+    pub fn cached_repository_update_errors(&self) -> Vec<String> {
+        let path = self.inner.borrow().updates_cache_path.clone();
+        load_update_cache(&path).1
+    }
+
+    /// 同步刷新已配置仓库（便于测试和手动诊断）；结果写入 `updates.json`。
+    pub fn refresh_configured_repositories(&self) -> Vec<RepositoryUpdate> {
+        let sources = self.repositories();
+        let installed = self.installed_versions();
+        let client = self.repository_client();
+        let path = self.inner.borrow().updates_cache_path.clone();
+        refresh_repositories(&client, &sources, &installed, &path)
+    }
+
+    /// 启动后台更新检查线程（启动后不阻塞 UI；结果缓存到 `updates.json`）。
+    pub fn start_background_update_check(&self) {
+        let sources = self.repositories();
+        if sources.is_empty() {
+            return;
+        }
+        let installed = self.installed_versions();
+        let client = self.repository_client();
+        let path = self.inner.borrow().updates_cache_path.clone();
+        let _ = std::thread::Builder::new()
+            .name("keyide-plugin-repository-check".to_string())
+            .spawn(move || {
+                let _ = refresh_repositories(&client, &sources, &installed, &path);
+            });
     }
 
     pub fn uninstall(&self, application: &Application, id: &str) -> Result<(), String> {
@@ -1639,6 +1641,99 @@ impl CanonicalPluginManager {
         })
         .map_err(|error| format!("写入插件状态 {} 失败: {error}", path.display()))
     }
+}
+
+fn load_repositories(path: &Path) -> Vec<String> {
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Vec::new();
+    };
+    value
+        .get("sources")
+        .and_then(|value| value.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::trim))
+                .filter(|source| !source.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn load_update_cache(path: &Path) -> (Vec<RepositoryUpdate>, Vec<String>) {
+    let Ok(text) = fs::read_to_string(path) else {
+        return (Vec::new(), Vec::new());
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return (Vec::new(), Vec::new());
+    };
+    let updates = value
+        .get("updates")
+        .cloned()
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default();
+    let errors = value
+        .get("errors")
+        .and_then(|value| value.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    (updates, errors)
+}
+
+fn refresh_repositories(
+    client: &repository::RepositoryClient,
+    sources: &[String],
+    installed: &[(String, String)],
+    cache_path: &Path,
+) -> Vec<RepositoryUpdate> {
+    let mut best: BTreeMap<String, RepositoryUpdate> = BTreeMap::new();
+    let mut errors = Vec::new();
+    for source in sources {
+        match client.check_updates(source, installed) {
+            Ok(updates) => {
+                for update in updates {
+                    let replace = match best.get(&update.plugin_id) {
+                        Some(existing) => match (
+                            PluginVersion::parse(&update.available_version),
+                            PluginVersion::parse(&existing.available_version),
+                        ) {
+                            (Ok(new), Ok(old)) => new > old,
+                            _ => true,
+                        },
+                        None => true,
+                    };
+                    if replace {
+                        best.insert(update.plugin_id.clone(), update);
+                    }
+                }
+            }
+            Err(error) => errors.push(format!("{source}: {error}")),
+        }
+    }
+    let updates: Vec<RepositoryUpdate> = best.into_values().collect();
+    let document = serde_json::json!({
+        "schemaVersion": 1,
+        "updates": updates,
+        "errors": errors,
+    });
+    if let Ok(json) = serde_json::to_string_pretty(&document) {
+        if let Some(parent) = cache_path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = atomic_write(cache_path, |output| {
+            std::io::Write::write_all(output, json.as_bytes())
+        });
+    }
+    updates
 }
 
 fn load_trusted_publishers(path: &Path) -> BTreeMap<String, String> {

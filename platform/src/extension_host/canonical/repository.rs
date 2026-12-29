@@ -1,10 +1,16 @@
 //! 本地/远程插件仓库索引加载、签名校验与包读取。
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use keyide_plugin_signing::{RepositoryEntry, RepositoryIndex};
+use keyide_base::atomic_file::atomic_write;
+use keyide_plugin_api::{PluginManifest, PluginVersion};
+use keyide_plugin_signing::{PackageSignature, RepositoryEntry, RepositoryIndex};
 use url::Url;
+
+use super::RepositoryUpdate;
+use super::source::inspect_source;
 
 const MAX_INDEX_BYTES: u64 = 1024 * 1024;
 const MAX_SIGNATURE_BYTES: u64 = 64 * 1024;
@@ -147,6 +153,147 @@ impl LoadedRepository {
             return Err(format!("仓库包 {} 摘要与索引不一致", entry.id));
         }
         Ok(bytes)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FetchedRepositoryPackage {
+    pub source: PathBuf,
+    pub manifest: PluginManifest,
+    pub signature: PackageSignature,
+    pub expected_sha256: String,
+}
+
+/// 可在后台线程使用的仓库客户端（不持有 `Application` 或 `Rc`）。
+#[derive(Clone, Debug)]
+pub struct RepositoryClient {
+    verify_keys: Vec<String>,
+    publisher_keys: BTreeMap<String, String>,
+    cache_dir: PathBuf,
+}
+
+impl RepositoryClient {
+    pub fn new(publisher_keys: BTreeMap<String, String>, cache_dir: PathBuf) -> Self {
+        let verify_keys = publisher_keys.values().cloned().collect();
+        Self {
+            verify_keys,
+            publisher_keys,
+            cache_dir,
+        }
+    }
+
+    pub fn with_verify_key(public_key_b64: &str, cache_dir: PathBuf) -> Self {
+        Self {
+            verify_keys: vec![public_key_b64.to_string()],
+            publisher_keys: BTreeMap::new(),
+            cache_dir,
+        }
+    }
+
+    pub fn check_updates(
+        &self,
+        source: &str,
+        installed: &[(String, String)],
+    ) -> Result<Vec<RepositoryUpdate>, String> {
+        let loaded = load(source, &self.verify_keys)?;
+        let mut updates = Vec::new();
+        for (plugin_id, installed_version) in installed {
+            let Some(entry) = loaded.index.latest_for(plugin_id)? else {
+                continue;
+            };
+            let installed = PluginVersion::parse(installed_version)
+                .map_err(|error| format!("已安装插件 {plugin_id} 版本无效: {error}"))?;
+            let available = PluginVersion::parse(&entry.version)
+                .map_err(|error| format!("仓库条目 {} 版本无效: {error}", entry.id))?;
+            if available > installed {
+                updates.push(RepositoryUpdate {
+                    plugin_id: plugin_id.clone(),
+                    installed_version: installed_version.clone(),
+                    available_version: entry.version.clone(),
+                    source: source.to_string(),
+                });
+            }
+        }
+        updates.sort_by(|left, right| left.plugin_id.cmp(&right.plugin_id));
+        Ok(updates)
+    }
+
+    pub fn fetch_package(
+        &self,
+        source: &str,
+        plugin_id: &str,
+    ) -> Result<FetchedRepositoryPackage, String> {
+        let loaded = load(source, &self.verify_keys)?;
+        let entry = loaded
+            .index
+            .latest_for(plugin_id)?
+            .cloned()
+            .ok_or_else(|| format!("仓库索引中没有插件 {plugin_id}"))?;
+        let publisher_key = self
+            .publisher_keys
+            .get(&entry.publisher)
+            .cloned()
+            .or_else(|| {
+                if self.publisher_keys.is_empty() {
+                    self.verify_keys.first().cloned()
+                } else {
+                    None
+                }
+            })
+            .ok_or_else(|| {
+                format!(
+                    "仓库包发布者 `{}` 未受信任，请先添加其公钥",
+                    entry.publisher
+                )
+            })?;
+        let bytes = loaded.read_package(&entry)?;
+        verify_entry_signature(&publisher_key, &entry, &bytes)?;
+        std::fs::create_dir_all(&self.cache_dir).map_err(|error| {
+            format!(
+                "{}: cannot create repository cache: {error}",
+                self.cache_dir.display()
+            )
+        })?;
+        let cached_package = self
+            .cache_dir
+            .join(format!("{}-{}.keyplugin", entry.id, entry.version));
+        atomic_write(&cached_package, |output| {
+            std::io::Write::write_all(output, &bytes)
+        })
+        .map_err(|error| {
+            format!(
+                "{}: cannot cache repository package: {error}",
+                cached_package.display()
+            )
+        })?;
+        let signature_json = serde_json::to_string_pretty(&entry.signature)
+            .map_err(|error| format!("cannot serialize repository signature: {error}"))?;
+        let signature_path = PathBuf::from(format!("{}.sig", cached_package.display()));
+        atomic_write(&signature_path, |output| {
+            std::io::Write::write_all(output, signature_json.as_bytes())
+        })
+        .map_err(|error| {
+            format!(
+                "{}: cannot cache repository signature: {error}",
+                signature_path.display()
+            )
+        })?;
+        let inspected = inspect_source(&cached_package)?;
+        if inspected.manifest.id != entry.id
+            || inspected.manifest.version.to_string() != entry.version
+            || inspected.manifest.publisher != entry.publisher
+        {
+            return Err(format!(
+                "{}: package metadata does not match repository entry",
+                cached_package.display()
+            ));
+        }
+        Ok(FetchedRepositoryPackage {
+            source: cached_package,
+            manifest: inspected.manifest,
+            signature: entry.signature,
+            expected_sha256: entry.sha256,
+        })
     }
 }
 

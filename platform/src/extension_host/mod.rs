@@ -20,6 +20,7 @@ mod contract_tests;
 #[cfg(test)]
 mod tests;
 
+pub use canonical::repository::{FetchedRepositoryPackage, RepositoryClient};
 pub use canonical::{
     CanonicalPluginManager, CanonicalPluginStatus, CanonicalPluginSummary, DependencyDiagnostic,
     InstallPlan, PluginLogEntry, RepositoryUpdate,

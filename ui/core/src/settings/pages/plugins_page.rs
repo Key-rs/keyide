@@ -4,19 +4,22 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use std::sync::mpsc;
+use std::time::Duration;
+
 use crate::api::kit::component::input::{Input, InputEvent, InputState};
 use crate::api::kit::component::{Icon, IconName};
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
     deferred, div, px, relative,
 };
 use keyide_platform::application::Application;
 use keyide_platform::extension_host::{
-    CanonicalPluginStatus, CanonicalPluginSummary, HostStatus, InstallPlan, RepositoryUpdate,
-    RuntimePluginDescriptor,
+    CanonicalPluginStatus, CanonicalPluginSummary, FetchedRepositoryPackage, HostStatus,
+    InstallPlan, RepositoryUpdate, RuntimePluginDescriptor,
 };
 use keyide_platform::plugin::{CatalogDescriptor, PluginId, PluginOrigin};
 
@@ -60,6 +63,27 @@ impl StatusFilter {
     }
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum RepositoryTaskKind {
+    Checking,
+    Preparing,
+}
+
+enum RepositoryTaskMessage {
+    Updates {
+        source: String,
+        result: Result<Vec<RepositoryUpdate>, String>,
+    },
+    Package {
+        result: Box<Result<FetchedRepositoryPackage, String>>,
+    },
+}
+
+struct RepositoryTaskState {
+    kind: RepositoryTaskKind,
+    receiver: mpsc::Receiver<RepositoryTaskMessage>,
+}
+
 pub(super) struct PluginsPage {
     application: Option<Application>,
     search: Entity<InputState>,
@@ -71,7 +95,10 @@ pub(super) struct PluginsPage {
     install_error: Option<String>,
     manage_open: bool,
     manage_message: Option<String>,
+    repository_checked: bool,
     repository_updates: Vec<RepositoryUpdate>,
+    repository_task: Option<RepositoryTaskState>,
+    repository_poll_task: Option<Task<()>>,
     selection: Option<&'static str>,
     filter: StatusFilter,
     filter_open: bool,
@@ -146,7 +173,10 @@ pub(super) fn init_page(
             install_error: None,
             manage_open: false,
             manage_message: None,
+            repository_checked: false,
             repository_updates: Vec::new(),
+            repository_task: None,
+            repository_poll_task: None,
             selection: None,
             filter: StatusFilter::All,
             filter_open: false,
@@ -779,7 +809,23 @@ impl PluginsPage {
             .as_ref()
             .map(|application| application.canonical_plugins().trusted_publishers())
             .unwrap_or_default();
-        let mut publisher_rows: Vec<AnyElement> = publishers
+        let configured = self
+            .application
+            .as_ref()
+            .map(|application| application.canonical_plugins().repositories())
+            .unwrap_or_default();
+        let cached_updates = self
+            .application
+            .as_ref()
+            .map(|application| application.canonical_plugins().cached_repository_updates())
+            .unwrap_or_default();
+        let display_updates: &[RepositoryUpdate] =
+            if self.repository_updates.is_empty() && !self.repository_checked {
+                &cached_updates
+            } else {
+                &self.repository_updates
+            };
+        let publisher_rows: Vec<AnyElement> = publishers
             .iter()
             .enumerate()
             .map(|(index, (publisher, key))| {
@@ -827,12 +873,121 @@ impl PluginsPage {
                     .into_any_element()
             })
             .collect();
+        let mut publisher_rows = publisher_rows;
         if publisher_rows.is_empty() {
             publisher_rows.push(paragraph(
                 s,
                 &super::tr(cx, "keyide.plugins.manage.no_publishers"),
             ));
         }
+        let repository_rows: Vec<AnyElement> = configured
+            .iter()
+            .enumerate()
+            .map(|(index, source)| {
+                let source_owned = source.clone();
+                div()
+                    .id(SharedString::from(format!(
+                        "settings-plugins-repository-{index}"
+                    )))
+                    .test_support()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(11.))
+                            .text_color(s.text)
+                            .child(source.clone()),
+                    )
+                    .child(host_button(
+                        s,
+                        SharedString::from(format!("settings-plugins-remove-repository-{index}")),
+                        super::tr(cx, "keyide.plugins.manage.remove"),
+                        move |state, app| {
+                            let Some(application) = state.application.clone() else {
+                                return;
+                            };
+                            match application
+                                .canonical_plugins()
+                                .remove_repository(&source_owned)
+                            {
+                                Ok(()) => {
+                                    state
+                                        .repository_updates
+                                        .retain(|update| update.source != source_owned);
+                                    state.manage_message = Some(
+                                        super::tr(app, "keyide.plugins.manage.repository_removed")
+                                            .to_string(),
+                                    );
+                                }
+                                Err(error) => state.manage_message = Some(error),
+                            }
+                        },
+                        cx,
+                    ))
+                    .into_any_element()
+            })
+            .collect();
+        let mut repository_rows = repository_rows;
+        if repository_rows.is_empty() {
+            repository_rows.push(paragraph(
+                s,
+                &super::tr(cx, "keyide.plugins.manage.no_repositories"),
+            ));
+        }
+        let update_rows: Vec<AnyElement> = display_updates
+            .iter()
+            .map(|update| {
+                let plugin_id = update.plugin_id.clone();
+                let source = update.source.clone();
+                let text = format!(
+                    "{} · {} → {}",
+                    update.plugin_id, update.installed_version, update.available_version
+                );
+                div()
+                    .id(SharedString::from(format!(
+                        "settings-plugins-update-{}",
+                        update.plugin_id
+                    )))
+                    .test_support()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(11.))
+                            .text_color(s.text)
+                            .child(text),
+                    )
+                    .child(context_button(
+                        s,
+                        SharedString::from(format!(
+                            "settings-plugins-upgrade-{}",
+                            update.plugin_id
+                        )),
+                        super::tr(cx, "keyide.plugins.manage.upgrade"),
+                        move |state, cx| {
+                            if state.repository_task.is_some() {
+                                state.manage_message =
+                                    Some(super::tr(cx, "keyide.plugins.manage.busy").to_string());
+                                return;
+                            }
+                            let source = if source.is_empty() {
+                                state.repository_path.read(cx).value().trim().to_string()
+                            } else {
+                                source.clone()
+                            };
+                            state.start_repository_package(source, plugin_id.clone(), cx);
+                        },
+                        cx,
+                    ))
+                    .into_any_element()
+            })
+            .collect();
         let name_input = Input::new(&self.publisher_name)
             .aria_label(super::tr(cx, "keyide.plugins.manage.publisher_name"))
             .cleanable(true)
@@ -863,61 +1018,10 @@ impl PluginsPage {
             .rounded(px(4.))
             .text_size(px(12.))
             .text_color(s.text);
-        let update_rows: Vec<AnyElement> = self
-            .repository_updates
-            .iter()
-            .map(|update| {
-                let plugin_id = update.plugin_id.clone();
-                let text = format!(
-                    "{} · {} → {}",
-                    update.plugin_id, update.installed_version, update.available_version
-                );
-                div()
-                    .id(SharedString::from(format!(
-                        "settings-plugins-update-{}",
-                        update.plugin_id
-                    )))
-                    .test_support()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(11.))
-                            .text_color(s.text)
-                            .child(text),
-                    )
-                    .child(host_button(
-                        s,
-                        SharedString::from(format!(
-                            "settings-plugins-upgrade-{}",
-                            update.plugin_id
-                        )),
-                        super::tr(cx, "keyide.plugins.manage.upgrade"),
-                        move |state, app| {
-                            let raw = state.repository_path.read(app).value().trim().to_string();
-                            let Some(application) = state.application.clone() else {
-                                return;
-                            };
-                            match application
-                                .canonical_plugins()
-                                .prepare_repository_install_from(&application, &raw, &plugin_id)
-                            {
-                                Ok(plan) => {
-                                    state.pending_install = Some(plan);
-                                    state.install_error = None;
-                                    state.manage_message = None;
-                                }
-                                Err(error) => state.manage_message = Some(error),
-                            }
-                        },
-                        cx,
-                    ))
-                    .into_any_element()
-            })
-            .collect();
+        let busy_label = self.repository_task.as_ref().map(|task| match task.kind {
+            RepositoryTaskKind::Checking => super::tr(cx, "keyide.plugins.manage.checking"),
+            RepositoryTaskKind::Preparing => super::tr(cx, "keyide.plugins.manage.preparing"),
+        });
         div()
             .id("settings-plugins-manage-panel")
             .test_support()
@@ -969,42 +1073,46 @@ impl PluginsPage {
                     .text_color(s.text)
                     .child(super::tr(cx, "keyide.plugins.manage.repository_title")),
             )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(s.text_muted)
+                    .child(super::tr(cx, "keyide.plugins.manage.repositories_title")),
+            )
+            .children(repository_rows)
             .child(repo_input)
-            .child(host_button(
+            .child(context_button(
                 s,
                 SharedString::from("settings-plugins-check-updates"),
                 super::tr(cx, "keyide.plugins.manage.check_updates"),
-                |state, app| {
-                    let raw = state.repository_path.read(app).value().trim().to_string();
-                    let Some(application) = state.application.clone() else {
+                |state, cx| {
+                    if state.repository_task.is_some() {
+                        state.manage_message =
+                            Some(super::tr(cx, "keyide.plugins.manage.busy").to_string());
                         return;
-                    };
+                    }
+                    let raw = state.repository_path.read(cx).value().trim().to_string();
                     if raw.is_empty() {
                         state.manage_message = Some(
-                            super::tr(app, "keyide.plugins.manage.repository_required").to_string(),
+                            super::tr(cx, "keyide.plugins.manage.repository_required").to_string(),
                         );
                         return;
                     }
-                    match application
-                        .canonical_plugins()
-                        .check_repository_updates_from(&application, &raw)
-                    {
-                        Ok(updates) => {
-                            let empty = updates.is_empty();
-                            state.repository_updates = updates;
-                            state.manage_message = empty.then(|| {
-                                super::tr(app, "keyide.plugins.manage.no_updates").to_string()
-                            });
-                        }
-                        Err(error) => {
-                            state.repository_updates.clear();
-                            state.manage_message = Some(error);
-                        }
-                    }
+                    state.start_repository_check(raw, cx);
                 },
                 cx,
             ))
             .children(update_rows)
+            .when_some(busy_label, |panel, label| {
+                panel.child(
+                    div()
+                        .id("settings-plugins-manage-busy")
+                        .test_support()
+                        .text_size(px(11.))
+                        .text_color(s.text)
+                        .child(label),
+                )
+            })
             .when_some(self.manage_message.as_deref(), |panel, message| {
                 panel.child(
                     div()
@@ -1017,6 +1125,195 @@ impl PluginsPage {
             })
             .into_any_element()
     }
+
+    fn start_repository_check(&mut self, source: String, cx: &mut Context<Self>) {
+        let Some(application) = self.application.clone() else {
+            self.manage_message = Some("没有应用内核，无法检查仓库".to_string());
+            return;
+        };
+        let manager = application.canonical_plugins();
+        let client = manager.repository_client();
+        let installed: Vec<(String, String)> = manager
+            .summaries(&application)
+            .into_iter()
+            .map(|summary| (summary.manifest.id, summary.manifest.version.to_string()))
+            .collect();
+        let (sender, receiver) = mpsc::channel();
+        let thread_source = source.clone();
+        let spawned = std::thread::Builder::new()
+            .name("keyide-plugin-repo-check".to_string())
+            .spawn(move || {
+                let result = client.check_updates(&thread_source, &installed);
+                let _ = sender.send(RepositoryTaskMessage::Updates {
+                    source: thread_source,
+                    result,
+                });
+            });
+        if spawned.is_err() {
+            self.manage_message =
+                Some(super::tr(cx, "keyide.plugins.manage.task_spawn_failed").to_string());
+            return;
+        }
+        self.repository_task = Some(RepositoryTaskState {
+            kind: RepositoryTaskKind::Checking,
+            receiver,
+        });
+        self.manage_message = None;
+        self.spawn_repository_poll(cx);
+    }
+
+    fn start_repository_package(
+        &mut self,
+        source: String,
+        plugin_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        if source.is_empty() {
+            self.manage_message =
+                Some(super::tr(cx, "keyide.plugins.manage.repository_required").to_string());
+            return;
+        }
+        let Some(application) = self.application.clone() else {
+            return;
+        };
+        let client = application.canonical_plugins().repository_client();
+        let (sender, receiver) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("keyide-plugin-repo-fetch".to_string())
+            .spawn(move || {
+                let result = client.fetch_package(&source, &plugin_id);
+                let _ = sender.send(RepositoryTaskMessage::Package {
+                    result: Box::new(result),
+                });
+            });
+        if spawned.is_err() {
+            self.manage_message =
+                Some(super::tr(cx, "keyide.plugins.manage.task_spawn_failed").to_string());
+            return;
+        }
+        self.repository_task = Some(RepositoryTaskState {
+            kind: RepositoryTaskKind::Preparing,
+            receiver,
+        });
+        self.manage_message = None;
+        self.spawn_repository_poll(cx);
+    }
+
+    fn spawn_repository_poll(&mut self, cx: &mut Context<Self>) {
+        self.repository_poll_task = Some(cx.spawn(async move |weak, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(40))
+                    .await;
+                let done = weak
+                    .update(cx, |state, cx| state.poll_repository_task(cx))
+                    .unwrap_or(true);
+                if done {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn poll_repository_task(&mut self, cx: &mut Context<Self>) -> bool {
+        let message = match self.repository_task.as_ref() {
+            Some(task) => match task.receiver.try_recv() {
+                Ok(message) => Some(Ok(message)),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(())),
+            },
+            None => return true,
+        };
+        match message {
+            Some(Ok(message)) => {
+                self.repository_task = None;
+                self.handle_repository_message(message, cx);
+                cx.notify();
+                true
+            }
+            Some(Err(())) => {
+                self.repository_task = None;
+                self.manage_message =
+                    Some(super::tr(cx, "keyide.plugins.manage.task_failed").to_string());
+                cx.notify();
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn handle_repository_message(
+        &mut self,
+        message: RepositoryTaskMessage,
+        cx: &mut Context<Self>,
+    ) {
+        match message {
+            RepositoryTaskMessage::Updates { source, result } => {
+                self.repository_checked = true;
+                match result {
+                    Ok(updates) => {
+                        if let Some(application) = self.application.clone() {
+                            let _ = application.canonical_plugins().add_repository(&source);
+                        }
+                        let empty = updates.is_empty();
+                        self.repository_updates = updates;
+                        self.manage_message = empty
+                            .then(|| super::tr(cx, "keyide.plugins.manage.no_updates").to_string());
+                    }
+                    Err(error) => {
+                        self.repository_updates.clear();
+                        self.manage_message = Some(error);
+                    }
+                }
+            }
+            RepositoryTaskMessage::Package { result } => match *result {
+                Ok(fetched) => {
+                    if let Some(application) = self.application.clone() {
+                        let plan = application
+                            .canonical_plugins()
+                            .plan_fetched_package(fetched);
+                        self.pending_install = Some(plan);
+                        self.install_error = None;
+                        self.manage_message = None;
+                    }
+                }
+                Err(error) => self.manage_message = Some(error),
+            },
+        }
+    }
+}
+
+fn context_button(
+    s: &Settings,
+    id: SharedString,
+    text: impl Into<SharedString>,
+    action: impl Fn(&mut PluginsPage, &mut Context<PluginsPage>) + 'static,
+    cx: &mut Context<PluginsPage>,
+) -> AnyElement {
+    let text: SharedString = text.into();
+    div()
+        .id(id)
+        .aria_label(text.clone())
+        .test_support()
+        .h(px(28.))
+        .min_w(px(64.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(s.border)
+        .bg(s.input_bg)
+        .text_size(px(12.))
+        .text_color(s.text)
+        .cursor_pointer()
+        .on_click(cx.listener(move |state, _: &ClickEvent, _, cx| {
+            action(state, cx);
+            cx.notify();
+        }))
+        .child(text)
+        .into_any_element()
 }
 
 fn install_consent_card(
