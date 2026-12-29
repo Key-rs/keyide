@@ -278,7 +278,8 @@ fn validate_permission(
         }
         (PermissionName::Filesystem, None)
         | (PermissionName::Network, None)
-        | (PermissionName::Process, None) => {
+        | (PermissionName::Process, None)
+        | (PermissionName::Secrets, None) => {
             push(
                 out,
                 field,
@@ -323,6 +324,31 @@ fn validate_permission(
                 validate_host_pattern(field, host, out);
             }
         }
+        (PermissionName::Secrets, Some(constraints)) => {
+            check_only(field, constraints, &["keys"], out);
+            let keys = constraints.keys.as_deref().unwrap_or(&[]);
+            if keys.is_empty() {
+                push(out, field, "secrets constraints 需要非空 keys");
+            }
+            let mut seen = BTreeSet::new();
+            for key in keys {
+                if key.is_empty() || key.len() > 128 {
+                    push(out, field, "secret key 必须非空且长度不超过 128");
+                } else if !key
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+                {
+                    push(
+                        out,
+                        field,
+                        format!("secret key `{key}` 只能由字母、数字、`.`、`_`、`-` 组成"),
+                    );
+                }
+                if !seen.insert(key.as_str()) {
+                    push(out, field, format!("secret key `{key}` 重复"));
+                }
+            }
+        }
         (PermissionName::Process, Some(constraints)) => {
             check_only(field, constraints, &["program", "args"], out);
             match constraints.program.as_deref() {
@@ -350,6 +376,7 @@ fn check_only(
         ("read", constraints.read.is_some()),
         ("write", constraints.write.is_some()),
         ("hosts", constraints.hosts.is_some()),
+        ("keys", constraints.keys.is_some()),
         ("program", constraints.program.is_some()),
         ("args", constraints.args.is_some()),
     ];

@@ -25,8 +25,8 @@ use std::time::Duration;
 
 use keyide_base::atomic_file::atomic_write;
 use keyide_plugin_api::{
-    HOST_CONTRACT, MANIFEST_FILE_NAME, PluginManifest, PluginPermission, PluginRuntime,
-    PluginVersion, check_compatibility, validate_manifest,
+    HOST_CONTRACT, MANIFEST_FILE_NAME, PermissionName, PluginManifest, PluginPermission,
+    PluginRuntime, PluginVersion, check_compatibility, validate_manifest,
 };
 use keyide_plugin_signing::PackageSignature;
 use serde::{Deserialize, Serialize};
@@ -224,6 +224,7 @@ struct Inner {
     revoked_publishers: BTreeMap<String, Vec<String>>,
     repositories_path: PathBuf,
     repositories: Vec<String>,
+    refresh_interval_seconds: u64,
     updates_cache_path: PathBuf,
     repository_revision: Arc<AtomicU64>,
     refresh_lock: Arc<Mutex<()>>,
@@ -271,6 +272,9 @@ impl CanonicalPluginManager {
         let exports_dir = root.join(EXPORTS_DIR);
         let (trusted_publishers, revoked_publishers) =
             load_trusted_publishers(&trusted_publishers_path);
+        let (repositories, configured_refresh) = load_repositories(&repositories_path);
+        let refresh_interval_seconds =
+            configured_refresh.unwrap_or_else(|| default_repository_refresh_interval().as_secs());
         let installed_versions_shared = Arc::new(Mutex::new(BTreeMap::new()));
         let mut inner = Inner {
             packages_dir,
@@ -280,7 +284,8 @@ impl CanonicalPluginManager {
             trusted_publishers_path: trusted_publishers_path.clone(),
             trusted_publishers,
             revoked_publishers,
-            repositories: load_repositories(&repositories_path),
+            repositories,
+            refresh_interval_seconds,
             repositories_path,
             updates_cache_path,
             repository_revision: Arc::new(AtomicU64::new(0)),
@@ -929,6 +934,178 @@ impl CanonicalPluginManager {
         Ok(output)
     }
 
+    fn secret_service(id: &str) -> String {
+        format!("keyide.plugin.secret.{id}")
+    }
+
+    fn plugin_secret_allowed(manifest: &PluginManifest, key: &str) -> bool {
+        manifest
+            .permissions
+            .iter()
+            .filter(|permission| permission.name == PermissionName::Secrets)
+            .filter_map(|permission| permission.constraints.as_ref())
+            .filter_map(|constraints| constraints.keys.as_deref())
+            .flatten()
+            .any(|allowed| allowed == key)
+    }
+
+    pub fn plugin_secret_keys(
+        &self,
+        application: &Application,
+        id: &str,
+    ) -> Result<Vec<(String, bool)>, String> {
+        self.ensure_initialized(application);
+        let manifest = self
+            .inner
+            .borrow()
+            .records
+            .get(id)
+            .map(|record| record.manifest.clone())
+            .ok_or_else(|| format!("插件 {id} 未安装"))?;
+        let store = application.credential_store();
+        let service = Self::secret_service(id);
+        let mut keys = BTreeSet::new();
+        for permission in manifest
+            .permissions
+            .iter()
+            .filter(|permission| permission.name == PermissionName::Secrets)
+        {
+            if let Some(constraints) = &permission.constraints
+                && let Some(names) = &constraints.keys
+            {
+                keys.extend(names.iter().cloned());
+            }
+        }
+        let mut result = Vec::new();
+        for key in keys {
+            let present = store
+                .get(&service, &key)
+                .map_err(|error| format!("读取 secret 失败: {error}"))?
+                .is_some();
+            result.push((key, present));
+        }
+        Ok(result)
+    }
+
+    pub fn set_plugin_secret(
+        &self,
+        application: &Application,
+        id: &str,
+        key: &str,
+        value: &str,
+    ) -> Result<(), String> {
+        self.ensure_initialized(application);
+        let manifest = self
+            .inner
+            .borrow()
+            .records
+            .get(id)
+            .map(|record| record.manifest.clone())
+            .ok_or_else(|| format!("插件 {id} 未安装"))?;
+        if !Self::plugin_secret_allowed(&manifest, key) {
+            return Err(format!("插件 {id} 未声明 secret `{key}` 权限"));
+        }
+        if value.len() > 16 * 1024 {
+            return Err("secret value exceeds 16 KiB".to_string());
+        }
+        application
+            .credential_store()
+            .set(&Self::secret_service(id), key, value)
+            .map_err(|error| format!("写入 secret 失败: {error}"))?;
+        self.audit("plugin_secret_set", Some(id), format!("key={key}"));
+        Ok(())
+    }
+
+    pub fn delete_plugin_secret(
+        &self,
+        application: &Application,
+        id: &str,
+        key: &str,
+    ) -> Result<bool, String> {
+        self.ensure_initialized(application);
+        if !self.contains(id) {
+            return Err(format!("插件 {id} 未安装"));
+        }
+        let removed = application
+            .credential_store()
+            .delete(&Self::secret_service(id), key)
+            .map_err(|error| format!("删除 secret 失败: {error}"))?;
+        self.audit("plugin_secret_deleted", Some(id), format!("key={key}"));
+        Ok(removed)
+    }
+
+    pub fn read_plugin_logs(&self, id: &str, limit: usize) -> Vec<String> {
+        let path = self.plugin_log_path(id);
+        let lines = read_tail_lines(&path, limit);
+        if !lines.is_empty() {
+            return lines;
+        }
+        self.inner
+            .borrow()
+            .runtime
+            .get(id)
+            .and_then(|entry| entry.logs.lock().ok().map(|logs| logs.clone()))
+            .unwrap_or_default()
+            .into_iter()
+            .rev()
+            .take(limit)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .map(|entry| format!("[{}] {}", entry.level, entry.message))
+            .collect()
+    }
+
+    pub fn read_audit_log(&self, filter: &str, limit: usize) -> Vec<String> {
+        let path = self.audit_log_path();
+        let Ok(text) = fs::read_to_string(&path) else {
+            return Vec::new();
+        };
+        let needle = filter.trim().to_lowercase();
+        let mut lines: Vec<String> = text
+            .lines()
+            .filter(|line| needle.is_empty() || line.to_lowercase().contains(&needle))
+            .map(str::to_string)
+            .collect();
+        if lines.len() > limit {
+            lines.drain(..lines.len() - limit);
+        }
+        lines
+    }
+
+    pub fn diagnostic_snapshot(&self) -> serde_json::Value {
+        let inner = self.inner.borrow();
+        let plugins: Vec<serde_json::Value> = inner
+            .records
+            .keys()
+            .map(|id| {
+                let log_path = inner.logs_dir.join(log_file_name(id));
+                let log_size = fs::metadata(&log_path).map(|meta| meta.len()).unwrap_or(0);
+                let ring_count = inner
+                    .runtime
+                    .get(id)
+                    .and_then(|entry| entry.logs.lock().ok().map(|logs| logs.len()))
+                    .unwrap_or(0);
+                serde_json::json!({
+                    "id": id,
+                    "logBytes": log_size,
+                    "recentLogEntries": ring_count,
+                })
+            })
+            .collect();
+        let audit_bytes = fs::metadata(&inner.audit_path)
+            .map(|meta| meta.len())
+            .unwrap_or(0);
+        serde_json::json!({
+            "schedulerIntervalSeconds": inner.refresh_interval_seconds,
+            "schedulerRunning": inner.scheduler_shutdown.is_some(),
+            "repositories": inner.repositories,
+            "auditLogBytes": audit_bytes,
+            "auditTail": self.read_audit_log("", 30),
+            "plugins": plugins,
+        })
+    }
+
     /// 清理临时目录、孤儿缓存、仓库缓存超限部分，并返回释放的大致字节数。
     pub fn cleanup_storage(&self) -> Result<u64, String> {
         let root = self
@@ -961,6 +1138,43 @@ impl CanonicalPluginManager {
                 let name = entry.file_name().to_string_lossy().to_string();
                 if !installed.contains(&name) {
                     let _ = fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+        let retention_days = std::env::var("KEYIDE_PLUGIN_RETENTION_DAYS")
+            .ok()
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .unwrap_or(30)
+            .max(1);
+        let retention = Duration::from_secs(retention_days * 24 * 60 * 60);
+        let exports_dir = self.inner.borrow().exports_dir.clone();
+        if let Ok(entries) = fs::read_dir(&exports_dir) {
+            for entry in entries.flatten() {
+                let stale = entry
+                    .metadata()
+                    .ok()
+                    .and_then(|meta| meta.modified().ok())
+                    .and_then(|modified| modified.elapsed().ok())
+                    .is_some_and(|age| age > retention);
+                if stale {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
+        let logs_dir = self.inner.borrow().logs_dir.clone();
+        if let Ok(entries) = fs::read_dir(&logs_dir) {
+            for entry in entries.flatten() {
+                if !entry.file_name().to_string_lossy().ends_with(".log.1") {
+                    continue;
+                }
+                let stale = entry
+                    .metadata()
+                    .ok()
+                    .and_then(|meta| meta.modified().ok())
+                    .and_then(|modified| modified.elapsed().ok())
+                    .is_some_and(|age| age > retention);
+                if stale {
+                    let _ = fs::remove_file(entry.path());
                 }
             }
         }
@@ -1193,13 +1407,18 @@ impl CanonicalPluginManager {
     }
 
     fn persist_repositories(&self) -> Result<(), String> {
-        let (path, sources) = {
+        let (path, sources, refresh_interval_seconds) = {
             let inner = self.inner.borrow();
-            (inner.repositories_path.clone(), inner.repositories.clone())
+            (
+                inner.repositories_path.clone(),
+                inner.repositories.clone(),
+                inner.refresh_interval_seconds,
+            )
         };
         let document = serde_json::json!({
             "schemaVersion": 1,
             "sources": sources,
+            "refreshIntervalSeconds": refresh_interval_seconds,
         });
         let json = serde_json::to_string_pretty(&document)
             .map_err(|error| format!("序列化插件仓库列表失败: {error}"))?;
@@ -1228,6 +1447,32 @@ impl CanonicalPluginManager {
             .borrow()
             .repository_revision
             .load(Ordering::SeqCst)
+    }
+
+    pub fn repository_refresh_interval_seconds(&self) -> u64 {
+        self.inner.borrow().refresh_interval_seconds
+    }
+
+    /// 设置周期刷新间隔（秒）；0 表示关闭周期刷新，正值限制在 5..=86400。
+    pub fn set_repository_refresh_interval_seconds(&self, seconds: u64) -> Result<(), String> {
+        let normalized = if seconds == 0 {
+            0
+        } else {
+            seconds.clamp(MIN_REPOSITORY_REFRESH_SECS, MAX_REPOSITORY_REFRESH_SECS)
+        };
+        self.inner.borrow_mut().refresh_interval_seconds = normalized;
+        self.persist_repositories()?;
+        self.audit(
+            "repository_scheduler_configured",
+            None,
+            format!("interval_seconds={normalized}"),
+        );
+        if normalized == 0 {
+            self.stop_repository_scheduler();
+        } else {
+            self.start_repository_scheduler(Duration::from_secs(normalized));
+        }
+        Ok(())
     }
 
     /// 同步刷新已配置仓库（便于测试和手动诊断）；结果写入 `updates.json`。
@@ -1312,7 +1557,7 @@ impl CanonicalPluginManager {
                     if thread_shutdown.load(Ordering::SeqCst) {
                         break;
                     }
-                    let sources = load_repositories(&repositories_path);
+                    let sources = load_repositories(&repositories_path).0;
                     if !sources.is_empty() {
                         let installed_snapshot: Vec<(String, String)> = installed
                             .lock()
@@ -1564,6 +1809,7 @@ impl CanonicalPluginManager {
             PluginRuntime::Wasm { .. } => {
                 self.log(id, "info", format!("execute command {command_id}"));
                 let receiver = self.begin_wasm_execution(
+                    application,
                     id,
                     &manifest,
                     &package_dir,
@@ -1606,7 +1852,14 @@ impl CanonicalPluginManager {
             )),
             PluginRuntime::TrustedProcess { .. } => self.start_trusted_process(application, id),
             PluginRuntime::Wasm { .. } => {
-                self.begin_wasm_execution(id, &manifest, &package_dir, command_id, project_root)?;
+                self.begin_wasm_execution(
+                    application,
+                    id,
+                    &manifest,
+                    &package_dir,
+                    command_id,
+                    project_root,
+                )?;
                 self.log(
                     id,
                     "info",
@@ -1619,6 +1872,7 @@ impl CanonicalPluginManager {
 
     fn begin_wasm_execution(
         &self,
+        application: &Application,
         id: &str,
         manifest: &PluginManifest,
         package_dir: &Path,
@@ -1705,6 +1959,7 @@ impl CanonicalPluginManager {
                     format!("Wasm worker unavailable, using in-process fallback: {error}"),
                 );
                 return self.begin_in_process_wasm(
+                    application,
                     id,
                     manifest,
                     package_dir,
@@ -1724,6 +1979,7 @@ impl CanonicalPluginManager {
             project_root,
             plugin_id,
             audit_path: Some(audit_path),
+            credential_store: Some(application.credential_store()),
             cancel: cancel.clone(),
             reply: sender,
         };
@@ -1761,6 +2017,7 @@ impl CanonicalPluginManager {
 
     fn begin_in_process_wasm(
         &self,
+        application: &Application,
         id: &str,
         manifest: &PluginManifest,
         package_dir: &Path,
@@ -1774,15 +2031,17 @@ impl CanonicalPluginManager {
         let thread_manifest = manifest.clone();
         let thread_package = package_dir.to_path_buf();
         let thread_command = command_id.to_string();
+        let credential_store = application.credential_store();
         std::thread::Builder::new()
             .name(format!("keyide-wasm-{id}"))
             .spawn(move || {
-                let result = wasm_host::execute_component_cancellable(
+                let result = wasm_host::execute_component_cancellable_with_store(
                     &thread_manifest,
                     &thread_package,
                     project_root.as_deref(),
                     &thread_command,
                     thread_cancel,
+                    Some(credential_store),
                 );
                 let _ = sender.send(result);
             })
@@ -2517,14 +2776,14 @@ fn directory_size(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-fn load_repositories(path: &Path) -> Vec<String> {
+fn load_repositories(path: &Path) -> (Vec<String>, Option<u64>) {
     let Ok(text) = fs::read_to_string(path) else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
-    value
+    let sources = value
         .get("sources")
         .and_then(|value| value.as_array())
         .map(|items| {
@@ -2535,7 +2794,22 @@ fn load_repositories(path: &Path) -> Vec<String> {
                 .map(str::to_string)
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let interval = value
+        .get("refreshIntervalSeconds")
+        .and_then(|value| value.as_u64());
+    (sources, interval)
+}
+
+fn read_tail_lines(path: &Path, limit: usize) -> Vec<String> {
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    if lines.len() > limit {
+        lines.drain(..lines.len() - limit);
+    }
+    lines
 }
 
 fn load_update_cache(path: &Path) -> (Vec<RepositoryUpdate>, Vec<String>) {

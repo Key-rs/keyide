@@ -32,6 +32,7 @@ Usage:
   keyide-plugin sign <package.keyplugin> --key-file <file> [--signature-out <path>]
   keyide-plugin verify <package.keyplugin> [--signature <path>] --public-key <b64|file>
   keyide-plugin repo <dir> -o <index.json> --key-file <file> [--signature-out <path>]
+  keyide-plugin publish <plugin-dir> --key-file <file> --repository <dir>
   keyide-plugin migrate <legacy-extension.json> -o <plugin-dir>
   keyide-plugin <manifest.json | plugin-dir>...     (same as validate)
 
@@ -56,6 +57,7 @@ fn main() -> ExitCode {
         "sign" => sign_command(&args[1..]),
         "verify" => verify_command(&args[1..]),
         "repo" => repo_command(&args[1..]),
+        "publish" => publish_command(&args[1..]),
         "migrate" => migrate::run(&args[1..]).map_err(CliError::Failure),
         value if value.starts_with('-') => Err(CliError::Usage(format!("Unknown option: {value}"))),
         _ => validate_command(&args),
@@ -857,6 +859,86 @@ fn verify_command(args: &[String]) -> Result<(), CliError> {
     println!(
         "OK {} {} sha256={}",
         manifest.id, manifest.version, signature.package_sha256
+    );
+    Ok(())
+}
+
+fn publish_command(args: &[String]) -> Result<(), CliError> {
+    let mut plugin_dir: Option<PathBuf> = None;
+    let mut key_file: Option<PathBuf> = None;
+    let mut repository: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            "--key-file" | "--repository" => {
+                let flag = args[index].clone();
+                index += 1;
+                let Some(value) = args.get(index) else {
+                    return Err(CliError::Usage(format!("{flag} requires a path")));
+                };
+                match flag.as_str() {
+                    "--key-file" => key_file = Some(PathBuf::from(value)),
+                    "--repository" => repository = Some(PathBuf::from(value)),
+                    _ => {}
+                }
+            }
+            value if value.starts_with('-') => {
+                return Err(CliError::Usage(format!("Unknown option: {value}")));
+            }
+            value => {
+                if plugin_dir.replace(PathBuf::from(value)).is_some() {
+                    return Err(CliError::Usage(
+                        "publish accepts only one plugin directory".to_string(),
+                    ));
+                }
+            }
+        }
+        index += 1;
+    }
+    let plugin_dir = plugin_dir
+        .ok_or_else(|| CliError::Usage("publish requires a plugin directory".to_string()))?;
+    let key_file =
+        key_file.ok_or_else(|| CliError::Usage("publish requires --key-file".to_string()))?;
+    let repository =
+        repository.ok_or_else(|| CliError::Usage("publish requires --repository".to_string()))?;
+    let manifest_path = plugin_dir.join(MANIFEST_FILE_NAME);
+    let manifest_text = fs::read_to_string(&manifest_path)
+        .map_err(|error| CliError::Failure(format!("{}: {error}", manifest_path.display())))?;
+    let manifest =
+        parse_manifest(&manifest_text).map_err(|error| CliError::Failure(error.to_string()))?;
+    fs::create_dir_all(&repository)
+        .map_err(|error| CliError::Failure(format!("{}: {error}", repository.display())))?;
+    let package = repository.join(format!(
+        "{}-{}.{PACKAGE_EXTENSION}",
+        manifest.id, manifest.version
+    ));
+    pack_command(&[
+        plugin_dir.to_string_lossy().into_owned(),
+        "-o".to_string(),
+        package.to_string_lossy().into_owned(),
+    ])?;
+    sign_command(&[
+        package.to_string_lossy().into_owned(),
+        "--key-file".to_string(),
+        key_file.to_string_lossy().into_owned(),
+    ])?;
+    let index_path = repository.join("index.json");
+    repo_command(&[
+        repository.to_string_lossy().into_owned(),
+        "-o".to_string(),
+        index_path.to_string_lossy().into_owned(),
+        "--key-file".to_string(),
+        key_file.to_string_lossy().into_owned(),
+    ])?;
+    println!(
+        "Published {} {} into {}",
+        manifest.id,
+        manifest.version,
+        repository.display()
     );
     Ok(())
 }

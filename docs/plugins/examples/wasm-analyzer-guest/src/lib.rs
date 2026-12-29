@@ -24,6 +24,27 @@ impl sdk::Plugin for Component {
         if command.ends_with(".crash") {
             core::arch::wasm32::unreachable();
         }
+        if command.ends_with(".secrets") {
+            let read = sdk::get_secret("api.token");
+            let write = sdk::set_secret("api.token", "guest-written");
+            let delete = sdk::delete_secret("api.delete");
+            let describe_secret = |result: Result<Option<String>, String>| match result {
+                Ok(Some(value)) => format!("ok:{value}"),
+                Ok(None) => "ok:<none>".to_string(),
+                Err(error) => format!("err:{error}"),
+            };
+            let describe_bool = |result: Result<bool, String>| match result {
+                Ok(value) => format!("ok:{value}"),
+                Err(error) => format!("err:{error}"),
+            };
+            sdk::log("info", "secrets command executed");
+            return Ok(format!(
+                "read={}; write={}; delete={}",
+                describe_secret(read),
+                describe_bool(write),
+                describe_bool(delete)
+            ));
+        }
         let allowed = sdk::read_file("src/allowed.txt");
         let outside = sdk::read_file("outside.txt");
         let net = sdk::http_get("https://blocked.invalid/");

@@ -363,9 +363,14 @@ fn bootstrap_for(
         keyide_platform::debug_log::error(failure);
     }
     application.canonical_plugins().load_installed(&application);
-    application.canonical_plugins().start_repository_scheduler(
-        keyide_platform::extension_host::default_repository_refresh_interval(),
-    );
+    let refresh_seconds = application
+        .canonical_plugins()
+        .repository_refresh_interval_seconds();
+    if refresh_seconds > 0 {
+        application
+            .canonical_plugins()
+            .start_repository_scheduler(std::time::Duration::from_secs(refresh_seconds));
+    }
     for failure in keyide_ui::api::actions::keymap::install_application_keymap(&application) {
         keyide_platform::debug_log::error(format!("键位方案装载失败: {failure}"));
     }
@@ -437,7 +442,11 @@ pub(crate) fn diagnostic_bundle(
         application
             .diagnostic_bundle()
             .with_state_field("layout", layout)
-            .with_state_field("runtime_plugins", runtime_plugins),
+            .with_state_field("runtime_plugins", runtime_plugins)
+            .with_state_field(
+                "canonical_plugins",
+                application.canonical_plugins().diagnostic_snapshot(),
+            ),
     )
 }
 

@@ -53,10 +53,22 @@ mod host {
     pub fn http_get(url: &str) -> Result<String, String> {
         crate::keyide::plugin::host::http_get(url)
     }
+
+    pub fn get_secret(key: &str) -> Result<Option<String>, String> {
+        crate::keyide::plugin::host::get_secret(key)
+    }
+
+    pub fn set_secret(key: &str, value: &str) -> Result<bool, String> {
+        crate::keyide::plugin::host::set_secret(key, value)
+    }
+
+    pub fn delete_secret(key: &str) -> Result<bool, String> {
+        crate::keyide::plugin::host::delete_secret(key)
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use host::{http_get, log, read_file};
+pub use host::{delete_secret, get_secret, http_get, log, read_file, set_secret};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn log(_level: &str, _message: &str) {}
@@ -68,6 +80,21 @@ pub fn read_file(_path: &str) -> Result<String, String> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn http_get(_url: &str) -> Result<String, String> {
+    Err("KeyIDE plugin SDK host calls are only available in wasm32 components".to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn get_secret(_key: &str) -> Result<Option<String>, String> {
+    Err("KeyIDE plugin SDK host calls are only available in wasm32 components".to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_secret(_key: &str, _value: &str) -> Result<bool, String> {
+    Err("KeyIDE plugin SDK host calls are only available in wasm32 components".to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn delete_secret(_key: &str) -> Result<bool, String> {
     Err("KeyIDE plugin SDK host calls are only available in wasm32 components".to_string())
 }
 

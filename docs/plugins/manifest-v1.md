@@ -95,6 +95,7 @@
 | `filesystem` | **必须** | `roots` + `read`/`write`；无约束形式无效 |
 | `network` | **必须** | `hosts`；无约束形式无效 |
 | `process` | **必须** | `program` + 可选 `args`；无约束形式无效 |
+| `secrets` | **必须** | `keys`（非空、无重复）；仅允许读写列出的凭据键名，无约束形式无效 |
 
 ### 约束规则
 
@@ -108,6 +109,9 @@
 - `process`
   - `program` 非空；规则同 `runtime.program`（PATH 裸命令或 `./` 包内相对路径）。
   - `args` 如声明则不得包含空参数。
+- `secrets`
+  - `keys` 非空、无重复；每项长度 1–128，仅允许 ASCII 字母、数字、`.`、`_`、`-`。
+  - 宿主通过凭据库按 `keyide.plugin.secret.<plugin-id>` service 与键名存取，值上限 16 KiB，读写/删除写入审计日志。
 - `commands` / `language` 的 `ids` 如声明必须非空、无重复，且只允许对应类型的 id。
 - `settings` / `debug_adapter` 不需要也不能带约束。
 

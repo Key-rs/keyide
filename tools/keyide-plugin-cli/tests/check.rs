@@ -549,3 +549,59 @@ fn migrate_rejects_network_permission_without_hosts() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn publish_packs_signs_and_updates_repository_index() {
+    let dir = TempDir::new("publish");
+    let plugin = dir.path().join("plugin");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::copy(
+        root().join("docs/plugins/examples/declarative-todo.json"),
+        plugin.join("keyide-plugin.json"),
+    )
+    .unwrap();
+    let private = dir.path().join("private.key");
+    let public = dir.path().join("public.key");
+    let keygen = run_str(&[
+        "keygen",
+        "--private-out",
+        private.to_str().unwrap(),
+        "--public-out",
+        public.to_str().unwrap(),
+    ]);
+    assert!(keygen.status.success());
+    let repo = dir.path().join("repo");
+    let publish = run_str(&[
+        "publish",
+        plugin.to_str().unwrap(),
+        "--key-file",
+        private.to_str().unwrap(),
+        "--repository",
+        repo.to_str().unwrap(),
+    ]);
+    assert!(
+        publish.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&publish.stderr)
+    );
+    assert!(repo.join("com.example.todo-0.1.0.keyplugin").is_file());
+    assert!(repo.join("index.json").is_file());
+    assert!(repo.join("index.json.sig").is_file());
+    let index: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(repo.join("index.json")).unwrap()).unwrap();
+    assert_eq!(index["entries"][0]["id"], "com.example.todo");
+    assert_eq!(index["entries"][0]["version"], "0.1.0");
+    let verify = run_str(&[
+        "verify",
+        repo.join("com.example.todo-0.1.0.keyplugin")
+            .to_str()
+            .unwrap(),
+        "--public-key",
+        public.to_str().unwrap(),
+    ]);
+    assert!(
+        verify.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&verify.stderr)
+    );
+}

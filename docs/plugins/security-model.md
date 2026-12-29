@@ -80,6 +80,9 @@
   - 工作进程崩溃或握手失败使当前命令失败并只标记该插件 `Failed`，不传播到 IDE；调试构建缺少 worker 可执行文件时
     保留进程内回退并记录警告，发布构建 fail closed（打包脚本与 NSIS 会携带同目录 `keyide-plugin-worker.exe`）。
   - 宿主调用限额：文件读取 1 MiB，HTTP 5s/512 KiB/禁重定向，单条日志 4 KiB；日志写入应用日志与插件环形日志（120 条）。
+  - **Secrets**：`secrets` 权限必须带非空 `keys` 白名单；`get-secret`/`set-secret`/`delete-secret` 经父进程
+    转发到 `CredentialStore`（Windows 默认系统凭据库/可按应用注入），service 为 `keyide.plugin.secret.<id>`，
+    单值 16 KiB，未授权键返回 `permission denied` 并写审计；界面管理面板可按已授权键保存/轮换/删除，宿主不记录明文。
   - 工作进程编译缓存仅在进程内；空闲 60s（`KEYIDE_WASM_WORKER_IDLE_MS` 可调）自动退出，最多保留 8 个空闲
     worker；停止/禁用/卸载/升级插件时回收工作进程，进程异常退出时由父进程检测并在下一条命令重新拉起。
   - HTTP 代理在父进程线程中等待并可被取消标志中断；worker 侧最多发送 512 条日志，单次执行父进程同样限流。
@@ -108,8 +111,12 @@
 - **周期调度与审计/日志**：应用启动后启动仓库调度线程，默认每 15 分钟（`KEYIDE_PLUGIN_REFRESH_INTERVAL_SECS`
   可配）刷新已配置仓库，串行互斥避免与手动检查重叠，全部仓库失败时指数退避；插件页可浏览仓库目录并安装未安装插件。
   `<config_dir>/plugin-manager/audit.log` 追加 JSONL 审计记录（安装/升级/卸载、启停、发布者添加/轮换/吊销、
-  仓库增删/检查失败、Wasm worker 启动/取消/权限拒绝、受信任进程启停、存储清理，4 MiB 轮转）；
-  插件日志持久化到 `logs/<id>.log`（1 MiB 轮转），详情卡可导出日志/清理数据；管理面板可清理临时目录、孤儿缓存并导出审计日志。
+  仓库增删/检查失败、Wasm worker 启动/取消/权限拒绝/secret 读写删除、受信任进程启停、插件数据/存储清理、
+  旧清单迁移、官方市场添加，默认 4 MiB 上限可经 `KEYIDE_PLUGIN_AUDIT_MAX_BYTES` 调整）；
+  插件日志持久化到 `logs/<id>.log`（默认 1 MiB 上限可经 `KEYIDE_PLUGIN_LOG_MAX_BYTES` 调整），详情卡显示持久日志
+  并可导出日志/清理数据；管理面板可筛选查看最近审计、配置自动检查间隔（持久化到 `repositories.json`，
+  0 关闭）、清理临时目录/孤儿缓存/超期导出与轮转日志（保留天数 `KEYIDE_PLUGIN_RETENTION_DAYS` 默认 30）并导出审计日志。
+  诊断包新增 `canonical_plugins` 字段（调度状态、审计尾行、各插件日志大小与近期条数）。
 - **并发限制**：Wasm 全局最多同时执行 4 个插件命令（每个插件自身同时只允许 1 个），超限返回明确错误。
 
 ## 6. 当前实现边界（Phase 2）
@@ -119,8 +126,8 @@
   状态 v2 完整性基线、受信任发布者、签名包/仓库更新计划）；插件页安装/签名/取消执行/日志流程；
   声明式贡献适配；Wasm 组件宿主（独立工作进程、父进程权限代理、取消/reaped、崩溃隔离）；受信任进程生命周期与进程树清理；
   官方 guest SDK 与统一插件目录（规范插件 + 旧 Extension Host）。
-- 仍不包含：secrets API 与旧 JSON-RPC 动态协议/任意 UI API 的自动迁移（迁移工具仅处理静态清单；旧 Extension Host
-  兼容路径已弃用，计划 2027-06-30 后移除，设置页提供清单状态与迁移向导）。Wasm 独立工作进程与周期更新/审计/日志已实现，
-  受信任进程仍按设计为非沙箱显式信任进程。
+- 仍不包含：旧 JSON-RPC 动态协议/任意 UI API 的自动迁移（迁移工具仅处理静态清单；旧 Extension Host 兼容路径已弃用，
+  计划 2027-06-30 后移除，设置页提供清单状态、迁移向导与插件卡弃用提示）。Secrets API 已按 `CredentialStore` 实现；
+  受信任进程仍按设计为非沙箱显式信任进程，沙箱化方案见 `adr-002-trusted-process-sandbox.md`（Phase 5 实现 `sandboxed_process`）。
 - 现有遗留 Extension Host（`config/extensions/*.json`）保持兼容路径不变；规范插件通过
   `CanonicalPluginManager` 接入同一贡献管线（`ContributionPipeline`），不混用旧 JSON-RPC 协议。

@@ -4,6 +4,9 @@ interface host {
   log: func(level: string, message: string);
   read-file: func(path: string) -> result<string, string>;
   http-get: func(url: string) -> result<string, string>;
+  get-secret: func(key: string) -> result<option<string>, string>;
+  set-secret: func(key: string, value: string) -> result<bool, string>;
+  delete-secret: func(key: string) -> result<bool, string>;
 }
 
 world plugin {

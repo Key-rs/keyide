@@ -1352,3 +1352,118 @@ fn storage_cleanup_and_audit_export_remove_stale_files() {
     assert!(audit.contains("storage_cleaned"), "{audit}");
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn wasm_secrets_permission_round_trips_through_worker_and_store() {
+    use crate::credentials::CredentialStore;
+
+    let root = temp_root("wasm-secrets");
+    let config = root.join("config");
+    let application = Application::new(&config);
+    let store = std::sync::Arc::new(crate::credentials::MemoryCredentialStore::new());
+    application.set_credential_store(store.clone());
+    declare_extensions(&application);
+    let manager = application.canonical_plugins();
+    manager.load_installed(&application);
+    let manifest = json!({
+        "manifestVersion": 1,
+        "id": "com.example.secrets",
+        "name": "Secrets Demo",
+        "version": "1.0.0",
+        "publisher": "Example",
+        "apiVersion": 1,
+        "runtime": {"type": "wasm", "component": "plugin.wasm"},
+        "permissions": [
+            "commands",
+            {"name": "secrets", "constraints": {"keys": ["api.token", "api.delete"]}}
+        ],
+        "activation": ["onCommand:analyzer.secrets"],
+        "contributes": {
+            "commands": [
+                {"id": "analyzer.run", "title": "Run"},
+                {"id": "analyzer.secrets", "title": "Secrets"}
+            ]
+        }
+    })
+    .to_string();
+    let source = write_plugin_dir(
+        &root.join("source"),
+        &manifest,
+        &[("plugin.wasm", &fixture_wasm())],
+    );
+    let plan = manager.prepare_install(&application, &source).unwrap();
+    manager.install_confirmed(&application, &plan).unwrap();
+
+    manager
+        .set_plugin_secret(
+            &application,
+            "com.example.secrets",
+            "api.token",
+            "initial-token",
+        )
+        .unwrap();
+    manager
+        .set_plugin_secret(
+            &application,
+            "com.example.secrets",
+            "api.delete",
+            "to-delete",
+        )
+        .unwrap();
+    assert!(
+        manager
+            .set_plugin_secret(
+                &application,
+                "com.example.secrets",
+                "undeclared.key",
+                "denied",
+            )
+            .is_err()
+    );
+    let keys = manager
+        .plugin_secret_keys(&application, "com.example.secrets")
+        .unwrap();
+    assert!(keys.contains(&("api.token".to_string(), true)));
+    assert!(keys.contains(&("api.delete".to_string(), true)));
+
+    let output = manager
+        .execute_command(
+            &application,
+            "com.example.secrets",
+            "analyzer.secrets",
+            None,
+        )
+        .unwrap();
+    assert!(
+        output.contains("read=ok:initial-token; write=ok:true; delete=ok:true"),
+        "{output}"
+    );
+    assert_eq!(
+        store
+            .get("keyide.plugin.secret.com.example.secrets", "api.token")
+            .unwrap()
+            .as_deref(),
+        Some("guest-written")
+    );
+    assert_eq!(
+        store
+            .get("keyide.plugin.secret.com.example.secrets", "api.delete")
+            .unwrap(),
+        None
+    );
+    assert!(
+        manager
+            .delete_plugin_secret(&application, "com.example.secrets", "api.token")
+            .unwrap()
+    );
+    let keys = manager
+        .plugin_secret_keys(&application, "com.example.secrets")
+        .unwrap();
+    assert!(keys.contains(&("api.token".to_string(), false)));
+    let audit = fs::read_to_string(manager.audit_log_path()).unwrap();
+    assert!(audit.contains("wasm_secret_read"), "{audit}");
+    assert!(audit.contains("wasm_secret_set"), "{audit}");
+    assert!(audit.contains("wasm_secret_deleted"), "{audit}");
+    assert!(audit.contains("plugin_secret_set"), "{audit}");
+    let _ = fs::remove_dir_all(&root);
+}

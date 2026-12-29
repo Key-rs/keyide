@@ -71,7 +71,7 @@
             "properties": {
               "name": {
                 "type": "string",
-                "enum": ["commands", "settings", "language", "debug_adapter", "filesystem", "network", "process"]
+                "enum": ["commands", "settings", "language", "debug_adapter", "filesystem", "network", "process", "secrets"]
               },
               "constraints": {
                 "type": "object",
@@ -82,6 +82,7 @@
                   "read": {"type": "boolean"},
                   "write": {"type": "boolean"},
                   "hosts": {"type": "array", "items": {"type": "string", "minLength": 1}},
+                  "keys": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$"}},
                   "program": {"type": "string", "minLength": 1},
                   "args": {"type": "array", "items": {"type": "string", "minLength": 1}}
                 }

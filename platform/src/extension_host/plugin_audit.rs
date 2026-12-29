@@ -9,6 +9,14 @@ pub(crate) const AUDIT_LOG_FILE: &str = "audit.log";
 const MAX_AUDIT_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_PLUGIN_LOG_BYTES: u64 = 1024 * 1024;
 
+fn env_limit(name: &str, default: u64) -> u64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|value| *value >= 1024)
+        .unwrap_or(default)
+}
+
 fn now_millis() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -32,12 +40,13 @@ fn append_line(path: &Path, line: &str) {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
+    let is_audit = path.file_name().and_then(|n| n.to_str()) == Some(AUDIT_LOG_FILE);
     rotate_if_needed(
         path,
-        if path.file_name().and_then(|n| n.to_str()) == Some(AUDIT_LOG_FILE) {
-            MAX_AUDIT_BYTES
+        if is_audit {
+            env_limit("KEYIDE_PLUGIN_AUDIT_MAX_BYTES", MAX_AUDIT_BYTES)
         } else {
-            MAX_PLUGIN_LOG_BYTES
+            env_limit("KEYIDE_PLUGIN_LOG_MAX_BYTES", MAX_PLUGIN_LOG_BYTES)
         },
     );
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {

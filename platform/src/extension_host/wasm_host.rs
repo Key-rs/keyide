@@ -19,6 +19,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 #[cfg(test)]
 use crate::application::Application;
+use crate::credentials::CredentialStore;
 
 wasmtime::component::bindgen!({
     path: "wit",
@@ -51,6 +52,9 @@ pub(crate) trait WasmHostBridge: Send {
     fn log(&mut self, level: &str, message: &str);
     fn read_file(&mut self, path: &str) -> Result<String, String>;
     fn http_get(&mut self, url: &str) -> Result<String, String>;
+    fn get_secret(&mut self, key: &str) -> Result<Option<String>, String>;
+    fn set_secret(&mut self, key: &str, value: &str) -> Result<bool, String>;
+    fn delete_secret(&mut self, key: &str) -> Result<bool, String>;
 }
 
 #[derive(Clone)]
@@ -59,6 +63,7 @@ pub(crate) struct DirectHostBridge {
     project_root: Option<PathBuf>,
     plugin_id: Option<String>,
     audit_path: Option<PathBuf>,
+    credential_store: Option<Arc<dyn CredentialStore>>,
 }
 
 impl DirectHostBridge {
@@ -68,13 +73,95 @@ impl DirectHostBridge {
             project_root,
             plugin_id: None,
             audit_path: None,
+            credential_store: None,
         }
+    }
+
+    pub(crate) fn with_credentials(mut self, store: Option<Arc<dyn CredentialStore>>) -> Self {
+        self.credential_store = store;
+        self
     }
 
     pub(crate) fn with_audit(mut self, plugin_id: String, audit_path: Option<PathBuf>) -> Self {
         self.plugin_id = Some(plugin_id);
         self.audit_path = audit_path;
         self
+    }
+
+    fn allows_secret(&self, key: &str) -> bool {
+        self.permissions(PermissionName::Secrets)
+            .filter_map(|permission| permission.constraints.as_ref())
+            .filter_map(|constraints| constraints.keys.as_deref())
+            .flatten()
+            .any(|allowed| allowed == key)
+    }
+
+    fn check_secret(&self, key: &str) -> Result<(), String> {
+        if !self.allows_secret(key) {
+            return Err(
+                self.permission_denied(format!("permission denied: secret `{key}` is not granted"))
+            );
+        }
+        Ok(())
+    }
+
+    fn secret_service(&self) -> String {
+        format!(
+            "keyide.plugin.secret.{}",
+            self.plugin_id
+                .as_deref()
+                .unwrap_or(self.manifest.id.as_str())
+        )
+    }
+
+    fn credential_store(&self) -> Result<&Arc<dyn CredentialStore>, String> {
+        self.credential_store
+            .as_ref()
+            .ok_or_else(|| "credential store unavailable".to_string())
+    }
+
+    fn audit_secret(&self, event: &str, key: &str) {
+        if let (Some(path), Some(plugin_id)) = (&self.audit_path, &self.plugin_id) {
+            crate::extension_host::plugin_audit::append_audit(
+                path,
+                event,
+                Some(plugin_id),
+                &format!("key={key}"),
+            );
+        }
+    }
+
+    pub(crate) fn get_secret(&self, key: &str) -> Result<Option<String>, String> {
+        self.check_secret(key)?;
+        let store = self.credential_store()?;
+        let value = store
+            .get(&self.secret_service(), key)
+            .map_err(|error| format!("读取 secret 失败: {error}"))?;
+        self.audit_secret("wasm_secret_read", key);
+        Ok(value)
+    }
+
+    pub(crate) fn set_secret(&self, key: &str, value: &str) -> Result<bool, String> {
+        self.check_secret(key)?;
+        if value.len() > 16 * 1024 {
+            return Err("secret value exceeds 16 KiB".to_string());
+        }
+        let store = self.credential_store()?;
+        store
+            .set(&self.secret_service(), key, value)
+            .map_err(|error| format!("写入 secret 失败: {error}"))?;
+        self.audit_secret("wasm_secret_set", key);
+        Ok(true)
+    }
+
+    pub(crate) fn delete_secret(&self, key: &str) -> Result<bool, String> {
+        self.check_secret(key)?;
+        let store = self.credential_store()?;
+        let removed = store
+            .delete(&self.secret_service(), key)
+            .map_err(|error| format!("删除 secret 失败: {error}"))?;
+        self.audit_secret("wasm_secret_deleted", key);
+        Ok(removed)
     }
 
     fn permission_denied(&self, message: impl Into<String>) -> String {
@@ -212,6 +299,18 @@ impl WasmHostBridge for DirectHostBridge {
 
     fn http_get(&mut self, url: &str) -> Result<String, String> {
         self.fetch_url(url)
+    }
+
+    fn get_secret(&mut self, key: &str) -> Result<Option<String>, String> {
+        DirectHostBridge::get_secret(self, key)
+    }
+
+    fn set_secret(&mut self, key: &str, value: &str) -> Result<bool, String> {
+        DirectHostBridge::set_secret(self, key, value)
+    }
+
+    fn delete_secret(&mut self, key: &str) -> Result<bool, String> {
+        DirectHostBridge::delete_secret(self, key)
     }
 }
 
@@ -357,6 +456,18 @@ impl keyide::plugin::host::Host for HostState {
     fn http_get(&mut self, url: String) -> Result<String, String> {
         self.bridge.http_get(&url)
     }
+
+    fn get_secret(&mut self, key: String) -> Result<Option<String>, String> {
+        self.bridge.get_secret(&key)
+    }
+
+    fn set_secret(&mut self, key: String, value: String) -> Result<bool, String> {
+        self.bridge.set_secret(&key, &value)
+    }
+
+    fn delete_secret(&mut self, key: String) -> Result<bool, String> {
+        self.bridge.delete_secret(&key)
+    }
 }
 
 static COMPILED_COMPONENTS: LazyLock<Mutex<HashMap<(usize, u64), WasmComponent>>> =
@@ -433,6 +544,7 @@ pub(crate) fn component_path(
 
 /// 在独立工作线程中执行的纯组件调用：不持有 `Application`，支持取消标志。
 /// 取消标志由 epoch 回调在指令边界检查，循环调用宿主或纯计算均可中断。
+#[cfg(test)]
 pub(crate) fn execute_component_cancellable(
     manifest: &PluginManifest,
     package_root: &Path,
@@ -440,11 +552,29 @@ pub(crate) fn execute_component_cancellable(
     command: &str,
     cancel: Arc<AtomicBool>,
 ) -> Result<WasmExecution, String> {
+    execute_component_cancellable_with_store(
+        manifest,
+        package_root,
+        project_root,
+        command,
+        cancel,
+        None,
+    )
+}
+
+pub(crate) fn execute_component_cancellable_with_store(
+    manifest: &PluginManifest,
+    package_root: &Path,
+    project_root: Option<&Path>,
+    command: &str,
+    cancel: Arc<AtomicBool>,
+    credential_store: Option<Arc<dyn CredentialStore>>,
+) -> Result<WasmExecution, String> {
     let component_path = component_path(manifest, package_root)?;
-    let bridge = Box::new(DirectHostBridge::new(
-        manifest.clone(),
-        project_root.map(Path::to_path_buf),
-    ));
+    let bridge = Box::new(
+        DirectHostBridge::new(manifest.clone(), project_root.map(Path::to_path_buf))
+            .with_credentials(credential_store),
+    );
     execute_component_with_bridge(&component_path, command, bridge, cancel)
 }
 

@@ -17,6 +17,7 @@ pub enum PermissionName {
     Filesystem,
     Network,
     Process,
+    Secrets,
 }
 
 impl PermissionName {
@@ -28,6 +29,7 @@ impl PermissionName {
         Self::Filesystem,
         Self::Network,
         Self::Process,
+        Self::Secrets,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -39,6 +41,7 @@ impl PermissionName {
             Self::Filesystem => "filesystem",
             Self::Network => "network",
             Self::Process => "process",
+            Self::Secrets => "secrets",
         }
     }
 
@@ -51,13 +54,17 @@ impl PermissionName {
             "filesystem" => Ok(Self::Filesystem),
             "network" => Ok(Self::Network),
             "process" => Ok(Self::Process),
+            "secrets" => Ok(Self::Secrets),
             other => Err(format!("未知权限 `{other}`")),
         }
     }
 
     /// 需要显式结构化约束的能力；无约束形式不安全也不可审计。
     pub const fn requires_constraints(self) -> bool {
-        matches!(self, Self::Filesystem | Self::Network | Self::Process)
+        matches!(
+            self,
+            Self::Filesystem | Self::Network | Self::Process | Self::Secrets
+        )
     }
 }
 
@@ -84,6 +91,9 @@ pub struct PermissionConstraints {
     /// `network`：精确主机或 `*.example.com` 子域通配。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hosts: Option<Vec<String>>,
+    /// `secrets`：允许读写的凭据键名（精确匹配）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<Vec<String>>,
     /// `process`：程序名（PATH）或包内 `./` 相对路径。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,

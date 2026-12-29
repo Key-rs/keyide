@@ -96,6 +96,11 @@ pub(super) struct PluginsPage {
     publisher_name: Entity<InputState>,
     publisher_key: Entity<InputState>,
     repository_path: Entity<InputState>,
+    audit_filter: Entity<InputState>,
+    refresh_interval: Entity<InputState>,
+    secret_plugin_id: Entity<InputState>,
+    secret_key: Entity<InputState>,
+    secret_value: Entity<InputState>,
     pending_install: Option<InstallPlan>,
     install_error: Option<String>,
     manage_open: bool,
@@ -118,6 +123,11 @@ pub(super) struct PluginsPage {
     _publisher_name_subscription: Subscription,
     _publisher_key_subscription: Subscription,
     _repository_subscription: Subscription,
+    _audit_filter_subscription: Subscription,
+    _refresh_interval_subscription: Subscription,
+    _secret_plugin_subscription: Subscription,
+    _secret_key_subscription: Subscription,
+    _secret_value_subscription: Subscription,
 }
 
 pub(super) fn init_page(
@@ -171,6 +181,55 @@ pub(super) fn init_page(
                     cx.notify();
                 }
             });
+        let audit_filter = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(super::tr(cx, "keyide.plugins.manage.audit_filter"))
+        });
+        let audit_filter_subscription =
+            cx.subscribe(&audit_filter, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
+        let refresh_interval = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(super::tr(cx, "keyide.plugins.manage.refresh_interval"))
+        });
+        let refresh_interval_subscription =
+            cx.subscribe(&refresh_interval, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
+        let secret_plugin_id = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(super::tr(cx, "keyide.plugins.manage.secret_plugin_id"))
+        });
+        let secret_plugin_subscription =
+            cx.subscribe(&secret_plugin_id, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
+        let secret_key = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(super::tr(cx, "keyide.plugins.manage.secret_key"))
+        });
+        let secret_key_subscription = cx.subscribe(&secret_key, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let secret_value = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(super::tr(cx, "keyide.plugins.manage.secret_value"))
+        });
+        let secret_value_subscription =
+            cx.subscribe(&secret_value, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
         let mut page = PluginsPage {
             application: init.application.clone(),
             search,
@@ -178,6 +237,11 @@ pub(super) fn init_page(
             publisher_name,
             publisher_key,
             repository_path,
+            audit_filter,
+            refresh_interval,
+            secret_plugin_id,
+            secret_key,
+            secret_value,
             pending_install: None,
             install_error: None,
             manage_open: false,
@@ -200,6 +264,11 @@ pub(super) fn init_page(
             _publisher_name_subscription: publisher_name_subscription,
             _publisher_key_subscription: publisher_key_subscription,
             _repository_subscription: repository_subscription,
+            _audit_filter_subscription: audit_filter_subscription,
+            _refresh_interval_subscription: refresh_interval_subscription,
+            _secret_plugin_subscription: secret_plugin_subscription,
+            _secret_key_subscription: secret_key_subscription,
+            _secret_value_subscription: secret_value_subscription,
         };
         page.start_repository_watch(cx);
         page
@@ -655,6 +724,7 @@ impl OwnedPageState for PluginsPage {
                         canonical_plugin_card(
                             s,
                             summary,
+                            application,
                             !enabled(entry),
                             disabled.contains(entry.id.0),
                             cx,
@@ -866,6 +936,29 @@ impl PluginsPage {
                 application
                     .canonical_plugins()
                     .cached_repository_update_errors()
+            })
+            .unwrap_or_default();
+        let catalog_query = self.search.read(cx).value().trim().to_lowercase();
+        let installed_versions: BTreeMap<String, String> = self
+            .application
+            .as_ref()
+            .map(|application| {
+                application
+                    .canonical_plugins()
+                    .summaries(application)
+                    .into_iter()
+                    .map(|summary| (summary.manifest.id, summary.manifest.version.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let audit_filter = self.audit_filter.read(cx).value().trim().to_lowercase();
+        let audit_lines: Vec<String> = self
+            .application
+            .as_ref()
+            .map(|application| {
+                application
+                    .canonical_plugins()
+                    .read_audit_log(&audit_filter, 12)
             })
             .unwrap_or_default();
         let legacy_extensions = self
@@ -1134,6 +1227,56 @@ impl PluginsPage {
             .rounded(px(4.))
             .text_size(px(12.))
             .text_color(s.text);
+        let audit_input = Input::new(&self.audit_filter)
+            .aria_label(super::tr(cx, "keyide.plugins.manage.audit_filter"))
+            .cleanable(true)
+            .focus_bordered(false)
+            .w_full()
+            .bg(s.input_bg)
+            .border_color(s.input_border)
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(s.text);
+        let refresh_input = Input::new(&self.refresh_interval)
+            .aria_label(super::tr(cx, "keyide.plugins.manage.refresh_interval"))
+            .cleanable(true)
+            .focus_bordered(false)
+            .w_full()
+            .bg(s.input_bg)
+            .border_color(s.input_border)
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(s.text);
+        let secret_plugin_input = Input::new(&self.secret_plugin_id)
+            .aria_label(super::tr(cx, "keyide.plugins.manage.secret_plugin_id"))
+            .cleanable(true)
+            .focus_bordered(false)
+            .w_full()
+            .bg(s.input_bg)
+            .border_color(s.input_border)
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(s.text);
+        let secret_key_input = Input::new(&self.secret_key)
+            .aria_label(super::tr(cx, "keyide.plugins.manage.secret_key"))
+            .cleanable(true)
+            .focus_bordered(false)
+            .w_full()
+            .bg(s.input_bg)
+            .border_color(s.input_border)
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(s.text);
+        let secret_value_input = Input::new(&self.secret_value)
+            .aria_label(super::tr(cx, "keyide.plugins.manage.secret_value"))
+            .cleanable(true)
+            .focus_bordered(false)
+            .w_full()
+            .bg(s.input_bg)
+            .border_color(s.input_border)
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(s.text);
         let busy_label = self.repository_task.as_ref().map(|task| match task.kind {
             RepositoryTaskKind::Checking => super::tr(cx, "keyide.plugins.manage.checking"),
             RepositoryTaskKind::Catalog => super::tr(cx, "keyide.plugins.manage.browsing"),
@@ -1142,16 +1285,28 @@ impl PluginsPage {
         let catalog_rows: Vec<AnyElement> = self
             .repository_packages
             .iter()
+            .filter(|package| {
+                catalog_query.is_empty()
+                    || catalog_query.split_whitespace().all(|part| {
+                        format!(
+                            "{} {} {} {}",
+                            package.name, package.version, package.publisher, package.id
+                        )
+                        .to_lowercase()
+                        .contains(part)
+                    })
+            })
             .map(|package| {
-                let installed = self.application.as_ref().is_some_and(|application| {
-                    application.canonical_plugins().contains(&package.id)
-                });
+                let installed = installed_versions
+                    .get(&package.id)
+                    .is_some_and(|version| version == &package.version);
+                let installed_other = installed_versions.contains_key(&package.id);
                 let source = self.repository_catalog_source.clone().unwrap_or_default();
                 let plugin_id = package.id.clone();
                 div()
                     .id(SharedString::from(format!(
-                        "settings-plugins-catalog-{}",
-                        package.id
+                        "settings-plugins-catalog-{}-{}",
+                        package.id, package.version
                     )))
                     .test_support()
                     .flex()
@@ -1172,10 +1327,14 @@ impl PluginsPage {
                         row.child(context_button(
                             s,
                             SharedString::from(format!(
-                                "settings-plugins-catalog-install-{}",
-                                package.id
+                                "settings-plugins-catalog-install-{}-{}",
+                                package.id, package.version
                             )),
-                            super::tr(cx, "keyide.plugins.manage.install"),
+                            if installed_other {
+                                super::tr(cx, "keyide.plugins.manage.upgrade")
+                            } else {
+                                super::tr(cx, "keyide.plugins.manage.install")
+                            },
                             move |state, cx| {
                                 if state.repository_task.is_some() {
                                     state.manage_message = Some(
@@ -1467,6 +1626,133 @@ impl PluginsPage {
                 ))
             })
             .children(catalog_rows)
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(s.text)
+                    .child(super::tr(cx, "keyide.plugins.manage.audit_title")),
+            )
+            .child(audit_input)
+            .when(audit_lines.is_empty(), |panel| {
+                panel.child(paragraph(
+                    s,
+                    &super::tr(cx, "keyide.plugins.manage.audit_empty"),
+                ))
+            })
+            .when(!audit_lines.is_empty(), |panel| {
+                panel.child(
+                    div()
+                        .id("settings-plugins-audit-log")
+                        .test_support()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .text_size(px(11.))
+                        .text_color(s.text_muted)
+                        .children(audit_lines.into_iter().map(|line| div().child(line))),
+                )
+            })
+            .child(refresh_input)
+            .child(host_button(
+                s,
+                SharedString::from("settings-plugins-apply-refresh-interval"),
+                super::tr(cx, "keyide.plugins.manage.apply_interval"),
+                |state, app| {
+                    let Some(application) = state.application.clone() else {
+                        return;
+                    };
+                    let raw = state.refresh_interval.read(app).value().trim().to_string();
+                    match raw.parse::<u64>() {
+                        Ok(seconds) => match application
+                            .canonical_plugins()
+                            .set_repository_refresh_interval_seconds(seconds)
+                        {
+                            Ok(()) => {
+                                state.manage_message = Some(
+                                    super::tr(app, "keyide.plugins.manage.interval_updated")
+                                        .to_string(),
+                                );
+                            }
+                            Err(error) => state.manage_message = Some(error),
+                        },
+                        Err(_) => {
+                            state.manage_message = Some(
+                                super::tr(app, "keyide.plugins.manage.interval_invalid")
+                                    .to_string(),
+                            );
+                        }
+                    }
+                },
+                cx,
+            ))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(s.text)
+                    .child(super::tr(cx, "keyide.plugins.manage.secret_title")),
+            )
+            .child(secret_plugin_input)
+            .child(secret_key_input)
+            .child(secret_value_input)
+            .child(host_button(
+                s,
+                SharedString::from("settings-plugins-save-secret"),
+                super::tr(cx, "keyide.plugins.manage.save_secret"),
+                |state, app| {
+                    let Some(application) = state.application.clone() else {
+                        return;
+                    };
+                    let id = state.secret_plugin_id.read(app).value().trim().to_string();
+                    let key = state.secret_key.read(app).value().trim().to_string();
+                    let value = state.secret_value.read(app).value().to_string();
+                    match application.canonical_plugins().set_plugin_secret(
+                        &application,
+                        &id,
+                        &key,
+                        &value,
+                    ) {
+                        Ok(()) => {
+                            state.manage_message = Some(
+                                super::tr(app, "keyide.plugins.manage.secret_saved").to_string(),
+                            );
+                        }
+                        Err(error) => state.manage_message = Some(error),
+                    }
+                },
+                cx,
+            ))
+            .child(host_button(
+                s,
+                SharedString::from("settings-plugins-delete-secret"),
+                super::tr(cx, "keyide.plugins.manage.delete_secret"),
+                |state, app| {
+                    let Some(application) = state.application.clone() else {
+                        return;
+                    };
+                    let id = state.secret_plugin_id.read(app).value().trim().to_string();
+                    let key = state.secret_key.read(app).value().trim().to_string();
+                    match application.canonical_plugins().delete_plugin_secret(
+                        &application,
+                        &id,
+                        &key,
+                    ) {
+                        Ok(true) => {
+                            state.manage_message = Some(
+                                super::tr(app, "keyide.plugins.manage.secret_deleted").to_string(),
+                            );
+                        }
+                        Ok(false) => {
+                            state.manage_message = Some(
+                                super::tr(app, "keyide.plugins.manage.secret_missing").to_string(),
+                            );
+                        }
+                        Err(error) => state.manage_message = Some(error),
+                    }
+                },
+                cx,
+            ))
             .child(
                 div()
                     .text_size(px(12.))
@@ -2020,6 +2306,7 @@ fn install_consent_card(
 fn canonical_plugin_card(
     s: &Settings,
     summary: &CanonicalPluginSummary,
+    application: &Application,
     user_disabled: bool,
     saved_disabled: bool,
     cx: &mut Context<PluginsPage>,
@@ -2113,6 +2400,24 @@ fn canonical_plugin_card(
                 .text_size(px(12.))
                 .text_color(s.text_muted)
                 .child(error.clone())
+                .into_any_element(),
+        );
+    }
+    let persisted_logs = application.canonical_plugins().read_plugin_logs(&id, 8);
+    if !persisted_logs.is_empty() {
+        lines.push(
+            div()
+                .id(SharedString::from(format!(
+                    "settings-plugin-persisted-logs-{id}"
+                )))
+                .aria_label(persisted_logs.join("\n"))
+                .test_support()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .text_size(px(11.))
+                .text_color(s.text_muted)
+                .children(persisted_logs.into_iter().map(|line| div().child(line)))
                 .into_any_element(),
         );
     }
@@ -2519,6 +2824,23 @@ fn plugin_card(
             meta.trim_end(),
         ),
     ];
+    lines.push(
+        div()
+            .id(SharedString::from(format!(
+                "settings-plugin-legacy-warning-{}",
+                descriptor.id
+            )))
+            .test_support()
+            .text_size(px(12.))
+            .text_color(s.text_muted)
+            .child(
+                super::tr(cx, "keyide.plugins.manage.legacy_deprecation").replace(
+                    "{0}",
+                    keyide_platform::extension_host::LEGACY_EXTENSION_HOST_DEPRECATION_DATE,
+                ),
+            )
+            .into_any_element(),
+    );
     if descriptor.is_v2() {
         lines.push(key_value_line(
             &s,

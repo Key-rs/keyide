@@ -13,20 +13,21 @@ Phase 1（原生插件平台 MVP）已完成；Phase 2 及 P2.3/P3 已完成运�
 | 清单规范 | [manifest-v1.md](manifest-v1.md) | `keyide-plugin.json` 的字段、约束、贡献与迁移映射 |
 | 机器可读 schema | `foundation/plugin-api/schema/keyide-plugin-v1.schema.json` | JSON Schema Draft 2020-12；由平台测试与 Rust 校验器交叉验证 |
 | 运行模型决策 | [adr-001-runtime-and-trust.md](adr-001-runtime-and-trust.md) | 声明式 / Wasm / 受信任进程三类插件及信任边界 |
+| 受信任进程沙箱设计 | [adr-002-trusted-process-sandbox.md](adr-002-trusted-process-sandbox.md) | P4 ADR：保留 trusted_process 语义，Phase 5 新增 sandboxed_process（Windows AppContainer/受限令牌） |
 | 安全模型 | [security-model.md](security-model.md) | 能力权限、约束、安装授权、升级与运行时隔离的实际边界 |
 | 版本策略 | [api-versioning.md](api-versioning.md) | 清单版本、API 主版本、插件 SemVer 与依赖区间 |
 | Phase 1 验收 | [phase-1-acceptance.md](phase-1-acceptance.md) | P1-1…P1-12 实现与验证记录 |
 | Phase 2 验收 | [phase-2-acceptance.md](phase-2-acceptance.md) | P2 运行时加固、SDK、签名/仓库与目录统一记录 |
 | SDK 文档 | [sdk.md](sdk.md) | Wasm guest API、构建与脚手架说明 |
 | 旧 Extension Host 迁移 | [migration.md](migration.md) | JSON-RPC 清单到规范清单的对照与步骤 |
-| 统一 CLI | `tools/keyide-plugin-cli`（`keyide-plugin`） | `validate`（清单/目录/`.keyplugin`）、`pack`、`scaffold`、`keygen`、`sign`、`verify`、`repo`、`migrate` |
+| 统一 CLI | `tools/keyide-plugin-cli`（`keyide-plugin`） | `validate`（清单/目录/`.keyplugin`）、`pack`、`scaffold`、`keygen`、`sign`、`verify`、`repo`、`publish`、`migrate` |
 | 迁移转换库 | `foundation/plugin-migrate` | `keyide-plugin-migrate`：旧清单转换共享实现（CLI `migrate` 与设置页向导共用） |
-| 官方插件市场 | <https://github.com/Key-rs/keyide-plugin-marketplace> | 签名 `index.json`/`index.json.sig`、`.keyplugin` 包及签名；固定信任根公钥见 UI 与 `security-model.md` |
+| 官方插件市场 | <https://github.com/Key-rs/keyide-plugin-marketplace> | 签名 `index.json`/`index.json.sig`、多版本/多插件 `.keyplugin` 包及签名；含 GitHub Actions `verify-index.mjs` 校验；固定信任根公钥见 UI 与 `security-model.md` |
 | 官方 SDK | `foundation/plugin-sdk` | `keyide-plugin-sdk`：WIT 绑定、`Plugin` trait、`export_plugin!`、日志/文件/HTTP 宿主调用 |
 | 包签名/仓库 | `foundation/plugin-signing` | Ed25519 包签名、`.keyplugin.sig`、`RepositoryIndex` 与索引签名 |
 | 包格式 | [package-format.md](package-format.md) | `.keyplugin` ZIP 布局、限额、路径安全、安装器集成 |
 | 规范插件管理器 | `platform/src/extension_host/canonical` | 登记/安装/升级/卸载/启停、权限差异、依赖诊断、状态与日志 |
-| Wasm 宿主 | `platform/src/extension_host/wasm_host.rs`、`wasm_worker.rs`、`platform/src/bin/keyide-plugin-worker.rs`、`platform/wit/plugin.wit` | Wasmtime 组件宿主：独立工作进程、fuel/内存/实例上限、父进程权限代理、日志 |
+| Wasm 宿主 | `platform/src/extension_host/wasm_host.rs`、`wasm_worker.rs`、`platform/src/bin/keyide-plugin-worker.rs`、`platform/wit/plugin.wit` | Wasmtime 组件宿主：独立工作进程、fuel/内存/实例上限、父进程权限代理（文件/网络/secrets）、日志 |
 | 插件页 | `ui/core/src/settings/pages/plugins_page.rs` | 从目录/`.keyplugin` 安装、权限确认、升级、启停/重启/停止/卸载、取消后台命令、诊断/日志导出/数据清理、更新徽标；「签名与仓库」面板管理多公钥/轮换/吊销、官方市场、周期更新/目录浏览/下载、存储清理、审计导出与旧 Extension Host 迁移向导 |
 
 ## 快速校验与打包

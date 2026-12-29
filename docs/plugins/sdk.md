@@ -54,7 +54,7 @@ cargo run -p keyide-plugin-cli -- scaffold .\my-wasm --id com.example.demo --nam
 
 ## 宿主限额与执行模型
 
-- 单次命令执行在后台工作线程执行（不阻塞 UI）；同一插件同时只允许一个命令在执行，可在插件卡取消。
+- 单次命令执行在独立 `keyide-plugin-worker` 子进程执行（不阻塞 UI）；同一插件同时只允许一个命令在执行，可在插件卡取消。
 - fuel 1,500,000；内存 64 MiB；实例 8；已编译组件按内容哈希缓存。
 - 取消通过 wasmtime epoch 中断在指令边界检查；超时/无限循环触发 trap，只标记该插件 `Failed`。
 - 文件 1 MiB、HTTP 5s/512 KiB/禁重定向、单条日志 4 KiB；日志环形保留 120 条。

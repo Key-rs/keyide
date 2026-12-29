@@ -16,6 +16,7 @@ use keyide_plugin_api::PluginManifest;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::credentials::CredentialStore;
 use crate::extension_host::wasm_host::{
     self, DirectHostBridge, WasmExecution, WasmHostBridge, WasmLogEntry,
 };
@@ -67,6 +68,9 @@ enum WorkerEvent {
 enum HostCall {
     ReadFile { path: String },
     HttpGet { url: String },
+    GetSecret { key: String },
+    SetSecret { key: String, value: String },
+    DeleteSecret { key: String },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -115,6 +119,7 @@ pub(crate) struct WorkerJob {
     pub project_root: Option<PathBuf>,
     pub plugin_id: String,
     pub audit_path: Option<PathBuf>,
+    pub credential_store: Option<Arc<dyn CredentialStore>>,
     pub cancel: Arc<AtomicBool>,
     pub reply: mpsc::Sender<Result<WasmExecution, String>>,
 }
@@ -397,7 +402,8 @@ impl WorkerSession {
             );
         }
         let bridge = DirectHostBridge::new(job.manifest.clone(), job.project_root.clone())
-            .with_audit(job.plugin_id.clone(), job.audit_path.clone());
+            .with_audit(job.plugin_id.clone(), job.audit_path.clone())
+            .with_credentials(job.credential_store.clone());
         let mut logs = Vec::new();
         loop {
             match read_frame::<WorkerEvent>(&mut self.stream) {
@@ -411,6 +417,16 @@ impl WorkerSession {
                         HostCall::ReadFile { path } => bridge.read_workspace_file(&path),
                         HostCall::HttpGet { url } => {
                             fetch_url_cancellable(bridge.clone(), url, job.cancel.clone())
+                        }
+                        HostCall::GetSecret { key } => bridge.get_secret(&key).and_then(|value| {
+                            serde_json::to_string(&value)
+                                .map_err(|error| format!("secret encode failed: {error}"))
+                        }),
+                        HostCall::SetSecret { key, value } => {
+                            bridge.set_secret(&key, &value).map(|flag| flag.to_string())
+                        }
+                        HostCall::DeleteSecret { key } => {
+                            bridge.delete_secret(&key).map(|flag| flag.to_string())
                         }
                     };
                     if job.cancel.load(Ordering::SeqCst)
@@ -688,5 +704,31 @@ impl WasmHostBridge for ProxyBridge {
         self.call(HostCall::HttpGet {
             url: url.to_string(),
         })
+    }
+
+    fn get_secret(&mut self, key: &str) -> Result<Option<String>, String> {
+        let encoded = self.call(HostCall::GetSecret {
+            key: key.to_string(),
+        })?;
+        serde_json::from_str(&encoded).map_err(|error| format!("secret decode failed: {error}"))
+    }
+
+    fn set_secret(&mut self, key: &str, value: &str) -> Result<bool, String> {
+        let encoded = self.call(HostCall::SetSecret {
+            key: key.to_string(),
+            value: value.to_string(),
+        })?;
+        encoded
+            .parse::<bool>()
+            .map_err(|error| format!("secret bool decode failed: {error}"))
+    }
+
+    fn delete_secret(&mut self, key: &str) -> Result<bool, String> {
+        let encoded = self.call(HostCall::DeleteSecret {
+            key: key.to_string(),
+        })?;
+        encoded
+            .parse::<bool>()
+            .map_err(|error| format!("secret bool decode failed: {error}"))
     }
 }

@@ -103,6 +103,39 @@
 - 已知边界：旧 Extension Host 兼容链路在弃用窗口内保留，动态 JSON-RPC/UI API 仍需人工改写；本机无 `makensis`
   未生成安装包；私钥需由维护者离线保存以发布后续市场版本。
 
+## 跟进优化（P4，2026-12-30）
+
+- **P4-1 Secrets API 与沙箱设计**：`plugin-api` 新增 `secrets` 权限（必须声明非空 `keys` 白名单），WIT/SDK
+  新增 `get-secret`/`set-secret`/`delete-secret`，父进程通过 `DirectHostBridge` 调用应用 `CredentialStore`
+  （service `keyide.plugin.secret.<plugin-id>`，单值 16 KiB，未授权返回 `permission denied`）；宿主不记录明文，
+  读写/删除与拒绝写审计日志。管理面板新增插件密钥保存/轮换/删除入口（按已授权键）。新增
+  `docs/plugins/adr-002-trusted-process-sandbox.md`：保留 `trusted_process` 非沙箱语义，Phase 5 新增
+  `sandboxed_process`（Windows AppContainer/受限令牌），禁止静默降级。
+- **P4-2 市场运营与发布链路**：CLI 新增 `publish <plugin-dir> --key-file <file> --repository <dir>`（打包+签名+
+  重建签名索引）；官方市场仓库新增第二插件 `com.keyide.marketplace.notes` 与 `com.keyide.marketplace.todo`
+  0.2.0 升级包，加入 Node 校验脚本 `scripts/verify-index.mjs` 与 GitHub Actions `validate-marketplace`；
+  插件页仓库目录支持按页面搜索框过滤、展示多版本并触发安装/升级。市场仓库已推送为公开仓库，索引/包原始 URL 可访问。
+- **P4-3 可观测性/设置/诊断**：管理面板新增审计日志筛选查看（最近 12 条）、自动检查间隔输入并持久化到
+  `repositories.json`（0 关闭，5..=86400 秒，运行中调整会重起调度）、插件密钥管理；插件详情卡显示最近持久日志；
+  日志/审计大小上限与保留天数支持环境变量 `KEYIDE_PLUGIN_LOG_MAX_BYTES`/`KEYIDE_PLUGIN_AUDIT_MAX_BYTES`/
+  `KEYIDE_PLUGIN_RETENTION_DAYS`；`cleanup_storage` 清理超期导出与轮转日志；诊断包新增 `canonical_plugins`
+  快照（调度状态、审计尾行、各插件日志大小/近期条数）。
+- **P4-4 旧 Extension Host 使用提示**：旧插件详情卡显示弃用/移除日期提示（2027-06-30）；迁移向导与 CLI 共用
+  `keyide-plugin-migrate` 的回归保持通过。
+- **P4-0 验收**：`keyide-plugin-api` 18 passed、`keyide-plugin-signing` 3、`keyide-plugin-sdk` 1、
+  `keyide-plugin-cli` 13 passed；`keyide-platform` 定向 lib 57 passed（canonical 17 + wasm_host 1 + contract 2 +
+  extension_host 回归 + boundary 16）+ `wasm_worker_process` 集成 1 passed + `extension_host_process` 3 passed；
+  全 workspace `keyide-platform` lib 468 passed / 5 ignored；组合根定向 12 passed；`cargo fmt --all -- --check`、
+  严格 Clippy（`-D warnings`）与 `python tools/i18n_check.py`（overlay 284 keys）、`settings_placeholder_scan.py`
+  （0 unreviewed / 4 reviewed）通过。`cargo test --workspace --no-fail-fast` 发现 10 条既有失败
+  （`keyide` 587 passed / 9 failed：LSP diagnostics、VCS Restricted Mode、action popup/carrier、minimal product panel count、
+  p2_3 updater feed、workspace home item；`keyide-ui` 249 passed / 1 failed：`boundary_tests` 依赖清单包含 `futures`），
+  均不在本轮改动模块；本轮定向测试全部通过。Release 构建通过：
+  `cargo build --release -p keyide -p keyide-updater -p keyide-platform --bin keyide --bin keyide-updater --bin keyide-plugin-worker`
+  生成 `target/release/keyide.exe`、`keyide-updater.exe`、`keyide-plugin-worker.exe`；`package-windows.ps1` PowerShell
+  语法解析通过；本机无 `makensis`，未生成 NSIS 安装包。官方市场仓库 `scripts/verify-index.mjs` 本地校验通过
+  （3 个包条目 / 2 个插件），raw 索引与包 URL 返回 200。
+
 ## 已知边界
 
 - 已配置仓库在启动时后台检查一次并缓存更新摘要，手动检查/下载在后台线程执行；尚无定时周期刷新与市场 UI。
