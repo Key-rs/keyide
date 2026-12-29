@@ -1,0 +1,71 @@
+# KeyIDE 第三方插件开放生态
+
+本目录是第三方开放插件平台的设计、契约、工具链与运行时入口。Phase 0（公开契约与安全边界冻结）已完成；
+Phase 1（原生插件平台 MVP）已实现本地安装/升级/卸载、权限授权界面、声明式贡献适配、Wasm 组件宿主与受信任进程生命周期。
+插件市场、包签名/发布者验证、OpenIDEA / VS Code 兼容层仍不在当前范围。
+
+## 当前交付
+
+| 交付物 | 位置 | 说明 |
+| --- | --- | --- |
+| 公开契约 crate | `foundation/plugin-api` | `keyide-plugin-api`：只含纯数据契约、SemVer、权限与校验；不依赖 UI、平台内部或 JSON-RPC |
+| 清单规范 | [manifest-v1.md](manifest-v1.md) | `keyide-plugin.json` 的字段、约束、贡献与迁移映射 |
+| 机器可读 schema | `foundation/plugin-api/schema/keyide-plugin-v1.schema.json` | JSON Schema Draft 2020-12；由平台测试与 Rust 校验器交叉验证 |
+| 运行模型决策 | [adr-001-runtime-and-trust.md](adr-001-runtime-and-trust.md) | 声明式 / Wasm / 受信任进程三类插件及信任边界 |
+| 安全模型 | [security-model.md](security-model.md) | 能力权限、约束、安装授权、升级与运行时隔离的实际边界 |
+| 版本策略 | [api-versioning.md](api-versioning.md) | 清单版本、API 主版本、插件 SemVer 与依赖区间 |
+| Phase 1 验收 | [phase-1-acceptance.md](phase-1-acceptance.md) | P1-1…P1-12 实现与验证记录 |
+| 统一 CLI | `tools/keyide-plugin-cli`（`keyide-plugin`） | `validate`（清单/目录/`.keyplugin`）、`pack`、`scaffold` |
+| 包格式 | [package-format.md](package-format.md) | `.keyplugin` ZIP 布局、限额、路径安全、安装器集成 |
+| 规范插件管理器 | `platform/src/extension_host/canonical` | 登记/安装/升级/卸载/启停、权限差异、依赖诊断、状态与日志 |
+| Wasm 宿主 | `platform/src/extension_host/wasm_host.rs`、`platform/wit/plugin.wit` | Wasmtime 组件宿主：fuel/内存/实例上限、文件/网络权限代理、日志 |
+| 插件页 | `ui/core/src/settings/pages/plugins_page.rs` | 从目录/`.keyplugin` 安装、权限确认、升级、启停/重启/停止/卸载、诊断与日志 |
+
+## 快速校验与打包
+
+```powershell
+cargo run -p keyide-plugin-cli -- validate docs/plugins/examples/declarative-todo.json
+cargo run -p keyide-plugin-cli -- validate docs/plugins/examples/wasm-analyzer.json
+cargo run -p keyide-plugin-cli -- validate docs/plugins/examples/trusted-process.json
+cargo run -p keyide-plugin-cli -- scaffold ./my-plugin --id com.example.demo --name "Demo Plugin"
+cargo run -p keyide-plugin-cli -- pack ./my-plugin -o demo.keyplugin
+```
+
+成功输出形如：
+
+```text
+OK com.example.todo 0.1.0 [declarative] api=1 manifest=1 permissions=3 commands=1 settings=2 languages=1 fileTypes=1 debugAdapters=0
+```
+
+## 安装与运行（插件页）
+
+1. 打开 设置 → 插件（`plugins`）。
+2. 在右侧安装栏输入插件目录或 `.keyplugin` 文件路径，点击“安装…”。
+3. 权限确认卡会展示运行类型、权限与约束、可执行文件声明、依赖和升级新增权限；
+   `trusted_process` 会显示“非沙箱”警告。取消不写任何安装状态。
+4. 确认后插件出现在列表和右侧详情卡，可查看状态、权限、包/数据/缓存目录、错误与日志，并可启用/禁用、重启、停止、卸载。
+
+安装状态与文件位于 `<config_dir>/plugin-manager/`：`packages/<id>`、`data/<id>`、`cache/<id>`、`state.json`；
+卸载删除包与缓存，保留数据与设置。
+
+## 示例与验证
+
+- **声明式**：`examples/declarative-todo.json` 可作为清单用 CLI `validate`/`pack`，或复制为插件目录的 `keyide-plugin.json` 后直接安装；贡献命令 `todo.scan`、设置 `todo.markers` / `todo.mode`、
+  语言 `todo-notes` 与 `.todo` 文件类型。安装后命令进入动作搜索，设置页出现 schema 页，`.todo` 可被识别；禁用/卸载后撤回。
+- **Wasm**：`examples/wasm-analyzer-guest` 是真实组件源码（Rust + `wit-bindgen`，目标 `wasm32-wasip2`）；
+  `platform/tests/fixtures/plugin.wasm` 是构建产物。把 `examples/wasm-analyzer.json` 复制为插件目录的 `keyide-plugin.json`
+  并放入 `plugin.wasm`（或使用 fixture）即可打包/安装。运行需先安装依赖 `com.example.todo`。
+  组件命令 `analyzer.run` 读取允许的工作区文件并记录日志；越权文件/网络请求返回 `permission denied`；
+  无限循环由 fuel 上限中断；trap 只标记该插件失败。
+- **受信任进程**：`examples/trusted-process.json` 展示进程权限与 `./bin/...` 相对程序声明；安装授权后启动，
+  日志与退出原因显示在详情卡，停止/禁用/卸载会终止进程。
+
+## 当前不包含什么
+
+- 不改变现有 Extension Host 加载链路：旧的 `config/extensions/*.json`（v1/v2 JSON-RPC 协议）仍由
+  `keyide_platform::extension_host` 内部加载；它是**内部迁移输入**，不是公开 SDK。规范插件通过
+  `CanonicalPluginManager` 接入同一贡献管线 `ContributionPipeline`。
+- 不提供插件市场、远程更新、包签名/发布者身份验证、包哈希锁定。
+- 不提供 OpenIDEA / VS Code 适配层、WebView/TreeView 插件 API、secrets API。
+- Wasm 命令当前在调用线程同步执行，但受 fuel（1,500,000）/内存（64 MiB）/实例（8）与 5s HTTP 超时限制；
+  已编译组件按内容哈希缓存，无限循环在毫秒级中断（见验收记录）。独立后台执行/进程级隔离留待后续阶段。

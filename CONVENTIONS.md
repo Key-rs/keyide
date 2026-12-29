@@ -50,7 +50,7 @@
 
 ### 3.1 目录分层、crate 与依赖方向
 
-- **目录分层（2026-12-22 布局重组 + 设置页架构重设计）**：保持 17 个 crate（原 16 个不合并，设置页架构重设计新增 `plugins/vcs`），按层级归档；仓库根只允许 `app/`、`foundation/`、`platform/`、`ui/`、`language-packs/`、`plugins/`、`products/`、`docs/`、`tools/`，禁止重新出现 `crates/` 或根 `src/`（`platform/src/boundary_tests.rs` 顶层布局 guard 判红）：
+- **目录分层（2026-12-22 布局重组 + 设置页架构重设计）**：保持既有 crate 边界不合并，2026-12-29 新增 `foundation/plugin-api`（第三方插件公开契约），按层级归档；仓库根只允许 `app/`、`foundation/`、`platform/`、`ui/`、`language-packs/`、`plugins/`、`products/`、`docs/`、`tools/`，禁止重新出现 `crates/` 或根 `src/`（`platform/src/boundary_tests.rs` 顶层布局 guard 判红）：
 
 ```text
 keyide/
@@ -58,7 +58,8 @@ keyide/
 ├── foundation/
 │   ├── base/                    # keyide-base
 │   ├── tasks/                   # keyide-tasks
-│   └── settings/                # keyide-settings
+│   ├── settings/                # keyide-settings
+│   └── plugin-api/              # keyide-plugin-api（第三方插件公开契约，Phase 0）
 ├── platform/                    # keyide-platform 单一 crate；src/ 下按领域分桶
 │   └── src/{contracts,core,workspace,language,indexing,execution,vcs,extension_host}/
 ├── ui/
@@ -80,7 +81,9 @@ keyide/
 - **`foundation/base`**：基础契约层（Phase 5b 物理拆分）：runtime/version/paths/disposer/services/bus/json_transport/regex_support/credentials 等零业务原语；只依赖 `serde`/`serde_json`/`regex`，不得依赖平台/UI/产品/gpui；`keyide-platform` 重导出全部模块与类型以保持 `keyide_platform::*` 路径不变。
 - **`foundation/tasks`**：后台任务执行层（Phase 5c 物理拆分）：`tasks` 模块的 TaskService/任务分组/取消/进度模型；只依赖 `keyide-base` + `futures`（单测夹具可用 gpui-kit test-support），不得依赖平台业务模块/UI/产品包；`keyide-platform` 重导出保持 `keyide_platform::tasks::*` 路径不变。
 - **`foundation/settings`**：设置核心层（Phase 5d 物理拆分）：`SettingScope`/`SettingsStore`/`SettingsService`/typed key/迁移/校验/事务/导入导出；只依赖 `keyide-base` + `serde`/`serde_json`；`keyide-platform` 重导出保持 `keyide_platform::settings::*` 路径，声明式 settings contribution sink 留在平台桥接层。
-- **层级依赖门禁（Phase 5e + 布局重组）**：crate 间 `keyide-*` 依赖按白名单单向：`base/tasks/settings → platform → ui-model/ui → 产品/插件 → 组合根`；目录映射与依赖白名单在 `platform/src/boundary_tests.rs::workspace_crate_dependency_layers_stay_one_way` 校验，新增跨层依赖必须同步更新白名单并说明理由。
+- **`foundation/plugin-api`**：第三方插件公开契约（Phase 0，Phase 1 运行时消费）：只含 `keyide-plugin.json` v1 清单、权限/约束、SemVer、贡献、包内容校验及 JSON Schema；只依赖 `serde`/`serde_json`，不得依赖 `keyide-base`/平台/UI/产品；`keyide-platform` 以 `keyide_platform::plugin_api` 重导出。该 crate 是外部插件作者唯一应依赖的 KeyIDE crate，内部扩展点与 Extension Host 协议不属于公开 SDK。
+- **规范插件与遗留 Extension Host**：`platform/src/extension_host/canonical/`（`CanonicalPluginManager`）负责 `.keyplugin`/目录安装、升级/卸载、权限确认、`state.json`、依赖诊断与 `ContributionPipeline` 适配；`wasm_host.rs` + `platform/wit/plugin.wit` 是 Wasm component 沙箱（权限代理与 fuel/内存/实例上限）；`trusted.rs` 管理非沙箱受信任进程。旧 `config/extensions/*.json` 的 `ExtensionHostService` 保持兼容，两者不混用协议。安装/升级必须先 `prepare_install` 展示确认再由 `install_confirmed` 落盘；卸载删除包与 cache、保留 data/设置。
+- **层级依赖门禁（Phase 5e + 布局重组）**：crate 间 `keyide-*` 依赖按白名单单向：`base/tasks/settings/plugin-api → platform → ui-model/ui → 产品/插件 → 组合根`；目录映射与依赖白名单在 `platform/src/boundary_tests.rs::workspace_crate_dependency_layers_stay_one_way` 校验，新增跨层依赖必须同步更新白名单并说明理由。
 - **`platform/`**（lib `keyide_platform`）：通用 IDE 平台内核与中性契约（Application/Project、服务容器、Disposer、MessageBus、ExtensionPoint/插件作用域、Settings/持久化、VFS/Document、工程模型、语言/PSI 契约、运行/调试/测试、VCS/Diff、扩展宿主等）。
   - **禁止依赖 `gpui-kit`/`gpui`**（`gpui-kit` 仅 dev-dependency 用于测试）；禁止出现具体产品/品牌/生态硬编码。
 - **`ui/model`**：通用 UI 模型层（Phase 5a 物理拆分）：`data`/`context`/`i18n`/`status_bar`/`welcome` 等无渲染依赖模型；只允许依赖 `keyide-platform`，不得依赖 gpui/gpui-kit/keyide-ui/产品包或内嵌资产；由 `keyide-ui` 重导出并保持 `keyide_ui::api::*` 路径。

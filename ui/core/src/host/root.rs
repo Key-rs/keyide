@@ -487,6 +487,16 @@ impl SettingsHost for RootSettingsHost {
     }
 
     fn plugin_is_managed(&self, cx: &App, plugin_id: &str) -> bool {
+        if let Some(application) = crate::host::current_application(cx)
+            && application.canonical_plugins().contains(plugin_id)
+        {
+            return application
+                .canonical_plugins()
+                .summary(&application, plugin_id)
+                .is_some_and(|summary| {
+                    summary.status == keyide_platform::extension_host::CanonicalPluginStatus::Active
+                });
+        }
         crate::runtime::extension_host::ExtensionHostRuntime::is_managed_in(cx, plugin_id)
     }
 

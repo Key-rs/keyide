@@ -1,0 +1,27 @@
+{
+  "manifestVersion": 1,
+  "id": "com.example.gitstatus",
+  "name": "Example Git Status",
+  "version": "0.3.0",
+  "publisher": "Example",
+  "apiVersion": 1,
+  "runtime": {
+    "type": "trusted_process",
+    "program": "./bin/git-status-helper.exe",
+    "args": ["--stdio"],
+    "workingDirectory": "."
+  },
+  "permissions": [
+    "commands",
+    {
+      "name": "process",
+      "constraints": {"program": "./bin/git-status-helper.exe", "args": ["--stdio"]}
+    }
+  ],
+  "activation": ["onStartup"],
+  "contributes": {
+    "commands": [
+      {"id": "gitstatus.refresh", "title": "Refresh Git Status", "places": ["toolwindowPopup"]}
+    ]
+  }
+}

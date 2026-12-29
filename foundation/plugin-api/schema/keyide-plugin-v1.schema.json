@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://key-rs.github.io/keyide/schemas/plugin-manifest-v1.json",
+  "title": "KeyIDE plugin manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifestVersion", "id", "name", "version", "publisher", "apiVersion", "runtime"],
+  "properties": {
+    "manifestVersion": {"const": 1},
+    "id": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)+$"
+    },
+    "name": {"type": "string", "minLength": 1, "maxLength": 128},
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "description": {"type": "string", "maxLength": 4096},
+    "publisher": {"type": "string", "minLength": 1, "maxLength": 128},
+    "license": {"type": "string", "minLength": 1},
+    "apiVersion": {"const": 1},
+    "runtime": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {"type": {"const": "declarative"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "component"],
+          "properties": {
+            "type": {"const": "wasm"},
+            "component": {"type": "string", "minLength": 1}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "program"],
+          "properties": {
+            "type": {"const": "trusted_process"},
+            "program": {"type": "string", "minLength": 1},
+            "args": {"type": "array", "items": {"type": "string"}},
+            "env": {
+              "type": "object",
+              "additionalProperties": {"type": "string"}
+            },
+            "workingDirectory": {"type": "string", "minLength": 1}
+          }
+        }
+      ]
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": ["commands", "settings", "language", "debug_adapter"]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "constraints"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": ["commands", "settings", "language", "debug_adapter", "filesystem", "network", "process"]
+              },
+              "constraints": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+                  "roots": {"type": "array", "items": {"type": "string", "pattern": "^workspace(:[^/\\\\:][^:]*)?$"}},
+                  "read": {"type": "boolean"},
+                  "write": {"type": "boolean"},
+                  "hosts": {"type": "array", "items": {"type": "string", "minLength": 1}},
+                  "program": {"type": "string", "minLength": 1},
+                  "args": {"type": "array", "items": {"type": "string", "minLength": 1}}
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": {"type": "string", "minLength": 3},
+          "optional": {"type": "boolean"},
+          "minVersion": {"type": "string"},
+          "maxVersion": {"type": "string"}
+        }
+      }
+    },
+    "contributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "title"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "title": {"type": "string", "minLength": 1},
+              "icon": {"type": "string"},
+              "places": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["mainMenu", "mainToolbar", "actionSearch", "editorPopup", "toolwindowPopup"]
+                }
+              },
+              "toggle": {"type": "string", "enum": ["none", "checkbox", "radio"]}
+            }
+          }
+        },
+        "settings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "title", "kind"],
+            "properties": {
+              "key": {"type": "string", "minLength": 1},
+              "title": {"type": "string", "minLength": 1},
+              "description": {"type": "string"},
+              "kind": {
+                "oneOf": [
+                  {"type": "object", "additionalProperties": false, "required": ["type"], "properties": {"type": {"enum": ["string", "boolean", "integer"]}}},
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["type", "values"],
+                    "properties": {
+                      "type": {"const": "choice"},
+                      "values": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+                    }
+                  }
+                ]
+              },
+              "default": {},
+              "scope": {"type": "string", "enum": ["application", "project"]}
+            }
+          }
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "name": {"type": "string", "minLength": 1},
+              "extensions": {"type": "array", "items": {"type": "string", "minLength": 1}},
+              "fileTypeIds": {"type": "array", "items": {"type": "string", "minLength": 1}},
+              "syntaxLanguage": {"type": "string"},
+              "server": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["command"],
+                "properties": {
+                  "command": {"type": "string", "minLength": 1},
+                  "args": {"type": "array", "items": {"type": "string"}},
+                  "env": {"type": "object", "additionalProperties": {"type": "string"}},
+                  "enabled": {"type": "boolean"}
+                }
+              }
+            }
+          }
+        },
+        "fileTypes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "name": {"type": "string", "minLength": 1},
+              "extensions": {"type": "array", "items": {"type": "string", "minLength": 1}},
+              "fileNames": {"type": "array", "items": {"type": "string", "minLength": 1}},
+              "patterns": {"type": "array", "items": {"type": "string", "minLength": 1}},
+              "priority": {"type": "integer"},
+              "icon": {"type": "string"}
+            }
+          }
+        },
+        "debugAdapters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "displayName", "command"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "displayName": {"type": "string", "minLength": 1},
+              "command": {"type": "string", "minLength": 1},
+              "args": {"type": "array", "items": {"type": "string"}},
+              "env": {"type": "object", "additionalProperties": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "activation": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(onStartup|onCommand:.+|onLanguage:.+|onWorkspaceContains:.+)$"
+      }
+    }
+  }
+}

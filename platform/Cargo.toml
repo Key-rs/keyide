@@ -13,6 +13,7 @@ test-support = []
 keyide-base = { path = "../foundation/base" }
 keyide-tasks = { path = "../foundation/tasks" }
 keyide-settings = { path = "../foundation/settings" }
+keyide-plugin-api = { path = "../foundation/plugin-api" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # JSON Schema: Draft 4/6/7/2019-09/2020-12 validation and local $ref resolution.
@@ -36,8 +37,11 @@ url = "2"
 futures = "0.3"
 # 外部构建系统的工程源文件监听（使用已锁定的版本）。
 notify = "9"
+# 第三方 Wasm component 运行时（沙箱、fuel 限额、组件模型）。
+wasmtime = { version = "48.0.9", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "wat"] }
+wasmtime-wasi = { version = "48.0.7", default-features = false, features = ["p2"] }
  tempfile = "3"
-zip = { version = "8.6", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "8.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 roxmltree = "0.21"
 sys-locale = "0.3"
 

@@ -1,0 +1,92 @@
+# 第三方插件安全模型（v1）
+
+- 状态：Phase 0 契约冻结；Phase 1 已实现本地安装/升级/卸载、权限确认、声明式/ Wasm/受信任进程运行时与运行时权限代理
+- 关联：[ADR-001](adr-001-runtime-and-trust.md)、[manifest-v1.md](manifest-v1.md)、[phase-1-acceptance.md](phase-1-acceptance.md)
+
+## 1. 信任模型
+
+| 类型 | 代码执行 | 信任假设 | 必须的宿主措施 |
+| --- | --- | --- | --- |
+| `declarative` | 否 | 不执行代码 | 仅读取清单并注册贡献；宿主启动的语言服务器/调试适配器必须匹配 `process` 权限并在安装时展示 |
+| `wasm` | Wasm component | 不可信 | Wasmtime 组件沙箱；所有文件/网络能力经宿主代理并按权限约束逐请求裁决 |
+| `trusted_process` | 独立进程 | 当前用户权限，非沙箱 | 显式信任警告；用户确认后才可安装/启动；可随时禁用/卸载 |
+
+**关键边界：** 清单只能“请求”权限。真正的强制点在宿主 API：
+
+1. 插件无法绕过宿主直接进行文件、网络或进程操作（Wasm 只能调用 `keyide:plugin/host` 的 import）。
+2. 宿主在每次能力请求处检查权限种类与结构化约束；超出约束返回 `permission denied`，不得降级放行。
+3. `trusted_process` 不具备上述技术隔离，只能依赖安装审批、进程管理和用户可见的风险提示；界面持续标明“非沙箱”。
+
+## 2. 权限目录（v1）
+
+| 权限 | 约束 | 实施方式 |
+| --- | --- | --- |
+| `commands` | 可选 `ids` | 只允许执行/贡献声明的命令；`ids` 限制 id |
+| `settings` | 无 | 只允许声明设置 schema；不授予任意配置读写 |
+| `language` | 可选 `ids` | 只允许贡献语言/文件类型；`ids` 限制语言 id |
+| `debug_adapter` | 无 | 只允许贡献调试适配器声明；真正启动进程仍需 `process` |
+| `filesystem` | `roots`, `read`, `write` 必填 | 只允许访问 `workspace` / `workspace:<相对路径>` 范围内路径，并受读写位限制 |
+| `network` | `hosts` 必填 | 只允许连接列出主机/子域；当前宿主 `http-get` 禁止重定向（`max_redirects = 0`） |
+| `process` | `program` + 可选 `args` 必填 | 只允许启动指定程序（PATH 命令或包内 `./` 相对路径）；如声明 args 则需匹配 |
+
+`v1` **不提供 secrets 权限**。在宿主具备独立密钥存储、访问审计与用户逐项授权前，不向第三方暴露密钥 API。
+需要敏感凭据的插件在 v1 中只能由用户自行配置普通设置项，并明确其可见性。
+
+## 3. 约束语义
+
+### 文件系统
+
+- 所有 root 必须可移植：`workspace` 或 `workspace:<相对路径>`。
+- 宿主在运行时把 `workspace` 解析为当前工程根（多根工程按各根解析）；`workspace:src` 解析为各根下的 `src`。
+- 禁止绝对路径与 `..`；规范化后必须仍位于允许根内，防止符号链接/目录穿越。
+- Wasm `read-file` 只能读取工程根内、命中 `roots` 且 `read = true` 的普通文件；单次响应上限 1 MiB。
+- 插件自己的数据/缓存目录由管理器提供，不通过 `filesystem` 权限暴露给其他插件或任意插件代码。
+
+### 网络
+
+- `hosts` 支持精确主机与 `*.` 前缀的单层或多层子域通配；禁止裸 `*`。
+- 禁止在 manifest 中写协议、端口或 URL 路径；当前 `http-get` 仅接受 `http`/`https` 且限制目标主机。
+- Wasm `http-get`：连接前校验主机约束，超时 5s，禁止重定向（`max_redirects = 0`），响应体上限 512 KiB；未匹配返回 `permission denied`。
+
+### 进程
+
+- `program` 为 PATH 裸命令名或包内 `./` 相对路径；禁止绝对路径、盘符和 `..`。
+- `args` 如声明必须精确匹配；如未声明，同一 program 的任意参数均允许（在授权页明确提示）。
+- `trusted_process` 清单必须同时声明匹配的 `process` 权限，否则清单校验失败。
+- 任何清单声明的语言服务器/调试适配器均视为进程启动，必须匹配 `process` 权限。
+
+## 4. 安装与升级授权（Phase 1 已实现）
+
+1. **安装前展示**：`CanonicalPluginManager::prepare_install` 只读取/校验来源并生成 `InstallPlan`；不会写安装目录或状态。
+   插件页展示 id、名称、版本、发布者、运行类型、全部权限及约束、声明的可执行文件、依赖与许可证；
+   `trusted_process` 额外显示“等同本机程序”的显著警告。
+2. **用户确认**：`install_confirmed` 重新检查来源，若清单在确认前后发生变化则拒绝；用户取消/关闭不会留安装记录或目录。
+3. **升级权限差异**：新版本新增权限、扩大约束、把运行类型升级为 `trusted_process` 或新增可执行声明时，
+   `InstallPlan` 标记 `requires_reconfirmation` 并列出新增权限；确认前旧包与旧记录保持完整，确认失败会回滚到旧包。
+4. **启用/禁用/卸载**：禁用后停止受信任进程、撤回贡献并阻止自动激活；卸载删除插件包与专属缓存、保留插件数据与设置，
+   并撤回全部贡献，不影响其他插件。
+5. **首次激活**：代码插件必须命中声明的 `activation` 规则才启动；用户禁用后不得因命令/语言事件自动复活。
+
+## 5. 隔离、资源与审计
+
+- **Wasm 运行时**（`platform/src/extension_host/wasm_host.rs`，Wasmtime component model）：
+  - 每次命令调用 fuel 上限 `1_500_000`，内存上限 64 MiB，实例上限 8；无限循环/递归触发 trap 并标记插件失败，
+    不拖垮 IDE 或其他插件（已编译组件按内容哈希缓存，循环 trap 实测为毫秒级）。
+  - 最小 WASI P2 上下文：无预打开目录，文件/网络只能走宿主 import 代理；宿主代理按清单逐请求检查约束。
+  - 宿主调用限额：文件读取 1 MiB，HTTP 5s/512 KiB/禁重定向，单条日志 4 KiB；日志写入应用日志与插件环形日志（120 条）。
+- **受信任进程**（`platform/src/extension_host/canonical/trusted.rs`）：包内/ PATH 程序按清单参数启动，
+  stdout/stderr 进入插件日志；记录退出码/退出原因；禁用/卸载/停止时终止进程。界面持续提示非沙箱。
+- **失败隔离**：Wasm trap、组件编译失败、进程启动失败只把该插件标记为 `Failed` 并保留错误与日志；
+  安装前校验与解压均在 staging 目录完成，失败不会覆盖旧包。
+- **持久化状态**：`<config_dir>/plugin-manager/state.json` 保存清单与已授权权限；加载时重新校验清单与权限，
+  被篡改/不再匹配授权的记录标记失败且不激活。
+
+## 6. 当前实现边界（Phase 1）
+
+- 已实现：`keyide-plugin-api` 清单/权限/贡献/包内容校验与 JSON Schema；`keyide-plugin` CLI；
+  规范插件管理器（安装/升级/卸载/启用/禁用、依赖诊断、权限差异、日志与状态）；插件页安装流程；
+  声明式贡献适配；Wasm 组件宿主与权限代理；受信任进程生命周期。
+- 仍不包含：包签名/发布者身份验证、包哈希锁定、插件市场/远程更新、Windows 沙箱/Job Object 级别的
+  `trusted_process` 隔离、Wasm 插件独立 OS 进程/异步后台执行、secrets API。
+- 现有遗留 Extension Host（`config/extensions/*.json`）保持兼容路径不变；规范插件通过
+  `CanonicalPluginManager` 接入同一贡献管线（`ContributionPipeline`），不混用旧 JSON-RPC 协议。

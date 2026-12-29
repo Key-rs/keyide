@@ -3,6 +3,7 @@
 //!
 //! 公开 API 保持中性：不依赖宿主 UI 类型（例如 GPUI `Entity`/`Window`），异步请求返回 [`client::HostFuture`]。
 
+pub mod canonical;
 pub mod client;
 pub mod contribution;
 pub mod extensions;
@@ -12,10 +13,17 @@ pub mod process;
 pub mod protocol;
 pub mod sandbox;
 pub mod service;
+pub mod wasm_host;
 
+#[cfg(test)]
+mod contract_tests;
 #[cfg(test)]
 mod tests;
 
+pub use canonical::{
+    CanonicalPluginManager, CanonicalPluginStatus, CanonicalPluginSummary, DependencyDiagnostic,
+    InstallPlan, PluginLogEntry,
+};
 pub use client::{ExtensionHostClient, HostError, HostEvent, HostEventStream, HostFuture};
 pub use manifest::{
     ActivationRule, ActivationTrigger, DisabledRuntimePlugin, EXTENSION_HOST_API_VERSION,
@@ -50,4 +58,5 @@ pub(crate) fn install_application_services(application: &crate::application::App
         .register(ExtensionHostService::with_state_path(
             application.settings().root().join(EXTENSIONS_STATE_FILE),
         ));
+    canonical::install_application_services(application);
 }

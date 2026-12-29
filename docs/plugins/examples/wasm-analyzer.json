@@ -1,0 +1,47 @@
+{
+  "manifestVersion": 1,
+  "id": "com.example.analyzer",
+  "name": "Example Analyzer",
+  "version": "1.2.0-beta.1",
+  "description": "Wasm component example with sandboxed permissions.",
+  "publisher": "Example",
+  "license": "Apache-2.0",
+  "apiVersion": 1,
+  "runtime": {"type": "wasm", "component": "plugin.wasm"},
+  "permissions": [
+    "commands",
+    "settings",
+    {
+      "name": "language",
+      "constraints": {"ids": ["example-analyzer"]}
+    },
+    {
+      "name": "filesystem",
+      "constraints": {"roots": ["workspace:src"], "read": true}
+    },
+    {
+      "name": "network",
+      "constraints": {"hosts": ["api.example.com", "*.cdn.example.com"]}
+    }
+  ],
+  "dependencies": [
+    {"id": "com.example.todo", "minVersion": "0.1.0", "maxVersion": "1.0.0"}
+  ],
+  "activation": ["onCommand:analyzer.run", "onLanguage:example-analyzer"],
+  "contributes": {
+    "commands": [
+      {"id": "analyzer.run", "title": "Run Example Analyzer", "places": ["editorPopup"]}
+    ],
+    "settings": [
+      {
+        "key": "analyzer.enabled",
+        "title": "Enable analyzer",
+        "kind": {"type": "boolean"},
+        "default": true
+      }
+    ],
+    "languages": [
+      {"id": "example-analyzer", "name": "Example Language", "extensions": ["exl"]}
+    ]
+  }
+}

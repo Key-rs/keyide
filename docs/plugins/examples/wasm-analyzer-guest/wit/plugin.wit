@@ -1,0 +1,12 @@
+package keyide:plugin@1.0.0;
+
+interface host {
+  log: func(level: string, message: string);
+  read-file: func(path: string) -> result<string, string>;
+  http-get: func(url: string) -> result<string, string>;
+}
+
+world plugin {
+  import host;
+  export run: func(command: string) -> result<string, string>;
+}

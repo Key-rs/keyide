@@ -780,6 +780,18 @@ fn drop_managed_host(runtime: &ExtensionHostRuntime, plugin_id: &str) -> bool {
 
 /// 停止指定宿主：结束进程、撤回动态贡献（保留静态清单贡献并刷新动作表）；未托管时返回 false。
 pub fn stop_host(cx: &mut App, plugin_id: &str) -> bool {
+    if let Some(application) = crate::host::current_application(cx)
+        && application.canonical_plugins().contains(plugin_id)
+    {
+        let stopped = application
+            .canonical_plugins()
+            .stop_plugin(&application, plugin_id);
+        if stopped {
+            crate::actions::kernel::refresh_application_actions(cx);
+            cx.refresh_windows();
+        }
+        return stopped;
+    }
     let Some(runtime) = ExtensionHostRuntime::global(cx) else {
         return false;
     };
@@ -809,6 +821,25 @@ pub fn restart_host(cx: &mut App, plugin_id: &str) -> bool {
     let Some(application) = crate::host::current_application(cx) else {
         return false;
     };
+    if application.canonical_plugins().contains(plugin_id) {
+        if !application.is_plugin_enabled(plugin_id).unwrap_or(true) {
+            return false;
+        }
+        return match application
+            .canonical_plugins()
+            .restart_plugin(&application, plugin_id)
+        {
+            Ok(()) => {
+                crate::actions::kernel::refresh_application_actions(cx);
+                cx.refresh_windows();
+                true
+            }
+            Err(error) => {
+                keyide_platform::debug_log::error(format!("重启规范插件失败: {error}"));
+                false
+            }
+        };
+    }
     let project = crate::host::host_project(cx);
     if project
         .as_ref()
@@ -867,6 +898,31 @@ pub fn set_enabled(cx: &mut App, plugin_id: &str, enabled: bool) -> bool {
     let Some(application) = crate::host::current_application(cx) else {
         return false;
     };
+    if application.canonical_plugins().contains(plugin_id) {
+        let result = application
+            .canonical_plugins()
+            .set_enabled(&application, plugin_id, enabled);
+        match result {
+            Ok(()) => {
+                crate::actions::kernel::refresh_application_actions(cx);
+                cx.refresh_windows();
+                let _ = application.logs().info(
+                    "plugin-manager",
+                    format!(
+                        "规范插件 {plugin_id} {}",
+                        if enabled { "已启用" } else { "已禁用" }
+                    ),
+                );
+                return true;
+            }
+            Err(error) => {
+                keyide_platform::debug_log::error(format!(
+                    "切换规范插件 {plugin_id} 状态失败: {error}"
+                ));
+                return false;
+            }
+        }
+    }
     let service = application.extension_hosts();
     let Some(descriptor) = service.descriptor(plugin_id) else {
         let is_builtin = application

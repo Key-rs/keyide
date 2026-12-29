@@ -1,0 +1,54 @@
+{
+  "manifestVersion": 1,
+  "id": "com.example.todo",
+  "name": "Todo Highlights",
+  "version": "0.1.0",
+  "description": "Declarative example: commands, settings, a language and a file type with no code.",
+  "publisher": "Example",
+  "license": "MIT",
+  "apiVersion": 1,
+  "runtime": {"type": "declarative"},
+  "permissions": ["commands", "settings", "language"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "todo.scan",
+        "title": "Scan Todo Markers",
+        "places": ["actionSearch", "mainMenu"]
+      }
+    ],
+    "settings": [
+      {
+        "key": "todo.markers",
+        "title": "Markers",
+        "description": "Comma separated marker tokens",
+        "kind": {"type": "string"},
+        "default": "TODO,FIXME"
+      },
+      {
+        "key": "todo.scope",
+        "title": "Scan scope",
+        "kind": {"type": "choice", "values": ["project", "openFiles"]},
+        "default": "project",
+        "scope": "project"
+      }
+    ],
+    "languages": [
+      {
+        "id": "todo-notes",
+        "name": "Todo Notes",
+        "extensions": ["todo"],
+        "fileTypeIds": ["todo.notes"]
+      }
+    ],
+    "fileTypes": [
+      {
+        "id": "todo.notes",
+        "name": "Todo Notes",
+        "extensions": ["todo"],
+        "patterns": ["*.todo"],
+        "priority": 5
+      }
+    ]
+  }
+}

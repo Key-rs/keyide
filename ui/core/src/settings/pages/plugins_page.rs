@@ -2,6 +2,7 @@
 //! （同源于 `ExtensionHostService::unified_catalog`），运行插件提供 Extension Host 生命周期入口。
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use crate::api::kit::component::input::{Input, InputEvent, InputState};
 use crate::api::kit::component::{Icon, IconName};
@@ -13,8 +14,10 @@ use crate::api::kit::{
     deferred, div, px, relative,
 };
 use keyide_platform::application::Application;
-use keyide_platform::extension_host::{HostStatus, RuntimePluginDescriptor};
-use keyide_platform::plugin::{CatalogDescriptor, PluginOrigin};
+use keyide_platform::extension_host::{
+    CanonicalPluginStatus, CanonicalPluginSummary, HostStatus, InstallPlan, RuntimePluginDescriptor,
+};
+use keyide_platform::plugin::{CatalogDescriptor, PluginId, PluginOrigin};
 
 use super::owned_page::{OwnedPage, OwnedPageState};
 use super::{PageInitContext, SettingsPagesHost, tr_bundle};
@@ -59,12 +62,16 @@ impl StatusFilter {
 pub(super) struct PluginsPage {
     application: Option<Application>,
     search: Entity<InputState>,
+    install_path: Entity<InputState>,
+    pending_install: Option<InstallPlan>,
+    install_error: Option<String>,
     selection: Option<&'static str>,
     filter: StatusFilter,
     filter_open: bool,
     expanded: [bool; 3],
     pending_enabled: BTreeMap<&'static str, bool>,
     _search_subscription: Subscription,
+    _install_subscription: Subscription,
 }
 
 pub(super) fn init_page(
@@ -80,15 +87,27 @@ pub(super) fn init_page(
                 cx.notify();
             }
         });
+        let install_path = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(super::tr(cx, "keyide.plugins.install.path"))
+        });
+        let install_subscription = cx.subscribe(&install_path, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         PluginsPage {
             application: init.application.clone(),
             search,
+            install_path,
+            pending_install: None,
+            install_error: None,
             selection: None,
             filter: StatusFilter::All,
             filter_open: false,
             expanded: [false; 3],
             pending_enabled: BTreeMap::new(),
             _search_subscription: search_subscription,
+            _install_subscription: install_subscription,
         }
     })
 }
@@ -286,6 +305,14 @@ impl OwnedPageState for PluginsPage {
         };
         let service = application.extension_hosts();
         let catalog = service.unified_catalog(application);
+        let canonical = application.canonical_plugins();
+        let canonical_summaries = canonical.summaries(application);
+        let mut entries: Vec<CatalogDescriptor> = catalog.descriptors().to_vec();
+        for descriptor in canonical.catalog_descriptors() {
+            if !entries.iter().any(|entry| entry.id == descriptor.id) {
+                entries.push(descriptor);
+            }
+        }
         let disabled: BTreeSet<_> = application
             .disabled_plugin_ids()
             .unwrap_or_default()
@@ -300,8 +327,7 @@ impl OwnedPageState for PluginsPage {
                     .unwrap_or_else(|| !disabled.contains(entry.id.0))
         };
         let query = self.search.read(cx).value().trim().to_lowercase();
-        let mut visible: Vec<_> = catalog
-            .descriptors()
+        let mut visible: Vec<_> = entries
             .iter()
             .filter(|entry| {
                 if !self.filter.matches(enabled(entry)) {
@@ -322,6 +348,14 @@ impl OwnedPageState for PluginsPage {
                                     service
                                         .descriptor(entry.id.0)
                                         .map(|runtime| runtime.description.to_lowercase())
+                                        .or_else(|| {
+                                            canonical_summaries
+                                                .iter()
+                                                .find(|summary| summary.manifest.id == entry.id.0)
+                                                .map(|summary| {
+                                                    summary.manifest.description.to_lowercase()
+                                                })
+                                        })
                                         .unwrap_or_default()
                                 })
                                 .contains(part))
@@ -485,31 +519,55 @@ impl OwnedPageState for PluginsPage {
                 )
             })
             .collect::<Vec<_>>();
-        let details = selected.map(|entry| match entry.origin {
-            PluginOrigin::Builtin => {
-                builtin_plugin_card(entry, !enabled(entry), disabled.contains(entry.id.0), cx)
-            }
-            PluginOrigin::LanguagePack => language_pack_card(
-                entry,
-                application,
-                !enabled(entry),
-                disabled.contains(entry.id.0),
+        let details = if let Some(plan) = &self.pending_install {
+            Some(install_consent_card(
+                s,
+                plan,
+                self.install_error.as_deref(),
                 cx,
-            ),
-            PluginOrigin::Runtime => service
-                .descriptor(entry.id.0)
-                .map(|descriptor| {
-                    plugin_card(
-                        application,
-                        &descriptor,
-                        entry.id.0,
-                        !enabled(entry),
-                        disabled.contains(entry.id.0),
-                        cx,
-                    )
-                })
-                .unwrap_or_else(|| paragraph(s, &entry.name)),
-        });
+            ))
+        } else {
+            selected.map(|entry| match entry.origin {
+                PluginOrigin::Builtin => {
+                    builtin_plugin_card(entry, !enabled(entry), disabled.contains(entry.id.0), cx)
+                }
+                PluginOrigin::LanguagePack => language_pack_card(
+                    entry,
+                    application,
+                    !enabled(entry),
+                    disabled.contains(entry.id.0),
+                    cx,
+                ),
+                PluginOrigin::Runtime => {
+                    if let Some(summary) = canonical_summaries
+                        .iter()
+                        .find(|summary| summary.manifest.id == entry.id.0)
+                    {
+                        canonical_plugin_card(
+                            s,
+                            summary,
+                            !enabled(entry),
+                            disabled.contains(entry.id.0),
+                            cx,
+                        )
+                    } else {
+                        service
+                            .descriptor(entry.id.0)
+                            .map(|descriptor| {
+                                plugin_card(
+                                    application,
+                                    &descriptor,
+                                    entry.id.0,
+                                    !enabled(entry),
+                                    disabled.contains(entry.id.0),
+                                    cx,
+                                )
+                            })
+                            .unwrap_or_else(|| paragraph(s, &entry.name))
+                    }
+                }
+            })
+        };
         let failures = service.manifest_failures();
         let resolution = service.resolve_default_with_application(application, &disabled);
         let notes = failures
@@ -520,6 +578,13 @@ impl OwnedPageState for PluginsPage {
                     .failures
                     .iter()
                     .map(|failure| format!("{}: {}", failure.plugin, failure.message)),
+            )
+            .chain(canonical.load_failures())
+            .chain(
+                canonical
+                    .dependency_diagnostics(application)
+                    .into_iter()
+                    .map(|diagnostic| format!("{}: {}", diagnostic.plugin, diagnostic.message)),
             )
             .collect::<Vec<_>>();
         div()
@@ -561,6 +626,15 @@ impl OwnedPageState for PluginsPage {
                     .min_w_0()
                     .overflow_y_scroll()
                     .p(px(16.))
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(install_bar(
+                        s,
+                        &self.install_path,
+                        self.install_error.as_deref(),
+                        cx,
+                    ))
                     .child(details.unwrap_or_else(|| {
                         div()
                             .id("settings-plugins-no-match")
@@ -571,6 +645,465 @@ impl OwnedPageState for PluginsPage {
             )
             .into_any_element()
     }
+}
+
+fn install_bar(
+    s: &Settings,
+    install_path: &Entity<InputState>,
+    error: Option<&str>,
+    cx: &mut Context<PluginsPage>,
+) -> AnyElement {
+    let input = Input::new(install_path)
+        .aria_label(super::tr(cx, "keyide.plugins.install.path"))
+        .cleanable(true)
+        .focus_bordered(false)
+        .w_full()
+        .bg(s.input_bg)
+        .border_color(s.input_border)
+        .rounded(px(4.))
+        .text_size(px(12.))
+        .text_color(s.text);
+    div()
+        .id("settings-plugins-install-bar")
+        .test_support()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(input)
+        .child(host_button(
+            s,
+            SharedString::from("settings-plugins-install-button"),
+            super::tr(cx, "keyide.plugins.install.button"),
+            |state, app| {
+                let raw = state.install_path.read(app).value().trim().to_string();
+                let Some(application) = state.application.clone() else {
+                    state.install_error = Some("没有应用内核，无法安装插件".to_string());
+                    return;
+                };
+                if raw.is_empty() {
+                    state.install_error = Some(
+                        tr_bundle(app, BUNDLE, "keyide.plugins.install.path_required").to_string(),
+                    );
+                    return;
+                }
+                match application
+                    .canonical_plugins()
+                    .prepare_install(&application, Path::new(&raw))
+                {
+                    Ok(plan) => {
+                        state.pending_install = Some(plan);
+                        state.install_error = None;
+                    }
+                    Err(error) => {
+                        state.install_error = Some(error);
+                    }
+                }
+            },
+            cx,
+        ))
+        .when_some(error, |bar, error| {
+            bar.child(
+                div()
+                    .id("settings-plugins-install-error")
+                    .aria_label(error.to_string())
+                    .test_support()
+                    .text_size(px(11.))
+                    .text_color(s.text_muted)
+                    .child(error.to_string()),
+            )
+        })
+        .into_any_element()
+}
+
+fn install_consent_card(
+    s: &Settings,
+    plan: &InstallPlan,
+    error: Option<&str>,
+    cx: &mut Context<PluginsPage>,
+) -> AnyElement {
+    let manifest = &plan.manifest;
+    let runtime = match &manifest.runtime {
+        keyide_platform::plugin_api::PluginRuntime::Declarative => "declarative",
+        keyide_platform::plugin_api::PluginRuntime::Wasm { .. } => "wasm",
+        keyide_platform::plugin_api::PluginRuntime::TrustedProcess { .. } => "trusted_process",
+    };
+    let permissions = if manifest.permissions.is_empty() {
+        super::tr(cx, "keyide.plugins.none").to_string()
+    } else {
+        manifest
+            .permissions
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let added = plan
+        .added_permissions
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let dependencies = if manifest.dependencies.is_empty() {
+        super::tr(cx, "keyide.plugins.none").to_string()
+    } else {
+        manifest
+            .dependencies
+            .iter()
+            .map(|dependency| {
+                let mut text = dependency.id.clone();
+                if let Some(min) = &dependency.min_version {
+                    text.push_str(&format!(" >= {min}"));
+                }
+                if let Some(max) = &dependency.max_version {
+                    text.push_str(&format!(" <= {max}"));
+                }
+                if dependency.optional {
+                    text.push_str(" (optional)");
+                }
+                text
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let title = if plan.is_upgrade {
+        format!(
+            "{} {} -> {}",
+            super::tr(cx, "keyide.plugins.install.upgrade"),
+            plan.previous_version.as_deref().unwrap_or("?"),
+            manifest.version
+        )
+    } else {
+        super::tr(cx, "keyide.plugins.install.title").to_string()
+    };
+    let mut lines = vec![
+        key_value_line(
+            s,
+            SharedString::from("settings-plugins-consent-id"),
+            &super::tr(cx, "keyide.plugins.field.id"),
+            &manifest.id,
+        ),
+        key_value_line(
+            s,
+            SharedString::from("settings-plugins-consent-version"),
+            &super::tr(cx, "keyide.plugins.field.version"),
+            &format!("{} · {runtime} · {}", manifest.version, manifest.publisher),
+        ),
+        key_value_line(
+            s,
+            SharedString::from("settings-plugins-consent-permissions"),
+            &super::tr(cx, "keyide.plugins.field.permissions"),
+            &permissions,
+        ),
+    ];
+    if !added.is_empty() && plan.is_upgrade {
+        lines.push(key_value_line(
+            s,
+            SharedString::from("settings-plugins-consent-added"),
+            &super::tr(cx, "keyide.plugins.install.added_permissions"),
+            &added,
+        ));
+    }
+    if !plan.executables.is_empty() {
+        lines.push(key_value_line(
+            s,
+            SharedString::from("settings-plugins-consent-executables"),
+            &super::tr(cx, "keyide.plugins.install.executables"),
+            &plan.executables.join("; "),
+        ));
+    }
+    lines.push(key_value_line(
+        s,
+        SharedString::from("settings-plugins-consent-dependencies"),
+        &super::tr(cx, "keyide.plugins.install.dependencies"),
+        &dependencies,
+    ));
+    if plan.is_trusted_process() {
+        lines.push(
+            div()
+                .id("settings-plugins-consent-trusted-warning")
+                .aria_label(super::tr(cx, "keyide.plugins.install.trusted_warning"))
+                .test_support()
+                .text_size(px(12.))
+                .text_color(s.text_muted)
+                .child(super::tr(cx, "keyide.plugins.install.trusted_warning"))
+                .into_any_element(),
+        );
+    }
+    if let Some(error) = error {
+        lines.push(
+            div()
+                .id("settings-plugins-consent-error")
+                .aria_label(error.to_string())
+                .test_support()
+                .text_size(px(12.))
+                .text_color(s.text)
+                .child(error.to_string())
+                .into_any_element(),
+        );
+    }
+    lines.push(
+        div()
+            .flex()
+            .flex_row()
+            .gap_2()
+            .child(host_button(
+                s,
+                SharedString::from("settings-plugins-install-confirm"),
+                super::tr(cx, "keyide.plugins.install.confirm"),
+                move |state, app| {
+                    let Some(plan) = state.pending_install.take() else {
+                        return;
+                    };
+                    let Some(application) = state.application.clone() else {
+                        return;
+                    };
+                    match application
+                        .canonical_plugins()
+                        .install_confirmed(&application, &plan)
+                    {
+                        Ok(summary) => {
+                            state.selection = Some(PluginId::interned(&summary.manifest.id).0);
+                            state.install_error = None;
+                            crate::actions::kernel::refresh_application_actions(app);
+                        }
+                        Err(error) => {
+                            state.install_error = Some(error);
+                        }
+                    }
+                },
+                cx,
+            ))
+            .child(host_button(
+                s,
+                SharedString::from("settings-plugins-install-cancel"),
+                super::tr(cx, "keyide.plugins.install.cancel"),
+                |state, _| {
+                    state.pending_install = None;
+                    state.install_error = None;
+                },
+                cx,
+            ))
+            .into_any_element(),
+    );
+    let description =
+        (!manifest.description.trim().is_empty()).then_some(manifest.description.as_str());
+    div()
+        .id("settings-plugins-consent")
+        .test_support()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(
+            div()
+                .text_size(px(18.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(s.text)
+                .child(title),
+        )
+        .when_some(description, |card, text| card.child(paragraph(s, text)))
+        .children(lines)
+        .into_any_element()
+}
+
+fn canonical_plugin_card(
+    s: &Settings,
+    summary: &CanonicalPluginSummary,
+    user_disabled: bool,
+    saved_disabled: bool,
+    cx: &mut Context<PluginsPage>,
+) -> AnyElement {
+    let id = summary.manifest.id.clone();
+    let id_static = PluginId::interned(&id).0;
+    let meta = format!(
+        "{} · {} · {}",
+        summary.manifest.version,
+        summary.runtime_kind(),
+        summary.manifest.publisher
+    );
+    let permissions = if summary.manifest.permissions.is_empty() {
+        super::tr(cx, "keyide.plugins.none").to_string()
+    } else {
+        summary
+            .manifest
+            .permissions
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let logs: Vec<String> = summary
+        .logs
+        .iter()
+        .map(|entry| format!("[{}] {}", entry.level, entry.message))
+        .collect();
+    let mut lines: Vec<AnyElement> = vec![
+        {
+            let status_key = match summary.status {
+                CanonicalPluginStatus::Inactive => "keyide.plugins.host.inactive",
+                CanonicalPluginStatus::Active => "keyide.plugins.host.running",
+                CanonicalPluginStatus::Stopped => "keyide.plugins.host.stopped",
+                CanonicalPluginStatus::Failed => "keyide.plugins.host.failed",
+            };
+            let status_label = super::tr(cx, status_key);
+            key_value_line(
+                s,
+                SharedString::from(format!("settings-plugin-status-{id}")),
+                &super::tr(cx, "keyide.plugins.field.status"),
+                &status_label,
+            )
+        },
+        key_value_line(
+            s,
+            SharedString::from(format!("settings-plugin-meta-{id}")),
+            &super::tr(cx, "keyide.plugins.field.version"),
+            &meta,
+        ),
+        key_value_line(
+            s,
+            SharedString::from(format!("settings-plugin-permissions-{id}")),
+            &super::tr(cx, "keyide.plugins.field.permissions"),
+            &permissions,
+        ),
+        key_value_line(
+            s,
+            SharedString::from(format!("settings-plugin-paths-{id}")),
+            &super::tr(cx, "keyide.plugins.field.storage"),
+            &format!(
+                "data={} · cache={}",
+                summary.data_dir.display(),
+                summary.cache_dir.display()
+            ),
+        ),
+    ];
+    if matches!(
+        summary.manifest.runtime,
+        keyide_platform::plugin_api::PluginRuntime::TrustedProcess { .. }
+    ) {
+        lines.push(
+            div()
+                .id(SharedString::from(format!(
+                    "settings-plugin-trusted-warning-{id}"
+                )))
+                .aria_label(super::tr(cx, "keyide.plugins.install.trusted_warning"))
+                .test_support()
+                .text_size(px(12.))
+                .text_color(s.text_muted)
+                .child(super::tr(cx, "keyide.plugins.install.trusted_warning"))
+                .into_any_element(),
+        );
+    }
+    if let Some(error) = &summary.last_error {
+        lines.push(
+            div()
+                .id(SharedString::from(format!("settings-plugin-error-{id}")))
+                .aria_label(error.clone())
+                .test_support()
+                .text_size(px(12.))
+                .text_color(s.text_muted)
+                .child(error.clone())
+                .into_any_element(),
+        );
+    }
+    if !logs.is_empty() {
+        lines.push(
+            div()
+                .id(SharedString::from(format!("settings-plugin-logs-{id}")))
+                .aria_label(logs.join("\n"))
+                .test_support()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .text_size(px(11.))
+                .text_color(s.text_muted)
+                .children(logs.into_iter().map(|line| div().child(line)))
+                .into_any_element(),
+        );
+    }
+    let mut actions: Vec<AnyElement> = Vec::new();
+    actions.push(host_button(
+        s,
+        SharedString::from(format!("settings-plugin-toggle-{id}")),
+        if user_disabled {
+            super::tr(cx, "keyide.plugins.action.enable")
+        } else {
+            super::tr(cx, "keyide.plugins.action.disable")
+        },
+        move |state, _| state.toggle_plugin(id_static, user_disabled, !saved_disabled),
+        cx,
+    ));
+    if !user_disabled {
+        let restart_id = id.clone();
+        actions.push(host_button(
+            s,
+            SharedString::from(format!("settings-plugin-restart-{id}")),
+            super::tr(cx, "keyide.plugins.action.restart"),
+            move |state, app| {
+                let Some(application) = state.application.clone() else {
+                    return;
+                };
+                if let Err(error) = application
+                    .canonical_plugins()
+                    .restart_plugin(&application, &restart_id)
+                {
+                    state.install_error = Some(error);
+                }
+                crate::actions::kernel::refresh_application_actions(app);
+            },
+            cx,
+        ));
+        let stop_id = id.clone();
+        actions.push(host_button(
+            s,
+            SharedString::from(format!("settings-plugin-stop-{id}")),
+            super::tr(cx, "keyide.plugins.action.stop"),
+            move |state, app| {
+                if let Some(application) = state.application.clone() {
+                    application
+                        .canonical_plugins()
+                        .stop_plugin(&application, &stop_id);
+                }
+                crate::actions::kernel::refresh_application_actions(app);
+            },
+            cx,
+        ));
+    }
+    let uninstall_id = id.clone();
+    actions.push(host_button(
+        s,
+        SharedString::from(format!("settings-plugin-uninstall-{id}")),
+        super::tr(cx, "keyide.plugins.action.uninstall"),
+        move |state, app| {
+            let Some(application) = state.application.clone() else {
+                return;
+            };
+            match application
+                .canonical_plugins()
+                .uninstall(&application, &uninstall_id)
+            {
+                Ok(()) => {
+                    state.selection = None;
+                    state.install_error = None;
+                    crate::actions::kernel::refresh_application_actions(app);
+                }
+                Err(error) => {
+                    state.install_error = Some(error);
+                }
+            }
+        },
+        cx,
+    ));
+    lines.push(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(div().flex().flex_row().gap_2().children(actions))
+            .into_any_element(),
+    );
+    let description = (!summary.manifest.description.trim().is_empty())
+        .then_some(summary.manifest.description.as_str());
+    plugin_details(s, &summary.manifest.name, description, lines)
 }
 
 fn language_pack_card(
@@ -1080,4 +1613,12 @@ fn status_label(status: Option<&HostStatus>, cx: &App) -> gpui_kit::SharedString
         Some(HostStatus::Stopped) => "keyide.plugins.host.stopped",
     };
     super::tr(cx, key)
+}
+
+impl SettingsPagesHost {
+    pub fn plugins_install_input(&self, cx: &App) -> Entity<InputState> {
+        self.owned_page_state::<PluginsPage>(cx)
+            .install_path
+            .clone()
+    }
 }

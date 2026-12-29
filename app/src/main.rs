@@ -18,6 +18,9 @@ mod build_actions;
 #[path = "tests/build_runtime.rs"]
 mod build_runtime;
 #[cfg(test)]
+#[path = "tests/plugin/canonical_tests.rs"]
+mod canonical_plugin_tests;
+#[cfg(test)]
 #[path = "tests/chrome/mod.rs"]
 mod chrome;
 #[cfg(test)]

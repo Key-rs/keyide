@@ -362,6 +362,7 @@ fn bootstrap_for(
     {
         keyide_platform::debug_log::error(failure);
     }
+    application.canonical_plugins().load_installed(&application);
     for failure in keyide_ui::api::actions::keymap::install_application_keymap(&application) {
         keyide_platform::debug_log::error(format!("键位方案装载失败: {failure}"));
     }

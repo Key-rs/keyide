@@ -4,6 +4,7 @@ members = [
     "foundation/base",
     "foundation/tasks",
     "foundation/settings",
+    "foundation/plugin-api",
     "platform",
     "ui/core",
     "ui/model",
@@ -20,12 +21,14 @@ members = [
     "language-packs/ui",
     "tools/keyide-updater",
     "tools/keyide-update-sign",
+    "tools/keyide-plugin-cli",
 ]
 default-members = [
     "app",
     "foundation/base",
     "foundation/tasks",
     "foundation/settings",
+    "foundation/plugin-api",
     "platform",
     "ui/core",
     "ui/model",

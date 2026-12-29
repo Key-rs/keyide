@@ -1,0 +1,262 @@
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "keyide-plugin-cli-{}-{name}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos())
+        ));
+        std::fs::create_dir_all(&path).expect("create temporary directory");
+        Self(path)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("workspace root")
+}
+
+fn run(args: &[&std::ffi::OsStr]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_keyide-plugin"))
+        .args(args)
+        .output()
+        .expect("run keyide-plugin")
+}
+
+fn run_str(args: &[&str]) -> std::process::Output {
+    let args: Vec<&std::ffi::OsStr> = args.iter().map(|arg| arg.as_ref()).collect();
+    run(&args)
+}
+
+#[test]
+fn examples_validate_and_print_summary() {
+    let examples = root().join("docs/plugins/examples");
+    let paths = [
+        examples.join("declarative-todo.json"),
+        examples.join("wasm-analyzer.json"),
+        examples.join("trusted-process.json"),
+    ];
+    let args: Vec<&std::ffi::OsStr> = std::iter::once(std::ffi::OsStr::new("validate"))
+        .chain(paths.iter().map(|path| path.as_os_str()))
+        .collect();
+    let output = run(&args);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        stdout
+            .lines()
+            .filter(|line| line.starts_with("OK "))
+            .count(),
+        3,
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("OK com.example.todo 0.1.0 [declarative] api=1 manifest=1"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("OK com.example.analyzer 1.2.0-beta.1 [wasm]"));
+    assert!(stdout.contains("OK com.example.gitstatus 0.3.0 [trusted_process]"));
+
+    let legacy = run(&[examples.join("declarative-todo.json").as_os_str()]);
+    assert!(legacy.status.success());
+}
+
+#[test]
+fn directory_resolves_manifest_file_name() {
+    let dir = TempDir::new("directory");
+    let example = root().join("docs/plugins/examples/declarative-todo.json");
+    std::fs::copy(example, dir.path().join("keyide-plugin.json")).unwrap();
+    let output = run_str(&["validate", dir.path().to_str().unwrap()]);
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("OK com.example.todo"));
+}
+
+#[test]
+fn invalid_manifest_reports_field_and_fails() {
+    let dir = TempDir::new("invalid");
+    let manifest = dir.path().join("bad.json");
+    std::fs::write(
+        &manifest,
+        r#"{
+          "manifestVersion": 1,
+          "id": "com.example.bad",
+          "name": "Bad",
+          "version": "1.0.0",
+          "publisher": "Example",
+          "apiVersion": 1,
+          "runtime": {"type": "declarative"},
+          "contributes": {"commands": [{"id": "bad.run", "title": "Run"}]}
+        }"#,
+    )
+    .unwrap();
+    let output = run_str(&["validate", manifest.to_str().unwrap()]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("contributes.commands[0]"), "{stderr}");
+    assert!(stderr.contains("commands"), "{stderr}");
+}
+
+#[test]
+fn missing_manifest_and_bad_usage_fail() {
+    let dir = TempDir::new("missing");
+    let output = run_str(&["validate", dir.path().to_str().unwrap()]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("keyide-plugin.json"));
+
+    let output = run(&[]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Usage:"));
+}
+
+#[test]
+fn pack_and_validate_declarative_package() {
+    let dir = TempDir::new("pack");
+    let plugin = dir.path().join("plugin");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::copy(
+        root().join("docs/plugins/examples/declarative-todo.json"),
+        plugin.join("keyide-plugin.json"),
+    )
+    .unwrap();
+    std::fs::write(plugin.join("README.md"), "# Todo\n").unwrap();
+    let package = dir.path().join("todo.keyplugin");
+
+    let output = run_str(&[
+        "pack",
+        plugin.to_str().unwrap(),
+        "-o",
+        package.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Packed com.example.todo 0.1.0"));
+    assert!(package.is_file());
+
+    let archive = std::fs::File::open(&package).unwrap();
+    let mut archive = zip::ZipArchive::new(archive).unwrap();
+    assert_eq!(archive.len(), 2);
+    archive
+        .by_name("keyide-plugin.json")
+        .expect("manifest in package");
+
+    let output = run_str(&["validate", package.to_str().unwrap()]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("OK com.example.todo"));
+}
+
+#[test]
+fn pack_rejects_missing_wasm_component() {
+    let dir = TempDir::new("wasm");
+    let plugin = dir.path().join("plugin");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::copy(
+        root().join("docs/plugins/examples/wasm-analyzer.json"),
+        plugin.join("keyide-plugin.json"),
+    )
+    .unwrap();
+    let output = run_str(&[
+        "pack",
+        plugin.to_str().unwrap(),
+        "-o",
+        dir.path().join("bad.keyplugin").to_str().unwrap(),
+    ]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("plugin.wasm"), "{stderr}");
+    assert!(!dir.path().join("bad.keyplugin").exists());
+}
+
+#[test]
+fn scaffold_then_validate_and_pack() {
+    let dir = TempDir::new("scaffold");
+    let plugin = dir.path().join("demo");
+    let output = run_str(&[
+        "scaffold",
+        plugin.to_str().unwrap(),
+        "--id",
+        "com.example.demo",
+        "--name",
+        "Demo",
+        "--publisher",
+        "Example",
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(plugin.join("keyide-plugin.json").is_file());
+    assert!(plugin.join("README.md").is_file());
+
+    let output = run_str(&["validate", plugin.to_str().unwrap()]);
+    assert!(output.status.success());
+
+    let package = dir.path().join("demo.keyplugin");
+    let output = run_str(&[
+        "pack",
+        plugin.to_str().unwrap(),
+        "-o",
+        package.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let output = run_str(&["validate", package.to_str().unwrap()]);
+    assert!(output.status.success());
+}
+
+#[test]
+fn package_with_traversal_entry_is_rejected() {
+    let dir = TempDir::new("unsafe");
+    let package = dir.path().join("unsafe.keyplugin");
+    let manifest =
+        std::fs::read_to_string(root().join("docs/plugins/examples/declarative-todo.json"))
+            .unwrap();
+    let file = std::fs::File::create(&package).unwrap();
+    let mut zip = ZipWriter::new(file);
+    let options = SimpleFileOptions::default();
+    zip.start_file("keyide-plugin.json", options).unwrap();
+    std::io::Write::write_all(&mut zip, manifest.as_bytes()).unwrap();
+    zip.start_file("../escape.txt", options).unwrap();
+    std::io::Write::write_all(&mut zip, b"escape").unwrap();
+    zip.finish().unwrap();
+
+    let output = run_str(&["validate", package.to_str().unwrap()]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(".."), "{stderr}");
+}
