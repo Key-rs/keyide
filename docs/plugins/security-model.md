@@ -1,6 +1,6 @@
 # 第三方插件安全模型（v1）
 
-- 状态：Phase 0 契约冻结；Phase 1 已实现本地安装/升级/卸载、权限确认、声明式/ Wasm/受信任进程运行时与运行时权限代理
+- 状态：Phase 0 契约冻结；Phase 1 实现本地安装/升级/卸载、权限确认与三类运行模型；Phase 2 增加包完整性锁定、后台 Wasm 执行/取消、签名/仓库校验、受信任进程环境清理与目录统一
 - 关联：[ADR-001](adr-001-runtime-and-trust.md)、[manifest-v1.md](manifest-v1.md)、[phase-1-acceptance.md](phase-1-acceptance.md)
 
 ## 1. 信任模型
@@ -73,20 +73,29 @@
   - 每次命令调用 fuel 上限 `1_500_000`，内存上限 64 MiB，实例上限 8；无限循环/递归触发 trap 并标记插件失败，
     不拖垮 IDE 或其他插件（已编译组件按内容哈希缓存，循环 trap 实测为毫秒级）。
   - 最小 WASI P2 上下文：无预打开目录，文件/网络只能走宿主 import 代理；宿主代理按清单逐请求检查约束。
+  - 命令在独立工作线程执行（同插件单任务并发），支持通过 epoch 中断取消；执行线程不持有 UI 状态。
   - 宿主调用限额：文件读取 1 MiB，HTTP 5s/512 KiB/禁重定向，单条日志 4 KiB；日志写入应用日志与插件环形日志（120 条）。
 - **受信任进程**（`platform/src/extension_host/canonical/trusted.rs`）：包内/ PATH 程序按清单参数启动，
-  stdout/stderr 进入插件日志；记录退出码/退出原因；禁用/卸载/停止时终止进程。界面持续提示非沙箱。
+  stdout/stderr 进入插件日志；记录退出码/退出原因；禁止继承不必要的环境变量（仅保留最小系统变量与清单
+  `env`）；Windows 停止/卸载使用 `taskkill /T /F` 清理进程树。界面持续提示非沙箱。
 - **失败隔离**：Wasm trap、组件编译失败、进程启动失败只把该插件标记为 `Failed` 并保留错误与日志；
   安装前校验与解压均在 staging 目录完成，失败不会覆盖旧包。
-- **持久化状态**：`<config_dir>/plugin-manager/state.json` 保存清单与已授权权限；加载时重新校验清单与权限，
-  被篡改/不再匹配授权的记录标记失败且不激活。
+- **持久化状态**：`<config_dir>/plugin-manager/state.json`（v2）保存清单、已授权权限与逐文件 SHA-256
+  完整性基线；加载、贡献装配、命令执行与进程启动前重新校验，篡改/新增/缺失文件会标记失败并阻止执行。
+  v1 状态在首次加载时建立基线并迁移到 v2；不匹配授权的记录不会激活。
+- **签名与仓库**（Phase 2）：`.keyplugin.sig` 是 Ed25519 包签名（绑定 id/version/publisher/包 SHA-256）；
+  受信任发布者公钥存于 `<config_dir>/plugin-manager/trusted-publishers.json`。仓库索引 `index.json` 使用
+  `index.json.sig` 独立签名；安装前校验索引签名、包摘要与包签名，确认时再次校验包摘要。未提供有效签名/
+  受信任公钥的签名包会被拒绝；未签名本地目录/包仍允许安装但不会标记为已验证。
 
-## 6. 当前实现边界（Phase 1）
+## 6. 当前实现边界（Phase 2）
 
-- 已实现：`keyide-plugin-api` 清单/权限/贡献/包内容校验与 JSON Schema；`keyide-plugin` CLI；
-  规范插件管理器（安装/升级/卸载/启用/禁用、依赖诊断、权限差异、日志与状态）；插件页安装流程；
-  声明式贡献适配；Wasm 组件宿主与权限代理；受信任进程生命周期。
-- 仍不包含：包签名/发布者身份验证、包哈希锁定、插件市场/远程更新、Windows 沙箱/Job Object 级别的
-  `trusted_process` 隔离、Wasm 插件独立 OS 进程/异步后台执行、secrets API。
+- 已实现：`keyide-plugin-api` 清单/权限/贡献/包内容校验与 JSON Schema；`keyide-plugin` CLI
+  （含 `keygen`/`sign`/`verify`/`repo`）；规范插件管理器（安装/升级/卸载/启用/禁用、依赖诊断、权限差异、
+  状态 v2 完整性基线、受信任发布者、签名包/仓库更新计划）；插件页安装/签名/取消执行/日志流程；
+  声明式贡献适配；Wasm 组件宿主（后台线程、epoch 取消）与权限代理；受信任进程生命周期与进程树清理；
+  官方 guest SDK 与统一插件目录（规范插件 + 旧 Extension Host）。
+- 仍不包含：远程 HTTP 仓库/自动更新调度、Windows Job Object 级别 `trusted_process` 隔离、
+  Wasm 插件独立 OS 进程隔离、secrets API、受信任发布者设置页与旧 JSON-RPC 自动迁移器。
 - 现有遗留 Extension Host（`config/extensions/*.json`）保持兼容路径不变；规范插件通过
   `CanonicalPluginManager` 接入同一贡献管线（`ContributionPipeline`），不混用旧 JSON-RPC 协议。

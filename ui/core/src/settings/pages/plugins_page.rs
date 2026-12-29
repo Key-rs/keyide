@@ -307,12 +307,7 @@ impl OwnedPageState for PluginsPage {
         let catalog = service.unified_catalog(application);
         let canonical = application.canonical_plugins();
         let canonical_summaries = canonical.summaries(application);
-        let mut entries: Vec<CatalogDescriptor> = catalog.descriptors().to_vec();
-        for descriptor in canonical.catalog_descriptors() {
-            if !entries.iter().any(|entry| entry.id == descriptor.id) {
-                entries.push(descriptor);
-            }
-        }
+        let entries: Vec<CatalogDescriptor> = catalog.descriptors().to_vec();
         let disabled: BTreeSet<_> = application
             .disabled_plugin_ids()
             .unwrap_or_default()
@@ -795,6 +790,18 @@ fn install_consent_card(
             &permissions,
         ),
     ];
+    if let Some(signature) = &plan.signature {
+        let short_hash = signature
+            .package_sha256
+            .get(..16)
+            .unwrap_or(&signature.package_sha256);
+        lines.push(key_value_line(
+            s,
+            SharedString::from("settings-plugins-consent-signature"),
+            &super::tr(cx, "keyide.plugins.install.signature"),
+            &format!("{} · sha256:{short_hash}…", signature.publisher),
+        ));
+    }
     if !added.is_empty() && plan.is_upgrade {
         lines.push(key_value_line(
             s,
@@ -1031,6 +1038,21 @@ fn canonical_plugin_card(
         move |state, _| state.toggle_plugin(id_static, user_disabled, !saved_disabled),
         cx,
     ));
+    if summary.busy {
+        let cancel_id = id.clone();
+        actions.push(host_button(
+            s,
+            SharedString::from(format!("settings-plugin-cancel-{id}")),
+            super::tr(cx, "keyide.plugins.action.cancel"),
+            move |state, app| {
+                if let Some(application) = state.application.clone() {
+                    application.canonical_plugins().cancel_command(&cancel_id);
+                }
+                crate::actions::kernel::refresh_application_actions(app);
+            },
+            cx,
+        ));
+    }
     if !user_disabled {
         let restart_id = id.clone();
         actions.push(host_button(

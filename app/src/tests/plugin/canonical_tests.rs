@@ -316,7 +316,10 @@ fn wasm_plugin_installs_through_ui_and_executes_with_permission_proxy(cx: &mut T
             {"name": "filesystem", "constraints": {"roots": ["workspace:src"], "read": true}}
           ],
           "activation": ["onCommand:analyzer.run"],
-          "contributes": {"commands": [{"id": "analyzer.run", "title": "Run Analyzer"}]}
+          "contributes": {"commands": [
+            {"id": "analyzer.run", "title": "Run Analyzer"},
+            {"id": "analyzer.wait", "title": "Wait Analyzer"}
+          ]}
         }"#,
     )
     .unwrap();
@@ -367,6 +370,61 @@ fn wasm_plugin_installs_through_ui_and_executes_with_permission_proxy(cx: &mut T
                 .logs
                 .iter()
                 .any(|log| log.message.contains("allowed=ok:allowed-content"))
+        );
+        application
+            .canonical_plugins()
+            .spawn_command(
+                &application,
+                "com.example.analyzer",
+                "analyzer.wait",
+                Some(project.clone()),
+            )
+            .expect("背景命令应启动");
+        assert!(
+            application
+                .canonical_plugins()
+                .is_busy("com.example.analyzer")
+        );
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .try_find("settings-plugin-cancel-com.example.analyzer")
+                .is_some(),
+            "运行中的插件应显示取消按钮"
+        );
+        window.click("settings-plugin-cancel-com.example.analyzer", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        let done = cx.update(|cx| {
+            let application = keyide_ui::api::host::current_application(cx).unwrap();
+            let manager = application.canonical_plugins();
+            manager.poll_background(&application);
+            !manager.is_busy("com.example.analyzer")
+        });
+        if done {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "取消后台命令超时");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    cx.update(|cx| {
+        let application = keyide_ui::api::host::current_application(cx).unwrap();
+        let summary = application
+            .canonical_plugins()
+            .summary(&application, "com.example.analyzer")
+            .unwrap();
+        assert!(
+            summary
+                .last_error
+                .as_deref()
+                .is_some_and(|error| error.contains("cancelled")),
+            "{:?}",
+            summary.last_error
         );
     });
     let _ = std::fs::remove_dir_all(&root);

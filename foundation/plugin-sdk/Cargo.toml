@@ -1,0 +1,9 @@
+[package]
+name = "keyide-plugin-sdk"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Public guest SDK for KeyIDE Wasm component plugins"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "0.63.0"

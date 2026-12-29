@@ -7,7 +7,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-wit-bindgen = "0.63.0"
+keyide-plugin-sdk = { path = "../../../../foundation/plugin-sdk" }
 
 [workspace]
 

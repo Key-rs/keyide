@@ -15,16 +15,31 @@ use crate::language::{LanguageDescriptor, LanguageServerConfig};
 use crate::settings::SettingScope as PlatformSettingScope;
 use crate::vfs::FileType;
 
-pub fn build_contribution_batch(manifest: &PluginManifest) -> ContributionBatch {
+pub fn build_contribution_batch(
+    manifest: &PluginManifest,
+    package_dir: &Path,
+) -> ContributionBatch {
     let mut file_types = build_file_types(manifest);
-    let languages = build_languages(manifest, &mut file_types);
+    let languages = build_languages(manifest, package_dir, &mut file_types);
     ContributionBatch {
         commands: build_commands(manifest),
         settings: build_settings(&manifest.contributes.settings),
         languages,
         file_types,
-        debug_adapters: build_debug_adapters(manifest),
+        debug_adapters: build_debug_adapters(manifest, package_dir),
         ..ContributionBatch::default()
+    }
+}
+
+/// 包内 `./` 相对入口解析为已安装包目录下的绝对路径；裸命令保持 PATH 解析。
+fn resolve_executable(package_dir: &Path, command: &str) -> String {
+    if let Some(relative) = command
+        .strip_prefix("./")
+        .or_else(|| command.strip_prefix(".\\"))
+    {
+        package_dir.join(relative).to_string_lossy().into_owned()
+    } else {
+        command.to_string()
     }
 }
 
@@ -82,11 +97,11 @@ fn run_from_context(plugin_id: &str, command_id: &str, context: &mut dyn Command
     let project_root = project
         .as_ref()
         .and_then(|project| project.root().map(Path::to_path_buf));
-    if let Err(error) = application.canonical_plugins().execute_command(
+    if let Err(error) = application.canonical_plugins().spawn_command(
         &application,
         plugin_id,
         command_id,
-        project_root.as_deref(),
+        project_root,
     ) {
         let _ = application.logs().error_with_fields(
             "plugin",
@@ -164,6 +179,7 @@ fn build_file_types(manifest: &PluginManifest) -> Vec<FileTypeDescriptor> {
 
 fn build_languages(
     manifest: &PluginManifest,
+    package_dir: &Path,
     file_types: &mut Vec<FileTypeDescriptor>,
 ) -> Vec<LanguageDescriptor> {
     manifest
@@ -206,7 +222,8 @@ fn build_languages(
             descriptor.syntax_language = language.syntax_language.clone();
             if let Some(server) = &language.server {
                 let mut config =
-                    LanguageServerConfig::new(server.command.clone()).with_enabled(server.enabled);
+                    LanguageServerConfig::new(resolve_executable(package_dir, &server.command))
+                        .with_enabled(server.enabled);
                 config.args = server.args.clone();
                 config.env = server
                     .env
@@ -220,13 +237,16 @@ fn build_languages(
         .collect()
 }
 
-fn build_debug_adapters(manifest: &PluginManifest) -> Vec<DebugAdapterDescriptor> {
+fn build_debug_adapters(
+    manifest: &PluginManifest,
+    package_dir: &Path,
+) -> Vec<DebugAdapterDescriptor> {
     manifest
         .contributes
         .debug_adapters
         .iter()
         .map(|adapter| {
-            let config = DebugAdapterConfig::new(adapter.command.clone())
+            let config = DebugAdapterConfig::new(resolve_executable(package_dir, &adapter.command))
                 .with_args(adapter.args.clone())
                 .with_env(
                     adapter

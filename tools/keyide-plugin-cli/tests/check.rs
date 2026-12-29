@@ -260,3 +260,170 @@ fn package_with_traversal_entry_is_rejected() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(".."), "{stderr}");
 }
+
+#[test]
+fn scaffold_wasm_writes_buildable_sdk_guest_sources() {
+    let dir = TempDir::new("scaffold-wasm");
+    let plugin = dir.path().join("demo-wasm");
+    let output = run_str(&[
+        "scaffold",
+        plugin.to_str().unwrap(),
+        "--id",
+        "com.example.wasm-demo",
+        "--name",
+        "Wasm Demo",
+        "--wasm",
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(plugin.join("keyide-plugin.json").is_file());
+    let cargo = std::fs::read_to_string(plugin.join("Cargo.toml")).unwrap();
+    assert!(
+        cargo.contains("keyide-plugin-sdk = { path = \"sdk\" }"),
+        "{cargo}"
+    );
+    let guest = std::fs::read_to_string(plugin.join("src/lib.rs")).unwrap();
+    assert!(guest.contains("impl sdk::Plugin for Component"), "{guest}");
+    assert!(guest.contains("sdk::export_plugin!(Component);"), "{guest}");
+    assert!(guest.contains("com.example.wasm-demo"), "{guest}");
+    assert!(plugin.join("sdk/Cargo.toml").is_file());
+    assert!(plugin.join("sdk/src/lib.rs").is_file());
+    assert!(plugin.join("sdk/wit/plugin.wit").is_file());
+
+    let output = run_str(&["validate", plugin.to_str().unwrap()]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    // Packing still requires the compiled component even though the guest project is present.
+    let package = dir.path().join("demo-wasm.keyplugin");
+    let output = run_str(&[
+        "pack",
+        plugin.to_str().unwrap(),
+        "-o",
+        package.to_str().unwrap(),
+    ]);
+    assert!(!output.status.success());
+}
+
+#[test]
+fn keygen_sign_verify_and_repo_commands_work() {
+    let dir = TempDir::new("signing");
+    let plugin = dir.path().join("plugin");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::copy(
+        root().join("docs/plugins/examples/declarative-todo.json"),
+        plugin.join("keyide-plugin.json"),
+    )
+    .unwrap();
+    let package = dir.path().join("todo.keyplugin");
+    let output = run_str(&[
+        "pack",
+        plugin.to_str().unwrap(),
+        "-o",
+        package.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let private = dir.path().join("private.key");
+    let public = dir.path().join("public.key");
+    let output = run_str(&[
+        "keygen",
+        "--private-out",
+        private.to_str().unwrap(),
+        "--public-out",
+        public.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(private.is_file());
+    assert!(public.is_file());
+
+    let output = run_str(&[
+        "sign",
+        package.to_str().unwrap(),
+        "--key-file",
+        private.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let signature_path = dir.path().join("todo.keyplugin.sig");
+    assert!(signature_path.is_file());
+    let signature: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&signature_path).unwrap()).unwrap();
+    assert_eq!(signature["pluginId"], "com.example.todo");
+    assert_eq!(signature["version"], "0.1.0");
+    assert_eq!(signature["publisher"], "Example");
+
+    let output = run_str(&[
+        "verify",
+        package.to_str().unwrap(),
+        "--public-key",
+        public.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("OK com.example.todo 0.1.0"));
+
+    // Tampering invalidates the signature.
+    let mut bytes = std::fs::read(&package).unwrap();
+    bytes.push(0);
+    std::fs::write(&package, &bytes).unwrap();
+    let output = run_str(&[
+        "verify",
+        package.to_str().unwrap(),
+        "--public-key",
+        public.to_str().unwrap(),
+    ]);
+    assert!(!output.status.success());
+
+    // Recreate a valid package in a repository directory and build a signed index.
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let repo_package = repo.join("todo.keyplugin");
+    let output = run_str(&[
+        "pack",
+        plugin.to_str().unwrap(),
+        "-o",
+        repo_package.to_str().unwrap(),
+    ]);
+    assert!(output.status.success());
+    let index = repo.join("index.json");
+    let output = run_str(&[
+        "repo",
+        repo.to_str().unwrap(),
+        "-o",
+        index.to_str().unwrap(),
+        "--key-file",
+        private.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(repo_package.with_file_name("todo.keyplugin.sig").is_file());
+    let index_value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&index).unwrap()).unwrap();
+    assert_eq!(index_value["schemaVersion"], 1);
+    assert_eq!(index_value["entries"][0]["id"], "com.example.todo");
+    assert_eq!(index_value["entries"][0]["package"], "todo.keyplugin");
+    assert!(repo.join("index.json.sig").is_file());
+}

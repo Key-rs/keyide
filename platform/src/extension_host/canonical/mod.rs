@@ -6,6 +6,7 @@
 //! 装配贡献。
 
 pub mod contributions;
+mod integrity;
 pub mod source;
 #[cfg(test)]
 mod tests;
@@ -16,13 +17,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 use keyide_base::atomic_file::atomic_write;
 use keyide_plugin_api::{
     HOST_CONTRACT, MANIFEST_FILE_NAME, PluginManifest, PluginPermission, PluginRuntime,
-    check_compatibility, validate_manifest,
+    PluginVersion, check_compatibility, validate_manifest,
 };
+use keyide_plugin_signing::{PackageSignature, RepositoryEntry, RepositoryIndex};
 use serde::{Deserialize, Serialize};
 
 use crate::application::Application;
@@ -38,7 +42,8 @@ const PACKAGES_DIR: &str = "packages";
 const DATA_DIR: &str = "data";
 const CACHE_DIR: &str = "cache";
 const STATE_FILE: &str = "state.json";
-const STATE_VERSION: u32 = 1;
+const TRUSTED_PUBLISHERS_FILE: &str = "trusted-publishers.json";
+const STATE_VERSION: u32 = 2;
 const MAX_LOG_ENTRIES: usize = 120;
 const MAX_SUMMARY_LOGS: usize = 30;
 
@@ -75,6 +80,17 @@ pub struct InstallPlan {
     pub previous_version: Option<String>,
     pub added_permissions: Vec<PluginPermission>,
     pub executables: Vec<String>,
+    /// 已验证的包签名（目录源或未签名本地安装为 None）。
+    pub signature: Option<PackageSignature>,
+    /// 确认安装时必须匹配的包字节摘要（.keyplugin 源）。
+    pub expected_package_sha256: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepositoryUpdate {
+    pub plugin_id: String,
+    pub installed_version: String,
+    pub available_version: String,
 }
 
 impl InstallPlan {
@@ -98,6 +114,7 @@ pub struct CanonicalPluginSummary {
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
     pub pid: Option<u32>,
+    pub busy: bool,
 }
 
 impl CanonicalPluginSummary {
@@ -119,6 +136,8 @@ pub struct DependencyDiagnostic {
 struct StoredPlugin {
     manifest: PluginManifest,
     granted_permissions: Vec<PluginPermission>,
+    #[serde(default)]
+    integrity: integrity::PackageIntegrity,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -129,12 +148,18 @@ struct StateFile {
     plugins: Vec<StoredPlugin>,
 }
 
+struct PendingExecution {
+    cancel: Arc<AtomicBool>,
+    receiver: mpsc::Receiver<Result<wasm_host::WasmExecution, String>>,
+}
+
 struct RuntimeEntry {
     status: CanonicalPluginStatus,
     last_error: Option<String>,
     logs: Arc<Mutex<Vec<PluginLogEntry>>>,
     process: Option<TrustedProcessHandle>,
     receipt: Option<ContributionReceipt>,
+    pending: Option<PendingExecution>,
 }
 
 impl RuntimeEntry {
@@ -145,6 +170,7 @@ impl RuntimeEntry {
             logs: Arc::new(Mutex::new(Vec::new())),
             process: None,
             receipt: None,
+            pending: None,
         }
     }
 }
@@ -154,11 +180,14 @@ struct Inner {
     data_dir: PathBuf,
     cache_dir: PathBuf,
     state_path: PathBuf,
+    trusted_publishers_path: PathBuf,
+    trusted_publishers: BTreeMap<String, String>,
     records: BTreeMap<String, StoredPlugin>,
     runtime: BTreeMap<String, RuntimeEntry>,
     load_failures: Vec<String>,
     blocked: BTreeMap<String, String>,
     state_error: Option<String>,
+    needs_state_migration: bool,
     initialized: bool,
 }
 
@@ -174,16 +203,20 @@ impl CanonicalPluginManager {
         let data_dir = root.join(DATA_DIR);
         let cache_dir = root.join(CACHE_DIR);
         let state_path = root.join(STATE_FILE);
+        let trusted_publishers_path = root.join(TRUSTED_PUBLISHERS_FILE);
         let mut inner = Inner {
             packages_dir,
             data_dir,
             cache_dir,
             state_path,
+            trusted_publishers_path: trusted_publishers_path.clone(),
+            trusted_publishers: load_trusted_publishers(&trusted_publishers_path),
             records: BTreeMap::new(),
             runtime: BTreeMap::new(),
             load_failures: Vec::new(),
             blocked: BTreeMap::new(),
             state_error: None,
+            needs_state_migration: false,
             initialized: false,
         };
         load_state(&mut inner);
@@ -239,6 +272,14 @@ impl CanonicalPluginManager {
         };
         if first {
             self.reconcile(application);
+            let migrate = self.inner.borrow().needs_state_migration;
+            if migrate {
+                if let Err(error) = self.persist_state() {
+                    self.inner.borrow_mut().state_error = Some(error);
+                } else {
+                    self.inner.borrow_mut().needs_state_migration = false;
+                }
+            }
         }
     }
 
@@ -257,6 +298,24 @@ impl CanonicalPluginManager {
         self.ensure_initialized(application);
         let inspected = inspect_source(source)?;
         let manifest = inspected.manifest;
+        let signature = self.verify_optional_signature(source, &manifest)?;
+        let expected_package_sha256 = if source.is_file() {
+            let bytes = fs::read(source)
+                .map_err(|error| format!("{}: cannot read package: {error}", source.display()))?;
+            Some(keyide_plugin_signing::sha256_hex(&bytes))
+        } else {
+            None
+        };
+        Ok(self.build_install_plan(manifest, source, signature, expected_package_sha256))
+    }
+
+    fn build_install_plan(
+        &self,
+        manifest: PluginManifest,
+        source: &Path,
+        signature: Option<PackageSignature>,
+        expected_package_sha256: Option<String>,
+    ) -> InstallPlan {
         let existing = self
             .inner
             .borrow()
@@ -278,14 +337,63 @@ impl CanonicalPluginManager {
         let is_upgrade = existing
             .as_ref()
             .is_some_and(|old| old.version != manifest.version);
-        Ok(InstallPlan {
+        InstallPlan {
             executables: executable_summary(&manifest),
             manifest,
             source: source.to_path_buf(),
             is_upgrade,
             previous_version,
             added_permissions,
-        })
+            signature,
+            expected_package_sha256,
+        }
+    }
+
+    fn verify_optional_signature(
+        &self,
+        source: &Path,
+        manifest: &PluginManifest,
+    ) -> Result<Option<PackageSignature>, String> {
+        if !source.is_file() {
+            return Ok(None);
+        }
+        let signature_path = PathBuf::from(format!("{}.sig", source.display()));
+        if !signature_path.is_file() {
+            return Ok(None);
+        }
+        let text = fs::read_to_string(&signature_path).map_err(|error| {
+            format!(
+                "{}: cannot read package signature: {error}",
+                signature_path.display()
+            )
+        })?;
+        let signature: PackageSignature = serde_json::from_str(&text).map_err(|error| {
+            format!(
+                "{}: invalid package signature: {error}",
+                signature_path.display()
+            )
+        })?;
+        if signature.plugin_id != manifest.id
+            || signature.version != manifest.version.to_string()
+            || signature.publisher != manifest.publisher
+        {
+            return Err(format!(
+                "{}: 签名元数据与清单不一致",
+                signature_path.display()
+            ));
+        }
+        let public_key = self
+            .inner
+            .borrow()
+            .trusted_publishers
+            .get(&signature.publisher)
+            .cloned()
+            .ok_or_else(|| format!("未信任的发布者 `{}`，请先添加其公钥", signature.publisher))?;
+        let bytes = fs::read(source)
+            .map_err(|error| format!("{}: cannot read package: {error}", source.display()))?;
+        keyide_plugin_signing::verify_package_signature(&public_key, &bytes, &signature)
+            .map_err(|error| format!("{}: {error}", source.display()))?;
+        Ok(Some(signature))
     }
 
     /// 用户确认后执行安装/升级。源清单在确认后发生变化会被拒绝。
@@ -298,6 +406,16 @@ impl CanonicalPluginManager {
         let inspected = inspect_source(&plan.source)?;
         if inspected.manifest != plan.manifest {
             return Err("插件源在确认后发生变化，请重新检查并确认安装".to_string());
+        }
+        if let Some(expected) = &plan.expected_package_sha256
+            && plan.source.is_file()
+        {
+            let bytes = fs::read(&plan.source).map_err(|error| {
+                format!("{}: cannot read package: {error}", plan.source.display())
+            })?;
+            if keyide_plugin_signing::sha256_hex(&bytes) != *expected {
+                return Err("插件包在确认后发生变化，请重新检查并确认安装".to_string());
+            }
         }
         let manifest = inspected.manifest.clone();
         let id = manifest.id.clone();
@@ -318,6 +436,13 @@ impl CanonicalPluginManager {
             let _ = fs::remove_dir_all(&staging);
             return Err(error);
         }
+        let installed_integrity = match integrity::compute_integrity(&staging) {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = fs::remove_dir_all(&staging);
+                return Err(error);
+            }
+        };
 
         // 先停止旧实例并撤回旧贡献；这些操作只影响内存与进程，包目录在切换前保持完整。
         let old_record = self.inner.borrow().records.get(&id).cloned();
@@ -354,6 +479,7 @@ impl CanonicalPluginManager {
                 StoredPlugin {
                     manifest: manifest.clone(),
                     granted_permissions: manifest.permissions.clone(),
+                    integrity: installed_integrity.clone(),
                 },
             );
             inner.runtime.insert(id.clone(), RuntimeEntry::new());
@@ -413,6 +539,8 @@ impl CanonicalPluginManager {
         if let Err(error) = self.persist_state() {
             let mut inner = self.inner.borrow_mut();
             inner.state_error = Some(error);
+        } else {
+            self.inner.borrow_mut().needs_state_migration = false;
         }
         let _ = fs::remove_dir_all(&backup);
         self.summary(application, &id)
@@ -431,6 +559,204 @@ impl CanonicalPluginManager {
         drop(inner);
         let _ = self.ensure_contributions(application, id);
         self.activate_if_needed(application, id, false);
+    }
+
+    pub fn trusted_publishers(&self) -> BTreeMap<String, String> {
+        self.inner.borrow().trusted_publishers.clone()
+    }
+
+    pub fn add_trusted_publisher(&self, publisher: &str, public_key: &str) -> Result<(), String> {
+        let publisher = publisher.trim();
+        let public_key = public_key.trim();
+        if publisher.is_empty() {
+            return Err("发布者名称不能为空".to_string());
+        }
+        keyide_plugin_signing::validate_public_key(public_key)?;
+        self.inner
+            .borrow_mut()
+            .trusted_publishers
+            .insert(publisher.to_string(), public_key.to_string());
+        self.persist_trusted_publishers()
+    }
+
+    pub fn remove_trusted_publisher(&self, publisher: &str) -> Result<(), String> {
+        self.inner.borrow_mut().trusted_publishers.remove(publisher);
+        self.persist_trusted_publishers()
+    }
+
+    fn persist_trusted_publishers(&self) -> Result<(), String> {
+        let (path, publishers) = {
+            let inner = self.inner.borrow();
+            (
+                inner.trusted_publishers_path.clone(),
+                inner.trusted_publishers.clone(),
+            )
+        };
+        let document = serde_json::json!({
+            "schemaVersion": 1,
+            "publishers": publishers,
+        });
+        let json = serde_json::to_string_pretty(&document)
+            .map_err(|error| format!("序列化信任发布者失败: {error}"))?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("无法创建目录 {}: {error}", parent.display()))?;
+        }
+        atomic_write(&path, |output| {
+            std::io::Write::write_all(output, json.as_bytes())
+        })
+        .map_err(|error| format!("写入 {} 失败: {error}", path.display()))
+    }
+
+    fn verify_repository_index(
+        &self,
+        index_path: &Path,
+        public_key_b64: &str,
+    ) -> Result<RepositoryIndex, String> {
+        let bytes = fs::read(index_path).map_err(|error| {
+            format!(
+                "{}: cannot read repository index: {error}",
+                index_path.display()
+            )
+        })?;
+        let signature_path = PathBuf::from(format!("{}.sig", index_path.display()));
+        let signature = fs::read_to_string(&signature_path).map_err(|error| {
+            format!(
+                "{}: cannot read repository index signature: {error}",
+                signature_path.display()
+            )
+        })?;
+        keyide_plugin_signing::verify_bytes(public_key_b64, &bytes, signature.trim())
+            .map_err(|error| format!("仓库索引签名校验失败: {error}"))?;
+        RepositoryIndex::parse(&bytes)
+    }
+
+    pub fn check_repository_updates(
+        &self,
+        application: &Application,
+        index_path: &Path,
+        public_key_b64: &str,
+    ) -> Result<Vec<RepositoryUpdate>, String> {
+        self.ensure_initialized(application);
+        let index = self.verify_repository_index(index_path, public_key_b64)?;
+        let installed: Vec<(String, PluginVersion)> = self
+            .inner
+            .borrow()
+            .records
+            .iter()
+            .map(|(id, record)| (id.clone(), record.manifest.version.clone()))
+            .collect();
+        let mut updates = Vec::new();
+        for (plugin_id, installed_version) in installed {
+            let Some(entry) = index.latest_for(&plugin_id)? else {
+                continue;
+            };
+            let available = PluginVersion::parse(&entry.version)
+                .map_err(|error| format!("仓库条目 {} 版本无效: {error}", entry.id))?;
+            if available > installed_version {
+                updates.push(RepositoryUpdate {
+                    plugin_id,
+                    installed_version: installed_version.to_string(),
+                    available_version: entry.version.clone(),
+                });
+            }
+        }
+        updates.sort_by(|left, right| left.plugin_id.cmp(&right.plugin_id));
+        Ok(updates)
+    }
+
+    /// 校验仓库索引与签名包，把经过校验的包复制到受控缓存并返回待确认的安装/升级计划。
+    pub fn prepare_repository_install(
+        &self,
+        application: &Application,
+        index_path: &Path,
+        public_key_b64: &str,
+        plugin_id: &str,
+    ) -> Result<InstallPlan, String> {
+        self.ensure_initialized(application);
+        let index = self.verify_repository_index(index_path, public_key_b64)?;
+        let entry = index
+            .latest_for(plugin_id)?
+            .cloned()
+            .ok_or_else(|| format!("仓库索引中没有插件 {plugin_id}"))?;
+        let relative = safe_repository_package_path(&entry.package)?;
+        let package_path = index_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join(relative);
+        let bytes = fs::read(&package_path).map_err(|error| {
+            format!(
+                "{}: cannot read repository package: {error}",
+                package_path.display()
+            )
+        })?;
+        if bytes.len() as u64 != entry.size {
+            return Err(format!(
+                "{}: package size does not match repository index ({} != {})",
+                package_path.display(),
+                bytes.len(),
+                entry.size
+            ));
+        }
+        if !keyide_plugin_signing::sha256_hex(&bytes).eq_ignore_ascii_case(&entry.sha256) {
+            return Err(format!(
+                "{}: package digest does not match repository index",
+                package_path.display()
+            ));
+        }
+        verify_repository_entry_signature(public_key_b64, &entry, &bytes)?;
+        let inspected = inspect_source(&package_path)?;
+        if inspected.manifest.id != entry.id
+            || inspected.manifest.version.to_string() != entry.version
+            || inspected.manifest.publisher != entry.publisher
+        {
+            return Err(format!(
+                "{}: package metadata does not match repository entry",
+                package_path.display()
+            ));
+        }
+        let repository_cache = self
+            .inner
+            .borrow()
+            .state_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("repository");
+        fs::create_dir_all(&repository_cache).map_err(|error| {
+            format!(
+                "{}: cannot create repository cache: {error}",
+                repository_cache.display()
+            )
+        })?;
+        let cached_package =
+            repository_cache.join(format!("{}-{}.keyplugin", entry.id, entry.version));
+        atomic_write(&cached_package, |output| {
+            std::io::Write::write_all(output, &bytes)
+        })
+        .map_err(|error| {
+            format!(
+                "{}: cannot cache repository package: {error}",
+                cached_package.display()
+            )
+        })?;
+        let signature_json = serde_json::to_string_pretty(&entry.signature)
+            .map_err(|error| format!("cannot serialize repository signature: {error}"))?;
+        let signature_path = PathBuf::from(format!("{}.sig", cached_package.display()));
+        atomic_write(&signature_path, |output| {
+            std::io::Write::write_all(output, signature_json.as_bytes())
+        })
+        .map_err(|error| {
+            format!(
+                "{}: cannot cache repository signature: {error}",
+                signature_path.display()
+            )
+        })?;
+        Ok(self.build_install_plan(
+            inspected.manifest,
+            &cached_package,
+            Some(entry.signature),
+            Some(entry.sha256),
+        ))
     }
 
     pub fn uninstall(&self, application: &Application, id: &str) -> Result<(), String> {
@@ -505,6 +831,9 @@ impl CanonicalPluginManager {
             };
             entry.status = CanonicalPluginStatus::Stopped;
             entry.last_error = None;
+            if let Some(pending) = entry.pending.take() {
+                pending.cancel.store(true, Ordering::SeqCst);
+            }
             entry.process.take()
         };
         if let Some(mut process) = process {
@@ -539,6 +868,167 @@ impl CanonicalPluginManager {
         command_id: &str,
         project_root: Option<&Path>,
     ) -> Result<String, String> {
+        let (manifest, package_dir) = self.validate_command(application, id, command_id)?;
+        if self.is_busy(id) {
+            return Err(format!("插件 {id} 正在执行命令"));
+        }
+        match &manifest.runtime {
+            PluginRuntime::Declarative => Err(format!(
+                "声明式插件 {id} 的命令 {command_id} 没有可执行处理器"
+            )),
+            PluginRuntime::Wasm { .. } => {
+                self.log(id, "info", format!("execute command {command_id}"));
+                let execution = wasm_host::execute_component_cancellable(
+                    &manifest,
+                    &package_dir,
+                    project_root,
+                    command_id,
+                    Arc::new(AtomicBool::new(false)),
+                );
+                match execution {
+                    Ok(execution) => self.apply_wasm_execution(application, id, execution),
+                    Err(error) => {
+                        self.mark_failed(id, error.clone());
+                        Err(error)
+                    }
+                }
+            }
+            PluginRuntime::TrustedProcess { .. } => {
+                self.start_trusted_process(application, id)?;
+                Ok(format!("trusted process for {id} started"))
+            }
+        }
+    }
+
+    /// 非阻塞命令入口：Wasm 命令在后台线程执行，调用方立即可返回。
+    pub fn spawn_command(
+        &self,
+        application: &Application,
+        id: &str,
+        command_id: &str,
+        project_root: Option<PathBuf>,
+    ) -> Result<(), String> {
+        let (manifest, package_dir) = self.validate_command(application, id, command_id)?;
+        match &manifest.runtime {
+            PluginRuntime::Declarative => Err(format!(
+                "声明式插件 {id} 的命令 {command_id} 没有可执行处理器"
+            )),
+            PluginRuntime::TrustedProcess { .. } => self.start_trusted_process(application, id),
+            PluginRuntime::Wasm { .. } => {
+                if self.is_busy(id) {
+                    return Err(format!("插件 {id} 正在执行命令"));
+                }
+                let cancel = Arc::new(AtomicBool::new(false));
+                let (sender, receiver) = mpsc::channel();
+                let thread_cancel = cancel.clone();
+                let thread_manifest = manifest.clone();
+                let thread_package = package_dir.clone();
+                let thread_command = command_id.to_string();
+                let thread_project = project_root;
+                std::thread::Builder::new()
+                    .name(format!("keyide-wasm-{id}"))
+                    .spawn(move || {
+                        let result = wasm_host::execute_component_cancellable(
+                            &thread_manifest,
+                            &thread_package,
+                            thread_project.as_deref(),
+                            &thread_command,
+                            thread_cancel,
+                        );
+                        let _ = sender.send(result);
+                    })
+                    .map_err(|error| format!("无法启动 Wasm 工作线程: {error}"))?;
+                {
+                    let mut inner = self.inner.borrow_mut();
+                    let entry = inner
+                        .runtime
+                        .entry(id.to_string())
+                        .or_insert_with(RuntimeEntry::new);
+                    entry.pending = Some(PendingExecution { cancel, receiver });
+                    entry.status = CanonicalPluginStatus::Active;
+                    entry.last_error = None;
+                }
+                self.log(
+                    id,
+                    "info",
+                    format!("spawn command {command_id} (background)"),
+                );
+                Ok(())
+            }
+        }
+    }
+
+    pub fn is_busy(&self, id: &str) -> bool {
+        self.inner
+            .borrow()
+            .runtime
+            .get(id)
+            .is_some_and(|entry| entry.pending.is_some())
+    }
+
+    pub fn cancel_command(&self, id: &str) -> bool {
+        let cancelled = {
+            let inner = self.inner.borrow();
+            inner
+                .runtime
+                .get(id)
+                .and_then(|entry| entry.pending.as_ref())
+                .is_some_and(|pending| {
+                    pending.cancel.store(true, Ordering::SeqCst);
+                    true
+                })
+        };
+        if cancelled {
+            self.log(id, "info", "command cancellation requested");
+        }
+        cancelled
+    }
+
+    /// 回收后台 Wasm 执行结果；由 `summary`/`summaries`/命令入口调用。
+    pub fn poll_background(&self, application: &Application) {
+        let mut finished = Vec::new();
+        {
+            let mut inner = self.inner.borrow_mut();
+            let ids: Vec<String> = inner.runtime.keys().cloned().collect();
+            for id in ids {
+                let outcome = match inner
+                    .runtime
+                    .get_mut(&id)
+                    .and_then(|entry| entry.pending.as_ref())
+                {
+                    Some(pending) => match pending.receiver.try_recv() {
+                        Ok(result) => Some((id.clone(), result)),
+                        Err(mpsc::TryRecvError::Disconnected) => {
+                            Some((id.clone(), Err("Wasm 工作线程意外断开".to_string())))
+                        }
+                        Err(mpsc::TryRecvError::Empty) => None,
+                    },
+                    None => None,
+                };
+                if let Some(outcome) = outcome {
+                    if let Some(entry) = inner.runtime.get_mut(&id) {
+                        entry.pending = None;
+                    }
+                    finished.push(outcome);
+                }
+            }
+        }
+        for (id, result) in finished {
+            match result {
+                Ok(execution) => {
+                    let _ = self.apply_wasm_execution(application, &id, execution);
+                }
+                Err(error) => self.mark_failed(&id, error),
+            }
+        }
+    }
+
+    fn validate_command(
+        &self,
+        application: &Application,
+        id: &str,
+        command_id: &str,
+    ) -> Result<(PluginManifest, PathBuf), String> {
         self.ensure_initialized(application);
         let (manifest, package_dir) = {
             let inner = self.inner.borrow();
@@ -551,6 +1041,7 @@ impl CanonicalPluginManager {
         if !self.enabled(application, id) {
             return Err(format!("插件 {id} 已被禁用"));
         }
+        self.verify_package_integrity(id)?;
         if let Some(error) = self.blocked_error(id) {
             self.mark_failed(id, error.clone());
             return Err(error);
@@ -568,57 +1059,58 @@ impl CanonicalPluginManager {
             return Err(failure);
         }
         self.ensure_contributions(application, id)?;
-        match &manifest.runtime {
-            PluginRuntime::Declarative => Err(format!(
-                "声明式插件 {id} 的命令 {command_id} 没有可执行处理器"
-            )),
-            PluginRuntime::Wasm { .. } => {
-                self.log(id, "info", format!("execute command {command_id}"));
-                let execution = wasm_host::execute_component(
-                    application,
-                    &manifest,
-                    &package_dir,
-                    project_root,
-                    command_id,
-                );
-                match execution {
-                    Ok(execution) => {
-                        for entry in &execution.logs {
-                            self.log(id, &entry.level, entry.message.clone());
-                        }
-                        if let Some(fuel) = execution.fuel_consumed {
-                            self.log(id, "debug", format!("fuel consumed: {fuel}"));
-                        }
-                        let trapped = execution.result.as_ref().is_err_and(|error| {
-                            error.contains("instruction budget") || error.starts_with("wasm trap")
-                        });
-                        {
-                            let mut inner = self.inner.borrow_mut();
-                            if let Some(entry) = inner.runtime.get_mut(id) {
-                                entry.status = if trapped {
-                                    CanonicalPluginStatus::Failed
-                                } else {
-                                    CanonicalPluginStatus::Active
-                                };
-                                entry.last_error = execution.result.as_ref().err().cloned();
-                            }
-                        }
-                        execution.result
-                    }
-                    Err(error) => {
-                        self.mark_failed(id, error.clone());
-                        Err(error)
-                    }
+        Ok((manifest, package_dir))
+    }
+
+    fn apply_wasm_execution(
+        &self,
+        application: &Application,
+        id: &str,
+        execution: wasm_host::WasmExecution,
+    ) -> Result<String, String> {
+        for entry in &execution.logs {
+            self.log(id, &entry.level, entry.message.clone());
+            let message = format!("[{id}] {}", entry.message);
+            match entry.level.as_str() {
+                "error" => {
+                    let _ = application.logs().error("plugin", message);
+                }
+                "warn" | "warning" => {
+                    let _ = application.logs().warn("plugin", message);
+                }
+                "debug" | "trace" => {
+                    let _ = application.logs().debug("plugin", message);
+                }
+                _ => {
+                    let _ = application.logs().info("plugin", message);
                 }
             }
-            PluginRuntime::TrustedProcess { .. } => {
-                self.start_trusted_process(application, id)?;
-                Ok(format!("trusted process for {id} started"))
+        }
+        if let Some(fuel) = execution.fuel_consumed {
+            self.log(id, "debug", format!("fuel consumed: {fuel}"));
+        }
+        let failed = execution.result.as_ref().is_err_and(|error| {
+            error.contains("instruction budget")
+                || error.contains("cancelled")
+                || error.starts_with("wasm trap")
+        });
+        {
+            let mut inner = self.inner.borrow_mut();
+            if let Some(entry) = inner.runtime.get_mut(id) {
+                entry.pending = None;
+                entry.status = if failed {
+                    CanonicalPluginStatus::Failed
+                } else {
+                    CanonicalPluginStatus::Active
+                };
+                entry.last_error = execution.result.as_ref().err().cloned();
             }
         }
+        execution.result
     }
 
     fn start_trusted_process(&self, application: &Application, id: &str) -> Result<(), String> {
+        self.verify_package_integrity(id)?;
         if let Some(error) = self.blocked_error(id) {
             self.mark_failed(id, error.clone());
             return Err(error);
@@ -669,6 +1161,7 @@ impl CanonicalPluginManager {
     }
 
     pub fn summary(&self, application: &Application, id: &str) -> Option<CanonicalPluginSummary> {
+        self.poll_background(application);
         let manifest = self
             .inner
             .borrow()
@@ -677,7 +1170,7 @@ impl CanonicalPluginManager {
             .map(|record| record.manifest.clone())?;
         self.refresh_process(id);
         let enabled = self.enabled(application, id);
-        let (status, last_error, logs, pid) = {
+        let (status, last_error, logs, pid, busy) = {
             let inner = self.inner.borrow();
             let entry = inner.runtime.get(id);
             (
@@ -695,6 +1188,7 @@ impl CanonicalPluginManager {
                     })
                     .unwrap_or_default(),
                 entry.and_then(|entry| entry.process.as_ref().map(|process| process.pid)),
+                entry.is_some_and(|entry| entry.pending.is_some()),
             )
         };
         Some(CanonicalPluginSummary {
@@ -707,10 +1201,12 @@ impl CanonicalPluginManager {
             last_error,
             logs,
             pid,
+            busy,
         })
     }
 
     pub fn summaries(&self, application: &Application) -> Vec<CanonicalPluginSummary> {
+        self.poll_background(application);
         let ids: Vec<String> = self.inner.borrow().records.keys().cloned().collect();
         ids.iter()
             .filter_map(|id| self.summary(application, id))
@@ -794,12 +1290,35 @@ impl CanonicalPluginManager {
         self.inner.borrow().blocked.get(id).cloned()
     }
 
+    fn verify_package_integrity(&self, id: &str) -> Result<(), String> {
+        let (package_dir, expected) = {
+            let inner = self.inner.borrow();
+            let Some(record) = inner.records.get(id) else {
+                return Err(format!("插件 {id} 未安装"));
+            };
+            (inner.packages_dir.join(id), record.integrity.clone())
+        };
+        match integrity::verify_integrity(&package_dir, &expected) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                let message = format!("{id}: {error}");
+                {
+                    let mut inner = self.inner.borrow_mut();
+                    inner.blocked.insert(id.to_string(), message.clone());
+                }
+                self.mark_failed(id, message.clone());
+                Err(message)
+            }
+        }
+    }
+
     fn ensure_contributions(&self, application: &Application, id: &str) -> Result<(), String> {
+        self.verify_package_integrity(id)?;
         if let Some(error) = self.blocked_error(id) {
             self.mark_failed(id, error.clone());
             return Err(error);
         }
-        let (manifest, already) = {
+        let (manifest, package_dir, already) = {
             let inner = self.inner.borrow();
             let record = inner
                 .records
@@ -807,6 +1326,7 @@ impl CanonicalPluginManager {
                 .ok_or_else(|| format!("插件 {id} 未安装"))?;
             (
                 record.manifest.clone(),
+                inner.packages_dir.join(id),
                 inner
                     .runtime
                     .get(id)
@@ -822,7 +1342,7 @@ impl CanonicalPluginManager {
             manifest.name.clone(),
         )
         .with_description(manifest.description.clone());
-        let batch = build_contribution_batch(&manifest);
+        let batch = build_contribution_batch(&manifest, &package_dir);
         match application
             .contribution_pipeline()
             .apply(application, &owner, &batch)
@@ -852,6 +1372,9 @@ impl CanonicalPluginManager {
             record.manifest.clone()
         };
         if !self.enabled(application, id) {
+            return;
+        }
+        if self.verify_package_integrity(id).is_err() {
             return;
         }
         if let Some(error) = self.blocked_error(id) {
@@ -967,6 +1490,9 @@ impl CanonicalPluginManager {
                 return;
             };
             entry.status = CanonicalPluginStatus::Stopped;
+            if let Some(pending) = entry.pending.take() {
+                pending.cancel.store(true, Ordering::SeqCst);
+            }
             (entry.process.take(), entry.receipt.take())
         };
         if let Some(mut process) = process {
@@ -1066,6 +1592,56 @@ impl CanonicalPluginManager {
     }
 }
 
+fn load_trusted_publishers(path: &Path) -> BTreeMap<String, String> {
+    let Ok(text) = fs::read_to_string(path) else {
+        return BTreeMap::new();
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return BTreeMap::new();
+    };
+    let Some(map) = value.get("publishers").and_then(|value| value.as_object()) else {
+        return BTreeMap::new();
+    };
+    map.iter()
+        .filter_map(|(publisher, key)| {
+            let key = key.as_str()?.trim();
+            keyide_plugin_signing::validate_public_key(key).ok()?;
+            Some((publisher.clone(), key.to_string()))
+        })
+        .collect()
+}
+
+fn safe_repository_package_path(path: &str) -> Result<PathBuf, String> {
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.contains('\\')
+        || path.contains(':')
+        || path
+            .split('/')
+            .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+    {
+        return Err(format!("仓库包路径不安全: `{path}`"));
+    }
+    Ok(PathBuf::from(path))
+}
+
+fn verify_repository_entry_signature(
+    public_key_b64: &str,
+    entry: &RepositoryEntry,
+    bytes: &[u8],
+) -> Result<(), String> {
+    let signature = &entry.signature;
+    if signature.plugin_id != entry.id
+        || signature.version != entry.version
+        || signature.publisher != entry.publisher
+        || !signature.package_sha256.eq_ignore_ascii_case(&entry.sha256)
+    {
+        return Err(format!("仓库条目 {} 的签名元数据不一致", entry.id));
+    }
+    keyide_plugin_signing::verify_package_signature(public_key_b64, bytes, signature)
+        .map_err(|error| format!("仓库包 {} 签名校验失败: {error}", entry.id))
+}
+
 fn load_state(inner: &mut Inner) {
     let text = match fs::read_to_string(&inner.state_path) {
         Ok(text) => text,
@@ -1088,14 +1664,17 @@ fn load_state(inner: &mut Inner) {
             return;
         }
     };
-    if file.schema_version != STATE_VERSION {
+    if file.schema_version != 1 && file.schema_version != STATE_VERSION {
         inner.state_error = Some(format!(
             "不支持的插件状态版本 {}（需要 {STATE_VERSION}）",
             file.schema_version
         ));
         return;
     }
-    for record in file.plugins {
+    if file.schema_version < STATE_VERSION {
+        inner.needs_state_migration = true;
+    }
+    for mut record in file.plugins {
         let id = record.manifest.id.clone();
         let mut problems = Vec::new();
         if let Err(error) = check_compatibility(&record.manifest, HOST_CONTRACT) {
@@ -1112,6 +1691,19 @@ fn load_state(inner: &mut Inner) {
         let package_dir = inner.packages_dir.join(&id);
         if !package_dir.join(MANIFEST_FILE_NAME).is_file() {
             problems.push(format!("插件包目录缺少 {MANIFEST_FILE_NAME}"));
+        } else if record.integrity.is_locked() {
+            if let Err(error) = integrity::verify_integrity(&package_dir, &record.integrity) {
+                problems.push(error);
+            }
+        } else {
+            // v1 状态没有完整性基线：以当前已安装目录建立基线并迁移到 v2。
+            match integrity::compute_integrity(&package_dir) {
+                Ok(value) => {
+                    record.integrity = value;
+                    inner.needs_state_migration = true;
+                }
+                Err(error) => problems.push(format!("无法建立完整性基线: {error}")),
+            }
         }
         if !problems.is_empty() {
             let message = format!("{id}: {}", problems.join("; "));
@@ -1128,7 +1720,6 @@ fn load_state(inner: &mut Inner) {
         }
     }
 }
-
 fn executable_summary(manifest: &PluginManifest) -> Vec<String> {
     let mut executables = Vec::new();
     if let PluginRuntime::TrustedProcess { program, args, .. } = &manifest.runtime {

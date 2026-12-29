@@ -59,7 +59,7 @@
     经统一贡献管线注册/撤回；旧 `config/extensions/*.json` Extension Host 保持兼容。
   - **P1-7**：`declarative-todo.json` 打包/目录安装后命令进入动作搜索、设置 schema 出现在设置页、`.todo` 解析为 `todo-notes`
     与 file type；禁用/卸载撤回贡献（平台 + 组合根 UI 测试覆盖）。
-  - **P1-8**：真实 Wasm component（fixture 83 KB）在 Wasmtime 48 组件宿主执行：允许根文件读取成功、根外读取拒绝、
+  - **P1-8**：真实 Wasm component（fixture 约 82 KiB，Phase 2 由 SDK 重新构建）在 Wasmtime 48 组件宿主执行：允许根文件读取成功、根外读取拒绝、
     未授权网络拒绝、日志进入应用日志、无限循环因 fuel 触发 trap 并标记 Failed、trap 不影响 IDE；
     `wasm-analyzer-guest` 为可重建源码。
   - **P1-9**：`trusted_process` 经显式确认后启动（匹配 `process` 权限，缺失则清单拒绝）；停止/禁用/卸载终止进程；

@@ -67,7 +67,7 @@ cargo run -p keyide-plugin-cli -- pack <plugin-dir> -o <output.keyplugin>
 - 打包前重新读取并校验清单，再按包规则校验；任何错误都不会留下半成品：先写同目录临时文件，成功后原子重命名。
 - 清单条目排在最前，其余文件按路径字典序写入。
 - **不会过滤密钥/凭证文件**：不要把私钥、token 或本机临时文件放进插件目录。
-- **当前 pack 不生成签名**；签名与发布者验证属于后续安装/发布阶段。
+- **`pack` 不自动生成签名**；使用 `keyide-plugin sign <package> --key-file <private>` 生成 `<package>.sig`，安装器/`verify` 按受信任发布者公钥校验。
 
 ### 脚手架
 
@@ -77,7 +77,7 @@ cargo run -p keyide-plugin-cli -- scaffold ./my-plugin --id com.example.demo --n
 ```
 
 - 默认生成声明式插件：`keyide-plugin.json` 包含一个命令、一个设置项；生成后可直接 `pack`。
-- `--wasm` 生成 Wasm 清单（`runtime.component = plugin.wasm`）；需要自行放入真实的 `plugin.wasm` 后再 `pack`。
+- `--wasm` 生成 Wasm 清单、可构建的 `Cargo.toml`/`src/lib.rs`（使用随附 `sdk/`）与 README；构建后复制 `plugin.wasm` 到插件根目录再 `pack`。
 - `scaffold` 只在目标目录不存在或为空时写入，不覆盖已有项目。
 
 ## 安装器集成（Phase 1 已实现）
@@ -89,10 +89,14 @@ cargo run -p keyide-plugin-cli -- scaffold ./my-plugin --id com.example.demo --n
   通过后才重命名到 `<config_dir>/plugin-manager/packages/<id>`；`..`/绝对路径/符号链接不会写出。
 - 升级：先校验新包并备份旧包；确认后替换包并应用新贡献，应用失败回滚到旧包与旧记录；旧包在新包确认前保持可用。
 - 卸载：删除 `packages/<id>` 与 `cache/<id>`，保留 `data/<id>` 与用户设置；撤回贡献。
-- 状态文件：`<config_dir>/plugin-manager/state.json`（`schema_version: 1`，记录清单与已授权权限）。
-  加载时重新校验清单与权限；不符合的记录不激活，避免绕过安装确认。
+- 状态文件：`<config_dir>/plugin-manager/state.json`（`schema_version: 2`，记录清单、已授权权限与
+  逐文件/聚合 SHA-256 完整性基线）；加载、执行与启动前重新校验完整性，篡改文件被阻止并标记失败。
+- 签名：`.keyplugin` 可带 `<package>.sig`（Ed25519 `PackageSignature` JSON）；受信任发布者公钥保存在
+  `<config_dir>/plugin-manager/trusted-publishers.json`。签名绑定插件 id/version/publisher 与包 SHA-256。
+- 仓库索引：`index.json` + `index.json.sig`（Ed25519 签名覆盖索引原始字节）；条目记录包路径、大小、SHA-256
+  与包签名。管理器验证索引和包后生成安装/升级计划，确认时再次校验包摘要。
 
 ## 尚未包含（后续阶段）
 
-- 包签名、发布者身份验证、包哈希锁定、市场分发/远程更新。
+- 远程 HTTP 仓库拉取/定时自动更新/市场分发；受信任发布者设置页。
 - 规范插件与旧 Extension Host 运行时之间的互操作（两者并行兼容，共享贡献管线）。

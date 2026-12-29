@@ -6,14 +6,15 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Component as PathComponent, Path, PathBuf};
-use std::sync::{LazyLock, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::Duration;
 
 use keyide_plugin_api::{
     PermissionConstraints, PermissionName, PluginManifest, PluginPermission, PluginRuntime,
 };
 use wasmtime::component::{Component as WasmComponent, Linker, ResourceTable};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
+use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::application::Application;
@@ -242,8 +243,44 @@ fn engine() -> &'static Engine {
     ENGINE.get_or_init(|| {
         let mut config = Config::new();
         config.consume_fuel(true);
+        config.epoch_interruption(true);
         Engine::new(&config).expect("Wasmtime engine configuration must be valid")
     })
+}
+
+fn ensure_epoch_ticker() {
+    static TICKER: OnceLock<()> = OnceLock::new();
+    TICKER.get_or_init(|| {
+        let engine = engine();
+        let _ = std::thread::Builder::new()
+            .name("keyide-wasm-epoch".to_string())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(Duration::from_millis(5));
+                    engine.increment_epoch();
+                }
+            });
+    });
+}
+
+fn forward_logs(application: &Application, manifest: &PluginManifest, logs: &[WasmLogEntry]) {
+    for entry in logs {
+        let message = format!("[{}] {}", manifest.id, entry.message);
+        match entry.level.as_str() {
+            "error" => {
+                let _ = application.logs().error("plugin", message);
+            }
+            "warn" | "warning" => {
+                let _ = application.logs().warn("plugin", message);
+            }
+            "debug" | "trace" => {
+                let _ = application.logs().debug("plugin", message);
+            }
+            _ => {
+                let _ = application.logs().info("plugin", message);
+            }
+        }
+    }
 }
 
 impl keyide::plugin::host::Host for HostState {
@@ -309,8 +346,7 @@ pub fn validate_component(manifest: &PluginManifest, package_root: &Path) -> Res
     compiled_component(&path).map(|_| ())
 }
 
-/// 执行一次组件导出的 `run(command)`。函数返回宿主 trap/编译错误时用 `Err`；
-/// 组件自身返回的错误保留在 [`WasmExecution::result`] 中。
+/// 执行一次组件导出的 `run(command)`，并把插件日志转发到应用日志。
 pub fn execute_component(
     application: &Application,
     manifest: &PluginManifest,
@@ -318,9 +354,37 @@ pub fn execute_component(
     project_root: Option<&Path>,
     command: &str,
 ) -> Result<WasmExecution, String> {
+    let execution = execute_component_cancellable(
+        manifest,
+        package_root,
+        project_root,
+        command,
+        Arc::new(AtomicBool::new(false)),
+    )?;
+    forward_logs(application, manifest, &execution.logs);
+    Ok(execution)
+}
+
+/// 在独立工作线程中执行的纯组件调用：不持有 `Application`，支持取消标志。
+/// 取消标志由 epoch 回调在指令边界检查，循环调用宿主或纯计算均可中断。
+pub fn execute_component_cancellable(
+    manifest: &PluginManifest,
+    package_root: &Path,
+    project_root: Option<&Path>,
+    command: &str,
+    cancel: Arc<AtomicBool>,
+) -> Result<WasmExecution, String> {
     let PluginRuntime::Wasm { component } = &manifest.runtime else {
         return Err("manifest runtime is not wasm".to_string());
     };
+    if cancel.load(Ordering::SeqCst) {
+        return Ok(WasmExecution {
+            result: Err("wasm execution cancelled".to_string()),
+            logs: Vec::new(),
+            fuel_consumed: None,
+        });
+    }
+    ensure_epoch_ticker();
     let component_path = package_root.join(component.trim_start_matches("./").replace('\\', "/"));
     let engine = engine();
     let component = compiled_component(&component_path)?;
@@ -347,13 +411,26 @@ pub fn execute_component(
     store
         .set_fuel(MAX_FUEL)
         .map_err(|error| format!("failed to configure fuel: {error}"))?;
+    let callback_cancel = cancel.clone();
+    store.epoch_deadline_callback(move |_| {
+        if callback_cancel.load(Ordering::SeqCst) {
+            Err(wasmtime::Error::msg("wasm execution cancelled"))
+        } else {
+            Ok(UpdateDeadline::Continue(1))
+        }
+    });
+    store.set_epoch_deadline(1);
     let bindings = Plugin::instantiate(&mut store, &component, &linker)
         .map_err(|error| format!("failed to instantiate Wasm plugin: {error}"))?;
     let result = match bindings.call_run(&mut store, command) {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(error)) => Err(format!("plugin error: {error}")),
         Err(error) => {
-            let message = if error.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) {
+            let message = if cancel.load(Ordering::SeqCst)
+                || error.to_string().contains("wasm execution cancelled")
+            {
+                "wasm execution cancelled".to_string()
+            } else if error.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) {
                 "wasm execution exceeded the instruction budget".to_string()
             } else {
                 format!("wasm trap: {error}")
@@ -365,31 +442,12 @@ pub fn execute_component(
         .get_fuel()
         .ok()
         .map(|remaining| MAX_FUEL.saturating_sub(remaining));
-    let logs = store.data().logs.clone();
-    for entry in &logs {
-        let message = format!("[{}] {}", manifest.id, entry.message);
-        match entry.level.as_str() {
-            "error" => {
-                let _ = application.logs().error("plugin", message);
-            }
-            "warn" | "warning" => {
-                let _ = application.logs().warn("plugin", message);
-            }
-            "debug" | "trace" => {
-                let _ = application.logs().debug("plugin", message);
-            }
-            _ => {
-                let _ = application.logs().info("plugin", message);
-            }
-        }
-    }
     Ok(WasmExecution {
         result,
-        logs,
+        logs: store.data().logs.clone(),
         fuel_consumed,
     })
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

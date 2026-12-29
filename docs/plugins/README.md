@@ -1,8 +1,8 @@
 # KeyIDE 第三方插件开放生态
 
-本目录是第三方开放插件平台的设计、契约、工具链与运行时入口。Phase 0（公开契约与安全边界冻结）已完成；
-Phase 1（原生插件平台 MVP）已实现本地安装/升级/卸载、权限授权界面、声明式贡献适配、Wasm 组件宿主与受信任进程生命周期。
-插件市场、包签名/发布者验证、OpenIDEA / VS Code 兼容层仍不在当前范围。
+本目录是第三方开放插件平台的设计、契约、工具链与运行时入口。Phase 0（公开契约与安全边界冻结）与
+Phase 1（原生插件平台 MVP）已完成；Phase 2 已完成运行时加固、官方 SDK、语言服务/调试适配器包内路径解析、
+包签名/仓库索引/更新检查与统一插件目录。远程市场/自动更新调度、OpenIDEA / VS Code 兼容层仍不在当前范围。
 
 ## 当前交付
 
@@ -15,7 +15,12 @@ Phase 1（原生插件平台 MVP）已实现本地安装/升级/卸载、权限�
 | 安全模型 | [security-model.md](security-model.md) | 能力权限、约束、安装授权、升级与运行时隔离的实际边界 |
 | 版本策略 | [api-versioning.md](api-versioning.md) | 清单版本、API 主版本、插件 SemVer 与依赖区间 |
 | Phase 1 验收 | [phase-1-acceptance.md](phase-1-acceptance.md) | P1-1…P1-12 实现与验证记录 |
-| 统一 CLI | `tools/keyide-plugin-cli`（`keyide-plugin`） | `validate`（清单/目录/`.keyplugin`）、`pack`、`scaffold` |
+| Phase 2 验收 | [phase-2-acceptance.md](phase-2-acceptance.md) | P2 运行时加固、SDK、签名/仓库与目录统一记录 |
+| SDK 文档 | [sdk.md](sdk.md) | Wasm guest API、构建与脚手架说明 |
+| 旧 Extension Host 迁移 | [migration.md](migration.md) | JSON-RPC 清单到规范清单的对照与步骤 |
+| 统一 CLI | `tools/keyide-plugin-cli`（`keyide-plugin`） | `validate`（清单/目录/`.keyplugin`）、`pack`、`scaffold`、`keygen`、`sign`、`verify`、`repo` |
+| 官方 SDK | `foundation/plugin-sdk` | `keyide-plugin-sdk`：WIT 绑定、`Plugin` trait、`export_plugin!`、日志/文件/HTTP 宿主调用 |
+| 包签名/仓库 | `foundation/plugin-signing` | Ed25519 包签名、`.keyplugin.sig`、`RepositoryIndex` 与索引签名 |
 | 包格式 | [package-format.md](package-format.md) | `.keyplugin` ZIP 布局、限额、路径安全、安装器集成 |
 | 规范插件管理器 | `platform/src/extension_host/canonical` | 登记/安装/升级/卸载/启停、权限差异、依赖诊断、状态与日志 |
 | Wasm 宿主 | `platform/src/extension_host/wasm_host.rs`、`platform/wit/plugin.wit` | Wasmtime 组件宿主：fuel/内存/实例上限、文件/网络权限代理、日志 |
@@ -29,6 +34,11 @@ cargo run -p keyide-plugin-cli -- validate docs/plugins/examples/wasm-analyzer.j
 cargo run -p keyide-plugin-cli -- validate docs/plugins/examples/trusted-process.json
 cargo run -p keyide-plugin-cli -- scaffold ./my-plugin --id com.example.demo --name "Demo Plugin"
 cargo run -p keyide-plugin-cli -- pack ./my-plugin -o demo.keyplugin
+cargo run -p keyide-plugin-cli -- scaffold ./demo-wasm --id com.example.demo --name "Demo" --wasm
+cargo run -p keyide-plugin-cli -- keygen --private-out plugin.key --public-out plugin.pub
+cargo run -p keyide-plugin-cli -- sign demo.keyplugin --key-file plugin.key
+cargo run -p keyide-plugin-cli -- verify demo.keyplugin --public-key plugin.pub
+cargo run -p keyide-plugin-cli -- repo ./packages -o index.json --key-file plugin.key
 ```
 
 成功输出形如：
@@ -52,11 +62,11 @@ OK com.example.todo 0.1.0 [declarative] api=1 manifest=1 permissions=3 commands=
 
 - **声明式**：`examples/declarative-todo.json` 可作为清单用 CLI `validate`/`pack`，或复制为插件目录的 `keyide-plugin.json` 后直接安装；贡献命令 `todo.scan`、设置 `todo.markers` / `todo.mode`、
   语言 `todo-notes` 与 `.todo` 文件类型。安装后命令进入动作搜索，设置页出现 schema 页，`.todo` 可被识别；禁用/卸载后撤回。
-- **Wasm**：`examples/wasm-analyzer-guest` 是真实组件源码（Rust + `wit-bindgen`，目标 `wasm32-wasip2`）；
+- **Wasm**：`examples/wasm-analyzer-guest` 是真实组件源码（基于 `keyide-plugin-sdk`，目标 `wasm32-wasip2`）；
   `platform/tests/fixtures/plugin.wasm` 是构建产物。把 `examples/wasm-analyzer.json` 复制为插件目录的 `keyide-plugin.json`
   并放入 `plugin.wasm`（或使用 fixture）即可打包/安装。运行需先安装依赖 `com.example.todo`。
   组件命令 `analyzer.run` 读取允许的工作区文件并记录日志；越权文件/网络请求返回 `permission denied`；
-  无限循环由 fuel 上限中断；trap 只标记该插件失败。
+  命令在后台线程执行，无限循环由 fuel 上限中断，`analyzer.wait` 可取消；trap 只标记该插件失败。
 - **受信任进程**：`examples/trusted-process.json` 展示进程权限与 `./bin/...` 相对程序声明；安装授权后启动，
   日志与退出原因显示在详情卡，停止/禁用/卸载会终止进程。
 
@@ -65,7 +75,7 @@ OK com.example.todo 0.1.0 [declarative] api=1 manifest=1 permissions=3 commands=
 - 不改变现有 Extension Host 加载链路：旧的 `config/extensions/*.json`（v1/v2 JSON-RPC 协议）仍由
   `keyide_platform::extension_host` 内部加载；它是**内部迁移输入**，不是公开 SDK。规范插件通过
   `CanonicalPluginManager` 接入同一贡献管线 `ContributionPipeline`。
-- 不提供插件市场、远程更新、包签名/发布者身份验证、包哈希锁定。
+- 不提供远程插件市场、定时自动更新调度、受信任发布者设置页；签名与仓库当前使用本地文件/索引流程。
 - 不提供 OpenIDEA / VS Code 适配层、WebView/TreeView 插件 API、secrets API。
-- Wasm 命令当前在调用线程同步执行，但受 fuel（1,500,000）/内存（64 MiB）/实例（8）与 5s HTTP 超时限制；
-  已编译组件按内容哈希缓存，无限循环在毫秒级中断（见验收记录）。独立后台执行/进程级隔离留待后续阶段。
+- Wasm 命令在后台工作线程执行并支持取消，仍受 fuel（1,500,000）/内存（64 MiB）/实例（8）与 5s HTTP 超时限制；
+  已编译组件按内容哈希缓存，无限循环在毫秒级中断；同一插件同时只运行一个命令。

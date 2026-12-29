@@ -10,6 +10,7 @@ pub use keyide_base::{
     bus, credentials, disposer, json_transport, paths, regex_support, runtime, services, version,
 };
 pub use keyide_plugin_api as plugin_api;
+pub use keyide_plugin_signing as plugin_signing;
 pub use keyide_settings as settings;
 pub use keyide_settings::product_settings_key_prefix;
 pub use keyide_tasks::tasks;

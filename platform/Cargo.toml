@@ -14,6 +14,7 @@ keyide-base = { path = "../foundation/base" }
 keyide-tasks = { path = "../foundation/tasks" }
 keyide-settings = { path = "../foundation/settings" }
 keyide-plugin-api = { path = "../foundation/plugin-api" }
+keyide-plugin-signing = { path = "../foundation/plugin-signing" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # JSON Schema: Draft 4/6/7/2019-09/2020-12 validation and local $ref resolution.

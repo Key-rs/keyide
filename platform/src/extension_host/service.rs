@@ -362,8 +362,19 @@ impl ExtensionHostService {
     /// 统一插件目录：Application 已装载的内置描述符 + 本服务登记的运行时描述符。
     /// 插件管理/必需插件等所有消费方共用这一份投影，不再各自拼接两份目录。
     pub fn unified_catalog(&self, application: &Application) -> crate::plugin::PluginCatalog {
-        let runtime_descriptors = self.descriptors();
-        Self::catalog_with_runtime(application, &runtime_descriptors)
+        let canonical = application.canonical_plugins().catalog_descriptors();
+        let canonical_ids: BTreeSet<crate::plugin::PluginId> =
+            canonical.iter().map(|descriptor| descriptor.id).collect();
+        let runtime_descriptors: Vec<RuntimePluginDescriptor> = self
+            .descriptors()
+            .into_iter()
+            .filter(|descriptor| {
+                !canonical_ids.contains(&crate::plugin::PluginId::interned(&descriptor.id))
+            })
+            .collect();
+        let mut catalog = Self::catalog_with_runtime(application, &runtime_descriptors);
+        catalog.add_runtime(canonical);
+        catalog
     }
 
     fn catalog_with_runtime(

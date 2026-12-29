@@ -43,6 +43,8 @@ impl TrustedProcessHandle {
         let mut command = Command::new(&executable);
         command
             .args(args)
+            .env_clear()
+            .envs(inherited_env())
             .envs(env.iter())
             .current_dir(&cwd)
             .stdin(Stdio::null())
@@ -92,7 +94,7 @@ impl TrustedProcessHandle {
         if let Some(reason) = self.try_wait() {
             return reason;
         }
-        let _ = self.child.kill();
+        terminate_process_tree(&mut self.child);
         match self.child.wait() {
             Ok(status) => format!(
                 "stopped ({})",
@@ -109,10 +111,55 @@ impl TrustedProcessHandle {
 impl Drop for TrustedProcessHandle {
     fn drop(&mut self) {
         if self.child.try_wait().ok().flatten().is_none() {
-            let _ = self.child.kill();
+            terminate_process_tree(&mut self.child);
             let _ = self.child.wait();
         }
     }
+}
+
+fn inherited_env() -> Vec<(String, String)> {
+    #[cfg(windows)]
+    const ALLOWED: &[&str] = &[
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "WINDIR",
+        "TEMP",
+        "TMP",
+        "COMSPEC",
+        "USERPROFILE",
+        "HOME",
+        "USERNAME",
+        "APPDATA",
+        "LOCALAPPDATA",
+    ];
+    #[cfg(not(windows))]
+    const ALLOWED: &[&str] = &["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "USER"];
+    std::env::vars()
+        .filter(|(key, _)| {
+            let upper = key.to_ascii_uppercase();
+            ALLOWED.iter().any(|allowed| *allowed == upper)
+        })
+        .collect()
+}
+
+#[cfg(windows)]
+fn terminate_process_tree(child: &mut Child) {
+    use std::os::windows::process::CommandExt as _;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let _ = Command::new("taskkill")
+        .args(["/PID", &child.id().to_string(), "/T", "/F"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+    let _ = child.kill();
+}
+
+#[cfg(not(windows))]
+fn terminate_process_tree(child: &mut Child) {
+    let _ = child.kill();
 }
 
 fn resolve_program(package_dir: &Path, program: &str) -> Result<std::path::PathBuf, String> {
