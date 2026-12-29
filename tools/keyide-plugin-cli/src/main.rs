@@ -6,6 +6,8 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
+mod migrate;
+
 use keyide_plugin_api::{
     CommandPlace, CommandToggle, MANIFEST_FILE_NAME, MAX_MANIFEST_BYTES, ManifestError,
     PACKAGE_EXTENSION, PackageEntry, PackageLimits, PackageViolation, PermissionName,
@@ -30,6 +32,7 @@ Usage:
   keyide-plugin sign <package.keyplugin> --key-file <file> [--signature-out <path>]
   keyide-plugin verify <package.keyplugin> [--signature <path>] --public-key <b64|file>
   keyide-plugin repo <dir> -o <index.json> --key-file <file> [--signature-out <path>]
+  keyide-plugin migrate <legacy-extension.json> -o <plugin-dir>
   keyide-plugin <manifest.json | plugin-dir>...     (same as validate)
 
 Validate manifest v1 / plugin API v1, pack a .keyplugin archive, create
@@ -53,6 +56,7 @@ fn main() -> ExitCode {
         "sign" => sign_command(&args[1..]),
         "verify" => verify_command(&args[1..]),
         "repo" => repo_command(&args[1..]),
+        "migrate" => migrate::run(&args[1..]).map_err(CliError::Failure),
         value if value.starts_with('-') => Err(CliError::Usage(format!("Unknown option: {value}"))),
         _ => validate_command(&args),
     };

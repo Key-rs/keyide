@@ -22,7 +22,7 @@ mod tests;
 
 pub use canonical::{
     CanonicalPluginManager, CanonicalPluginStatus, CanonicalPluginSummary, DependencyDiagnostic,
-    InstallPlan, PluginLogEntry,
+    InstallPlan, PluginLogEntry, RepositoryUpdate,
 };
 pub use client::{ExtensionHostClient, HostError, HostEvent, HostEventStream, HostFuture};
 pub use manifest::{

@@ -12,6 +12,8 @@ use super::{PluginLogEntry, push_log_shared};
 pub struct TrustedProcessHandle {
     child: Child,
     pub pid: u32,
+    #[cfg(windows)]
+    job: Option<JobObject>,
 }
 
 impl TrustedProcessHandle {
@@ -56,6 +58,22 @@ impl TrustedProcessHandle {
                 executable.display()
             )
         })?;
+        #[cfg(windows)]
+        let job = match JobObject::create() {
+            Ok(job) => match job.assign(&child) {
+                Ok(()) => Some(job),
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(error);
+                }
+            },
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        };
         let pid = child.id();
         push_log_shared(
             &logs,
@@ -74,7 +92,12 @@ impl TrustedProcessHandle {
         if let Some(stderr) = child.stderr.take() {
             spawn_reader("stderr", stderr, logs);
         }
-        Ok(Self { child, pid })
+        Ok(Self {
+            child,
+            pid,
+            #[cfg(windows)]
+            job,
+        })
     }
 
     /// 非阻塞探测退出；返回 `Some("exit code ...")` 时进程已结束。
@@ -94,7 +117,7 @@ impl TrustedProcessHandle {
         if let Some(reason) = self.try_wait() {
             return reason;
         }
-        terminate_process_tree(&mut self.child);
+        self.terminate_process_tree();
         match self.child.wait() {
             Ok(status) => format!(
                 "stopped ({})",
@@ -108,11 +131,93 @@ impl TrustedProcessHandle {
     }
 }
 
+impl TrustedProcessHandle {
+    fn terminate_process_tree(&mut self) {
+        #[cfg(windows)]
+        {
+            if let Some(job) = self.job.take() {
+                let _ = job.terminate();
+            } else {
+                taskkill_process_tree(self.pid);
+            }
+        }
+        let _ = self.child.kill();
+    }
+}
+
 impl Drop for TrustedProcessHandle {
     fn drop(&mut self) {
         if self.child.try_wait().ok().flatten().is_none() {
-            terminate_process_tree(&mut self.child);
+            self.terminate_process_tree();
             let _ = self.child.wait();
+        }
+    }
+}
+
+#[cfg(windows)]
+struct JobObject {
+    handle: windows_sys::Win32::Foundation::HANDLE,
+}
+
+#[cfg(windows)]
+impl JobObject {
+    fn create() -> Result<Self, String> {
+        use windows_sys::Win32::System::JobObjects::{
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JobObjectExtendedLimitInformation, SetInformationJobObject,
+        };
+        unsafe {
+            let handle = windows_sys::Win32::System::JobObjects::CreateJobObjectW(
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+            if handle.is_null() {
+                return Err("cannot create Windows Job Object for trusted process".to_string());
+            }
+            let mut information: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            information.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok = SetInformationJobObject(
+                handle,
+                JobObjectExtendedLimitInformation,
+                &information as *const _ as *const std::ffi::c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            if ok == 0 {
+                windows_sys::Win32::Foundation::CloseHandle(handle);
+                return Err("cannot configure Windows Job Object for trusted process".to_string());
+            }
+            Ok(Self { handle })
+        }
+    }
+
+    fn assign(&self, child: &Child) -> Result<(), String> {
+        use std::os::windows::io::AsRawHandle as _;
+        let process = child.as_raw_handle();
+        let ok = unsafe {
+            windows_sys::Win32::System::JobObjects::AssignProcessToJobObject(self.handle, process)
+        };
+        if ok == 0 {
+            return Err("cannot assign trusted process to Windows Job Object".to_string());
+        }
+        Ok(())
+    }
+
+    fn terminate(&self) -> Result<(), String> {
+        let ok =
+            unsafe { windows_sys::Win32::System::JobObjects::TerminateJobObject(self.handle, 1) };
+        if ok == 0 {
+            Err("cannot terminate Windows Job Object".to_string())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for JobObject {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.handle);
         }
     }
 }
@@ -144,22 +249,16 @@ fn inherited_env() -> Vec<(String, String)> {
 }
 
 #[cfg(windows)]
-fn terminate_process_tree(child: &mut Child) {
+fn taskkill_process_tree(pid: u32) {
     use std::os::windows::process::CommandExt as _;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let _ = Command::new("taskkill")
-        .args(["/PID", &child.id().to_string(), "/T", "/F"])
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .status();
-    let _ = child.kill();
-}
-
-#[cfg(not(windows))]
-fn terminate_process_tree(child: &mut Child) {
-    let _ = child.kill();
 }
 
 fn resolve_program(package_dir: &Path, program: &str) -> Result<std::path::PathBuf, String> {

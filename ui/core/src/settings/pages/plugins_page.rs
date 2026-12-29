@@ -15,7 +15,8 @@ use crate::api::kit::{
 };
 use keyide_platform::application::Application;
 use keyide_platform::extension_host::{
-    CanonicalPluginStatus, CanonicalPluginSummary, HostStatus, InstallPlan, RuntimePluginDescriptor,
+    CanonicalPluginStatus, CanonicalPluginSummary, HostStatus, InstallPlan, RepositoryUpdate,
+    RuntimePluginDescriptor,
 };
 use keyide_platform::plugin::{CatalogDescriptor, PluginId, PluginOrigin};
 
@@ -63,8 +64,14 @@ pub(super) struct PluginsPage {
     application: Option<Application>,
     search: Entity<InputState>,
     install_path: Entity<InputState>,
+    publisher_name: Entity<InputState>,
+    publisher_key: Entity<InputState>,
+    repository_path: Entity<InputState>,
     pending_install: Option<InstallPlan>,
     install_error: Option<String>,
+    manage_open: bool,
+    manage_message: Option<String>,
+    repository_updates: Vec<RepositoryUpdate>,
     selection: Option<&'static str>,
     filter: StatusFilter,
     filter_open: bool,
@@ -72,6 +79,9 @@ pub(super) struct PluginsPage {
     pending_enabled: BTreeMap<&'static str, bool>,
     _search_subscription: Subscription,
     _install_subscription: Subscription,
+    _publisher_name_subscription: Subscription,
+    _publisher_key_subscription: Subscription,
+    _repository_subscription: Subscription,
 }
 
 pub(super) fn init_page(
@@ -95,12 +105,48 @@ pub(super) fn init_page(
                 cx.notify();
             }
         });
+        let publisher_name = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(super::tr(cx, "keyide.plugins.manage.publisher_name"))
+        });
+        let publisher_name_subscription =
+            cx.subscribe(&publisher_name, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
+        let publisher_key = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(super::tr(cx, "keyide.plugins.manage.publisher_key"))
+        });
+        let publisher_key_subscription =
+            cx.subscribe(&publisher_key, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
+        let repository_path = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(super::tr(cx, "keyide.plugins.manage.repository"))
+        });
+        let repository_subscription =
+            cx.subscribe(&repository_path, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
         PluginsPage {
             application: init.application.clone(),
             search,
             install_path,
+            publisher_name,
+            publisher_key,
+            repository_path,
             pending_install: None,
             install_error: None,
+            manage_open: false,
+            manage_message: None,
+            repository_updates: Vec::new(),
             selection: None,
             filter: StatusFilter::All,
             filter_open: false,
@@ -108,6 +154,9 @@ pub(super) fn init_page(
             pending_enabled: BTreeMap::new(),
             _search_subscription: search_subscription,
             _install_subscription: install_subscription,
+            _publisher_name_subscription: publisher_name_subscription,
+            _publisher_key_subscription: publisher_key_subscription,
+            _repository_subscription: repository_subscription,
         }
     })
 }
@@ -624,12 +673,7 @@ impl OwnedPageState for PluginsPage {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(install_bar(
-                        s,
-                        &self.install_path,
-                        self.install_error.as_deref(),
-                        cx,
-                    ))
+                    .child(self.install_panel(s, cx))
                     .child(details.unwrap_or_else(|| {
                         div()
                             .id("settings-plugins-no-match")
@@ -642,62 +686,78 @@ impl OwnedPageState for PluginsPage {
     }
 }
 
-fn install_bar(
-    s: &Settings,
-    install_path: &Entity<InputState>,
-    error: Option<&str>,
-    cx: &mut Context<PluginsPage>,
-) -> AnyElement {
-    let input = Input::new(install_path)
-        .aria_label(super::tr(cx, "keyide.plugins.install.path"))
-        .cleanable(true)
-        .focus_bordered(false)
-        .w_full()
-        .bg(s.input_bg)
-        .border_color(s.input_border)
-        .rounded(px(4.))
-        .text_size(px(12.))
-        .text_color(s.text);
-    div()
-        .id("settings-plugins-install-bar")
-        .test_support()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(input)
-        .child(host_button(
-            s,
-            SharedString::from("settings-plugins-install-button"),
-            super::tr(cx, "keyide.plugins.install.button"),
-            |state, app| {
-                let raw = state.install_path.read(app).value().trim().to_string();
-                let Some(application) = state.application.clone() else {
-                    state.install_error = Some("没有应用内核，无法安装插件".to_string());
-                    return;
-                };
-                if raw.is_empty() {
-                    state.install_error = Some(
-                        tr_bundle(app, BUNDLE, "keyide.plugins.install.path_required").to_string(),
-                    );
-                    return;
-                }
-                match application
-                    .canonical_plugins()
-                    .prepare_install(&application, Path::new(&raw))
-                {
-                    Ok(plan) => {
-                        state.pending_install = Some(plan);
-                        state.install_error = None;
-                    }
-                    Err(error) => {
-                        state.install_error = Some(error);
-                    }
-                }
-            },
-            cx,
-        ))
-        .when_some(error, |bar, error| {
-            bar.child(
+impl PluginsPage {
+    fn install_panel(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let input = Input::new(&self.install_path)
+            .aria_label(super::tr(cx, "keyide.plugins.install.path"))
+            .cleanable(true)
+            .focus_bordered(false)
+            .w_full()
+            .bg(s.input_bg)
+            .border_color(s.input_border)
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(s.text);
+        let toggle_label = if self.manage_open {
+            super::tr(cx, "keyide.plugins.manage.hide")
+        } else {
+            super::tr(cx, "keyide.plugins.manage.show")
+        };
+        let mut bar = div()
+            .id("settings-plugins-install-bar")
+            .test_support()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(input)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .child(host_button(
+                        s,
+                        SharedString::from("settings-plugins-install-button"),
+                        super::tr(cx, "keyide.plugins.install.button"),
+                        |state, app| {
+                            let raw = state.install_path.read(app).value().trim().to_string();
+                            let Some(application) = state.application.clone() else {
+                                state.install_error =
+                                    Some("没有应用内核，无法安装插件".to_string());
+                                return;
+                            };
+                            if raw.is_empty() {
+                                state.install_error = Some(
+                                    tr_bundle(app, BUNDLE, "keyide.plugins.install.path_required")
+                                        .to_string(),
+                                );
+                                return;
+                            }
+                            match application
+                                .canonical_plugins()
+                                .prepare_install(&application, Path::new(&raw))
+                            {
+                                Ok(plan) => {
+                                    state.pending_install = Some(plan);
+                                    state.install_error = None;
+                                }
+                                Err(error) => {
+                                    state.install_error = Some(error);
+                                }
+                            }
+                        },
+                        cx,
+                    ))
+                    .child(host_button(
+                        s,
+                        SharedString::from("settings-plugins-manage-toggle"),
+                        toggle_label,
+                        |state, _| state.manage_open = !state.manage_open,
+                        cx,
+                    )),
+            );
+        if let Some(error) = self.install_error.as_deref() {
+            bar = bar.child(
                 div()
                     .id("settings-plugins-install-error")
                     .aria_label(error.to_string())
@@ -705,9 +765,258 @@ fn install_bar(
                     .text_size(px(11.))
                     .text_color(s.text_muted)
                     .child(error.to_string()),
+            );
+        }
+        if self.manage_open {
+            bar = bar.child(self.manage_panel(s, cx));
+        }
+        bar.into_any_element()
+    }
+
+    fn manage_panel(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let publishers = self
+            .application
+            .as_ref()
+            .map(|application| application.canonical_plugins().trusted_publishers())
+            .unwrap_or_default();
+        let mut publisher_rows: Vec<AnyElement> = publishers
+            .iter()
+            .enumerate()
+            .map(|(index, (publisher, key))| {
+                let publisher_owned = publisher.clone();
+                let short_key: String = key.chars().take(12).collect();
+                div()
+                    .id(SharedString::from(format!(
+                        "settings-plugins-publisher-{index}"
+                    )))
+                    .test_support()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(11.))
+                            .text_color(s.text)
+                            .child(format!("{publisher} · {short_key}…")),
+                    )
+                    .child(host_button(
+                        s,
+                        SharedString::from(format!("settings-plugins-remove-publisher-{index}")),
+                        super::tr(cx, "keyide.plugins.manage.remove"),
+                        move |state, app| {
+                            let Some(application) = state.application.clone() else {
+                                return;
+                            };
+                            match application
+                                .canonical_plugins()
+                                .remove_trusted_publisher(&publisher_owned)
+                            {
+                                Ok(()) => {
+                                    state.manage_message = Some(
+                                        super::tr(app, "keyide.plugins.manage.publisher_removed")
+                                            .to_string(),
+                                    );
+                                }
+                                Err(error) => state.manage_message = Some(error),
+                            }
+                        },
+                        cx,
+                    ))
+                    .into_any_element()
+            })
+            .collect();
+        if publisher_rows.is_empty() {
+            publisher_rows.push(paragraph(
+                s,
+                &super::tr(cx, "keyide.plugins.manage.no_publishers"),
+            ));
+        }
+        let name_input = Input::new(&self.publisher_name)
+            .aria_label(super::tr(cx, "keyide.plugins.manage.publisher_name"))
+            .cleanable(true)
+            .focus_bordered(false)
+            .w_full()
+            .bg(s.input_bg)
+            .border_color(s.input_border)
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(s.text);
+        let key_input = Input::new(&self.publisher_key)
+            .aria_label(super::tr(cx, "keyide.plugins.manage.publisher_key"))
+            .cleanable(true)
+            .focus_bordered(false)
+            .w_full()
+            .bg(s.input_bg)
+            .border_color(s.input_border)
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(s.text);
+        let repo_input = Input::new(&self.repository_path)
+            .aria_label(super::tr(cx, "keyide.plugins.manage.repository"))
+            .cleanable(true)
+            .focus_bordered(false)
+            .w_full()
+            .bg(s.input_bg)
+            .border_color(s.input_border)
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(s.text);
+        let update_rows: Vec<AnyElement> = self
+            .repository_updates
+            .iter()
+            .map(|update| {
+                let plugin_id = update.plugin_id.clone();
+                let text = format!(
+                    "{} · {} → {}",
+                    update.plugin_id, update.installed_version, update.available_version
+                );
+                div()
+                    .id(SharedString::from(format!(
+                        "settings-plugins-update-{}",
+                        update.plugin_id
+                    )))
+                    .test_support()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(11.))
+                            .text_color(s.text)
+                            .child(text),
+                    )
+                    .child(host_button(
+                        s,
+                        SharedString::from(format!(
+                            "settings-plugins-upgrade-{}",
+                            update.plugin_id
+                        )),
+                        super::tr(cx, "keyide.plugins.manage.upgrade"),
+                        move |state, app| {
+                            let raw = state.repository_path.read(app).value().trim().to_string();
+                            let Some(application) = state.application.clone() else {
+                                return;
+                            };
+                            match application
+                                .canonical_plugins()
+                                .prepare_repository_install_from(&application, &raw, &plugin_id)
+                            {
+                                Ok(plan) => {
+                                    state.pending_install = Some(plan);
+                                    state.install_error = None;
+                                    state.manage_message = None;
+                                }
+                                Err(error) => state.manage_message = Some(error),
+                            }
+                        },
+                        cx,
+                    ))
+                    .into_any_element()
+            })
+            .collect();
+        div()
+            .id("settings-plugins-manage-panel")
+            .test_support()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p(px(8.))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(s.border)
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(s.text)
+                    .child(super::tr(cx, "keyide.plugins.manage.publishers_title")),
             )
-        })
-        .into_any_element()
+            .children(publisher_rows)
+            .child(name_input)
+            .child(key_input)
+            .child(host_button(
+                s,
+                SharedString::from("settings-plugins-add-publisher"),
+                super::tr(cx, "keyide.plugins.manage.add_publisher"),
+                |state, app| {
+                    let Some(application) = state.application.clone() else {
+                        return;
+                    };
+                    let name = state.publisher_name.read(app).value().trim().to_string();
+                    let key = state.publisher_key.read(app).value().trim().to_string();
+                    match application
+                        .canonical_plugins()
+                        .add_trusted_publisher(&name, &key)
+                    {
+                        Ok(()) => {
+                            state.manage_message = Some(
+                                super::tr(app, "keyide.plugins.manage.publisher_added").to_string(),
+                            );
+                        }
+                        Err(error) => state.manage_message = Some(error),
+                    }
+                },
+                cx,
+            ))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(s.text)
+                    .child(super::tr(cx, "keyide.plugins.manage.repository_title")),
+            )
+            .child(repo_input)
+            .child(host_button(
+                s,
+                SharedString::from("settings-plugins-check-updates"),
+                super::tr(cx, "keyide.plugins.manage.check_updates"),
+                |state, app| {
+                    let raw = state.repository_path.read(app).value().trim().to_string();
+                    let Some(application) = state.application.clone() else {
+                        return;
+                    };
+                    if raw.is_empty() {
+                        state.manage_message = Some(
+                            super::tr(app, "keyide.plugins.manage.repository_required").to_string(),
+                        );
+                        return;
+                    }
+                    match application
+                        .canonical_plugins()
+                        .check_repository_updates_from(&application, &raw)
+                    {
+                        Ok(updates) => {
+                            let empty = updates.is_empty();
+                            state.repository_updates = updates;
+                            state.manage_message = empty.then(|| {
+                                super::tr(app, "keyide.plugins.manage.no_updates").to_string()
+                            });
+                        }
+                        Err(error) => {
+                            state.repository_updates.clear();
+                            state.manage_message = Some(error);
+                        }
+                    }
+                },
+                cx,
+            ))
+            .children(update_rows)
+            .when_some(self.manage_message.as_deref(), |panel, message| {
+                panel.child(
+                    div()
+                        .id("settings-plugins-manage-message")
+                        .test_support()
+                        .text_size(px(11.))
+                        .text_color(s.text_muted)
+                        .child(message.to_string()),
+                )
+            })
+            .into_any_element()
+    }
 }
 
 fn install_consent_card(
@@ -1641,6 +1950,26 @@ impl SettingsPagesHost {
     pub fn plugins_install_input(&self, cx: &App) -> Entity<InputState> {
         self.owned_page_state::<PluginsPage>(cx)
             .install_path
+            .clone()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn plugins_publisher_name_input(&self, cx: &App) -> Entity<InputState> {
+        self.owned_page_state::<PluginsPage>(cx)
+            .publisher_name
+            .clone()
+    }
+
+    pub fn plugins_publisher_key_input(&self, cx: &App) -> Entity<InputState> {
+        self.owned_page_state::<PluginsPage>(cx)
+            .publisher_key
+            .clone()
+    }
+
+    pub fn plugins_repository_input(&self, cx: &App) -> Entity<InputState> {
+        self.owned_page_state::<PluginsPage>(cx)
+            .repository_path
             .clone()
     }
 }

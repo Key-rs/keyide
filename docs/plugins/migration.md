@@ -15,6 +15,24 @@ Phase 2 起 `ExtensionHostService::unified_catalog` 把规范插件（`Canonical
 | 自定义 `schema.form` | `contributes.settings` schema，由设置页统一投影 |
 | 工具窗/任意动态 UI API | 当前规范 v1 不支持；需等待后续公开 UI API 契约 |
 
+## 自动转换 CLI
+
+```powershell
+keyide-plugin migrate ./config/extensions/<id>.json -o ./migrated-plugin
+keyide-plugin validate ./migrated-plugin
+keyide-plugin pack ./migrated-plugin
+```
+
+`migrate` 会：
+
+- 生成 `keyide-plugin.json`（`runtime.type = "trusted_process"`、`publisher` 缺省为 `Unknown Publisher` 并给出警告）
+- 将 `entry`、`./` 相对语言服务器/调试适配器入口复制到输出目录
+- 映射旧权限（`command`/`settings`/`language`/`debugAdapter`/`processSpawn`/`fileSystem`/`network.http`）并补齐贡献所需的简单权限与匹配的 `process` 约束
+- 生成 `MIGRATION_NOTES.md`，列出 trusted_process 非沙箱提醒、被收窄的旧 process 权限与需人工复核项
+- 遇到无法安全映射的约束（例如没有 `hosts` 的网络权限、工作区外文件系统根）直接失败
+
+动态 JSON-RPC 握手、工具窗/任意动态 UI API 不在清单 v1 表达范围内，必须人工改写为静态贡献、命令或 Wasm 插件。
+
 ## 迁移步骤
 
 1. 为插件建立目录并写 `keyide-plugin.json`；按 `docs/plugins/manifest-v1.md` 校验字段、权限与约束。
@@ -27,4 +45,4 @@ Phase 2 起 `ExtensionHostService::unified_catalog` 把规范插件（`Canonical
 5. 在插件页通过目录/`.keyplugin` 安装；确认权限后在动作搜索、设置页、语言与文件类型中验证贡献，
    再删除旧的 `config/extensions/<id>.json` 与进程文件。
 
-自动迁移器尚未提供；旧 JSON-RPC 协议不会获得新能力或长期扩展。
+旧 JSON-RPC 协议不会获得新能力或长期扩展；自动转换后仍需人工核对权限、发布者与动态逻辑。

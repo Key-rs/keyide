@@ -953,3 +953,172 @@ fn canonical_language_server_and_debug_adapter_paths_resolve_in_package() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn remote_repository_fetches_verify_signatures_and_upgrade() {
+    use keyide_plugin_signing as signing;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+
+    let root = temp_root("remote-repo");
+    let config = root.join("config");
+    let application = Application::new(&config);
+    declare_extensions(&application);
+    let manager = application.canonical_plugins();
+    manager.load_installed(&application);
+    let (seed, public_key) = signing::generate_keypair().unwrap();
+    manager
+        .add_trusted_publisher("Example", &public_key)
+        .unwrap();
+
+    let old_package = root.join("todo-0.1.0.keyplugin");
+    let old_bytes = write_plugin_archive(&old_package, &declarative_manifest("0.1.0"), &[]);
+    let old_sig =
+        signing::sign_package(&seed, &old_bytes, "com.example.todo", "0.1.0", "Example").unwrap();
+    fs::write(
+        format!("{}.sig", old_package.display()),
+        serde_json::to_vec_pretty(&old_sig).unwrap(),
+    )
+    .unwrap();
+    let plan = manager.prepare_install(&application, &old_package).unwrap();
+    manager.install_confirmed(&application, &plan).unwrap();
+
+    let repo = root.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let new_manifest = declarative_manifest("0.2.0");
+    let new_package = repo.join("todo-0.2.0.keyplugin");
+    let new_bytes = write_plugin_archive(&new_package, &new_manifest, &[]);
+    let new_sig =
+        signing::sign_package(&seed, &new_bytes, "com.example.todo", "0.2.0", "Example").unwrap();
+    let entry = signing::RepositoryEntry {
+        id: "com.example.todo".to_string(),
+        name: "Todo".to_string(),
+        version: "0.2.0".to_string(),
+        publisher: "Example".to_string(),
+        package: "todo-0.2.0.keyplugin".to_string(),
+        sha256: signing::sha256_hex(&new_bytes),
+        size: new_bytes.len() as u64,
+        signature: new_sig,
+    };
+    let index_bytes = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&signing::RepositoryIndex::new(vec![entry])).unwrap()
+    )
+    .into_bytes();
+    let index_sig = signing::sign_bytes(&seed, &index_bytes).unwrap();
+    let files: Arc<std::collections::HashMap<String, Vec<u8>>> = Arc::new(
+        [
+            ("/index.json".to_string(), index_bytes),
+            ("/index.json.sig".to_string(), index_sig.into_bytes()),
+            ("/todo-0.2.0.keyplugin".to_string(), new_bytes),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server_files = files.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().take(8) {
+            let Ok(mut stream) = stream else { break };
+            let mut request = [0u8; 2048];
+            let Ok(read) = stream.read(&mut request) else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(&request[..read]);
+            let path = text
+                .lines()
+                .next()
+                .and_then(|line| line.split_whitespace().nth(1))
+                .unwrap_or("/");
+            let (status, body): (&str, &[u8]) = match server_files.get(path) {
+                Some(body) => ("200 OK", body),
+                None => ("404 Not Found", b"not found"),
+            };
+            let header = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(body);
+        }
+    });
+    let index_url = format!("http://{address}/index.json");
+    let updates = manager
+        .check_repository_updates_from(&application, &index_url)
+        .unwrap();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].available_version, "0.2.0");
+    let plan = manager
+        .prepare_repository_install_from(&application, &index_url, "com.example.todo")
+        .unwrap();
+    assert!(plan.is_upgrade);
+    let summary = manager.install_confirmed(&application, &plan).unwrap();
+    assert_eq!(summary.manifest.version.to_string(), "0.2.0");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn wasm_global_concurrency_limit_rejects_excess_commands() {
+    let root = temp_root("wasm-quota");
+    let config = root.join("config");
+    let application = Application::new(&config);
+    declare_extensions(&application);
+    let manager = application.canonical_plugins();
+    manager.load_installed(&application);
+    let project = root.join("project");
+    fs::create_dir_all(&project).unwrap();
+    let mut ids = Vec::new();
+    for index in 0..5 {
+        let id = format!("com.example.worker{index}");
+        let command = format!("worker{index}.wait");
+        let manifest = json!({
+            "manifestVersion": 1,
+            "id": id,
+            "name": format!("Worker {index}"),
+            "version": "1.0.0",
+            "publisher": "Example",
+            "apiVersion": 1,
+            "runtime": {"type": "wasm", "component": "plugin.wasm"},
+            "permissions": ["commands"],
+            "activation": [format!("onCommand:{command}")],
+            "contributes": {"commands": [{"id": command, "title": "Wait"}]}
+        })
+        .to_string();
+        let source = write_plugin_dir(
+            &root.join(format!("source-{index}")),
+            &manifest,
+            &[("plugin.wasm", &fixture_wasm())],
+        );
+        let plan = manager.prepare_install(&application, &source).unwrap();
+        manager.install_confirmed(&application, &plan).unwrap();
+        ids.push((id, command));
+    }
+    for (id, command) in ids.iter().take(4) {
+        manager
+            .spawn_command(&application, id, command, Some(project.clone()))
+            .unwrap();
+    }
+    let error = manager
+        .spawn_command(&application, &ids[4].0, &ids[4].1, Some(project.clone()))
+        .unwrap_err();
+    assert!(error.contains("上限"), "{error}");
+    for (id, _) in ids.iter().take(4) {
+        manager.cancel_command(id);
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        manager.poll_background(&application);
+        let busy = ids.iter().take(4).any(|(id, _)| manager.is_busy(id));
+        if !busy {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "background commands did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let _ = fs::remove_dir_all(&root);
+}

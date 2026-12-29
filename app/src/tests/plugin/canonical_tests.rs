@@ -514,3 +514,67 @@ fn trusted_process_consent_shows_explicit_warning_before_install(cx: &mut TestAp
     });
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui_kit::test]
+fn plugin_ui_manages_trusted_publishers_and_repository_message(cx: &mut TestAppContext) {
+    let root = temp_root("manage-panel");
+    init_app(cx, &root);
+    let (handle, pages) = open_plugins_window(cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("settings-plugins-manage-toggle", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-plugins-manage-panel").is_some());
+    })
+    .unwrap();
+    let name_input = pages.read_with(cx, |pages, cx| pages.plugins_publisher_name_input(cx));
+    let key_input = pages.read_with(cx, |pages, cx| pages.plugins_publisher_key_input(cx));
+    let (_, public_key) = keyide_platform::plugin_signing::generate_keypair().unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        name_input.update(cx, |input, cx| input.set_value("Example", window, cx));
+        key_input.update(cx, |input, cx| input.set_value(&public_key, window, cx));
+        window.render_frame(cx);
+        window.click("settings-plugins-add-publisher", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-plugins-publisher-0").is_some());
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let application = keyide_ui::api::host::current_application(cx).unwrap();
+        assert_eq!(
+            application
+                .canonical_plugins()
+                .trusted_publishers()
+                .get("Example"),
+            Some(&public_key)
+        );
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.click("settings-plugins-remove-publisher-0", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-plugins-publisher-0").is_none());
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let application = keyide_ui::api::host::current_application(cx).unwrap();
+        assert!(
+            application
+                .canonical_plugins()
+                .trusted_publishers()
+                .is_empty()
+        );
+    });
+    let repo_input = pages.read_with(cx, |pages, cx| pages.plugins_repository_input(cx));
+    let missing = root.join("missing-index.json");
+    cx.update_window(handle, |_, window, cx| {
+        repo_input.update(cx, |input, cx| {
+            input.set_value(missing.to_string_lossy(), window, cx)
+        });
+        window.render_frame(cx);
+        window.click("settings-plugins-check-updates", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-plugins-manage-message").is_some());
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+}

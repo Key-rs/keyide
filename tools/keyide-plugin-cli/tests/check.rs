@@ -427,3 +427,125 @@ fn keygen_sign_verify_and_repo_commands_work() {
     assert_eq!(index_value["entries"][0]["package"], "todo.keyplugin");
     assert!(repo.join("index.json.sig").is_file());
 }
+
+#[test]
+fn migrate_legacy_manifest_creates_valid_trusted_process_package() {
+    let dir = TempDir::new("migrate");
+    let legacy_dir = dir.path().join("legacy-plugin");
+    std::fs::create_dir_all(legacy_dir.join("bin")).unwrap();
+    std::fs::write(legacy_dir.join("bin/host.exe"), b"host").unwrap();
+    std::fs::write(legacy_dir.join("bin/lsp.exe"), b"lsp").unwrap();
+    std::fs::write(legacy_dir.join("bin/dap.exe"), b"dap").unwrap();
+    let legacy = legacy_dir.join("plugin.json");
+    std::fs::write(
+        &legacy,
+        r#"{
+          "id": "dev.legacy.fixture",
+          "name": "Legacy Fixture",
+          "version": "1.2.3",
+          "schema_version": 2,
+          "api_version": 2,
+          "description": "legacy test",
+          "entry": {"program": "./bin/host.exe", "args": ["--stdio"], "env": {"MODE": "legacy"}},
+          "permissions": [
+            "command",
+            {"permission": "language", "constraints": {"ids": ["legacy-lang"]}},
+            {"permission": "debugAdapter"},
+            {"permission": "fs", "constraints": {"roots": ["/workspace"], "read": true}},
+            {"permission": "network.http", "constraints": {"hosts": ["api.example.com"]}}
+          ],
+          "contributes": {
+            "commands": [{"id": "legacy.run", "text": "Run Legacy", "places": ["actionSearch"]}],
+            "settings": [{"key": "legacy.enabled", "title": "Enabled", "kind": {"type": "boolean"}, "default": true}],
+            "languages": [{
+              "id": "legacy-lang",
+              "name": "Legacy Lang",
+              "file_types": ["leg"],
+              "server": {"command": "./bin/lsp.exe", "args": ["--stdio"]}
+            }],
+            "fileTypes": [{"id": "legacy.file", "name": "Legacy File", "extensions": ["leg"]}],
+            "debugAdapters": [{"id": "legacy-dap", "display_name": "Legacy DAP", "command": "./bin/dap.exe", "args": ["--dap"]}]
+          },
+          "activation": ["onStartup", "onCommand:legacy.run"]
+        }"#,
+    )
+    .unwrap();
+    let output_dir = dir.path().join("migrated");
+    let output = run_str(&[
+        "migrate",
+        legacy.to_str().unwrap(),
+        "-o",
+        output_dir.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let manifest: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(output_dir.join("keyide-plugin.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(manifest["manifestVersion"], 1);
+    assert_eq!(manifest["id"], "dev.legacy.fixture");
+    assert_eq!(manifest["runtime"]["type"], "trusted_process");
+    assert_eq!(manifest["runtime"]["program"], "./bin/host.exe");
+    assert_eq!(manifest["runtime"]["args"][0], "--stdio");
+    assert_eq!(manifest["runtime"]["env"]["MODE"], "legacy");
+    assert!(
+        manifest["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|permission| permission["name"] == "process"
+                && permission["constraints"]["program"] == "./bin/lsp.exe")
+    );
+    assert!(output_dir.join("bin/host.exe").is_file());
+    assert!(output_dir.join("bin/lsp.exe").is_file());
+    assert!(output_dir.join("bin/dap.exe").is_file());
+    assert!(output_dir.join("MIGRATION_NOTES.md").is_file());
+    let validated = run_str(&["validate", output_dir.to_str().unwrap()]);
+    assert!(
+        validated.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&validated.stderr)
+    );
+    // A second migrate into a non-empty directory is rejected.
+    let repeated = run_str(&[
+        "migrate",
+        legacy.to_str().unwrap(),
+        "-o",
+        output_dir.to_str().unwrap(),
+    ]);
+    assert!(!repeated.status.success());
+}
+
+#[test]
+fn migrate_rejects_network_permission_without_hosts() {
+    let dir = TempDir::new("migrate-bad");
+    let legacy = dir.path().join("plugin.json");
+    std::fs::write(
+        &legacy,
+        r#"{
+          "id": "dev.legacy.bad",
+          "name": "Bad Legacy",
+          "version": "1.0.0",
+          "entry": {"program": "host-command"},
+          "permissions": ["network.http"]
+        }"#,
+    )
+    .unwrap();
+    let output_dir = dir.path().join("migrated");
+    let output = run_str(&[
+        "migrate",
+        legacy.to_str().unwrap(),
+        "-o",
+        output_dir.to_str().unwrap(),
+    ]);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("hosts"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

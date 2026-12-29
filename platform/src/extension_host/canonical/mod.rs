@@ -7,6 +7,7 @@
 
 pub mod contributions;
 mod integrity;
+mod repository;
 pub mod source;
 #[cfg(test)]
 mod tests;
@@ -26,7 +27,7 @@ use keyide_plugin_api::{
     HOST_CONTRACT, MANIFEST_FILE_NAME, PluginManifest, PluginPermission, PluginRuntime,
     PluginVersion, check_compatibility, validate_manifest,
 };
-use keyide_plugin_signing::{PackageSignature, RepositoryEntry, RepositoryIndex};
+use keyide_plugin_signing::PackageSignature;
 use serde::{Deserialize, Serialize};
 
 use crate::application::Application;
@@ -46,6 +47,7 @@ const TRUSTED_PUBLISHERS_FILE: &str = "trusted-publishers.json";
 const STATE_VERSION: u32 = 2;
 const MAX_LOG_ENTRIES: usize = 120;
 const MAX_SUMMARY_LOGS: usize = 30;
+const MAX_GLOBAL_WASM_EXECUTIONS: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CanonicalPluginStatus {
@@ -608,27 +610,19 @@ impl CanonicalPluginManager {
         .map_err(|error| format!("写入 {} 失败: {error}", path.display()))
     }
 
-    fn verify_repository_index(
-        &self,
-        index_path: &Path,
-        public_key_b64: &str,
-    ) -> Result<RepositoryIndex, String> {
-        let bytes = fs::read(index_path).map_err(|error| {
-            format!(
-                "{}: cannot read repository index: {error}",
-                index_path.display()
-            )
-        })?;
-        let signature_path = PathBuf::from(format!("{}.sig", index_path.display()));
-        let signature = fs::read_to_string(&signature_path).map_err(|error| {
-            format!(
-                "{}: cannot read repository index signature: {error}",
-                signature_path.display()
-            )
-        })?;
-        keyide_plugin_signing::verify_bytes(public_key_b64, &bytes, signature.trim())
-            .map_err(|error| format!("仓库索引签名校验失败: {error}"))?;
-        RepositoryIndex::parse(&bytes)
+    fn trusted_publisher_keys(&self) -> Result<Vec<String>, String> {
+        let keys: Vec<String> = self
+            .inner
+            .borrow()
+            .trusted_publishers
+            .values()
+            .cloned()
+            .collect();
+        if keys.is_empty() {
+            Err("尚未配置受信任发布者公钥，请先在“签名与仓库”中添加".to_string())
+        } else {
+            Ok(keys)
+        }
     }
 
     pub fn check_repository_updates(
@@ -637,8 +631,31 @@ impl CanonicalPluginManager {
         index_path: &Path,
         public_key_b64: &str,
     ) -> Result<Vec<RepositoryUpdate>, String> {
+        self.check_repository_updates_with_keys(
+            application,
+            &index_path.to_string_lossy(),
+            &[public_key_b64.to_string()],
+        )
+    }
+
+    /// 使用已保存的受信任发布者公钥校验仓库索引，检查已安装插件是否有升级。
+    pub fn check_repository_updates_from(
+        &self,
+        application: &Application,
+        source: &str,
+    ) -> Result<Vec<RepositoryUpdate>, String> {
+        let keys = self.trusted_publisher_keys()?;
+        self.check_repository_updates_with_keys(application, source, &keys)
+    }
+
+    fn check_repository_updates_with_keys(
+        &self,
+        application: &Application,
+        source: &str,
+        verify_keys: &[String],
+    ) -> Result<Vec<RepositoryUpdate>, String> {
         self.ensure_initialized(application);
-        let index = self.verify_repository_index(index_path, public_key_b64)?;
+        let loaded = repository::load(source, verify_keys)?;
         let installed: Vec<(String, PluginVersion)> = self
             .inner
             .borrow()
@@ -648,7 +665,7 @@ impl CanonicalPluginManager {
             .collect();
         let mut updates = Vec::new();
         for (plugin_id, installed_version) in installed {
-            let Some(entry) = index.latest_for(&plugin_id)? else {
+            let Some(entry) = loaded.index.latest_for(&plugin_id)? else {
                 continue;
             };
             let available = PluginVersion::parse(&entry.version)
@@ -665,7 +682,7 @@ impl CanonicalPluginManager {
         Ok(updates)
     }
 
-    /// 校验仓库索引与签名包，把经过校验的包复制到受控缓存并返回待确认的安装/升级计划。
+    /// 显式公钥版本的仓库升级计划（原有 API）。
     pub fn prepare_repository_install(
         &self,
         application: &Application,
@@ -673,48 +690,58 @@ impl CanonicalPluginManager {
         public_key_b64: &str,
         plugin_id: &str,
     ) -> Result<InstallPlan, String> {
+        self.prepare_repository_install_with(
+            application,
+            &index_path.to_string_lossy(),
+            &[public_key_b64.to_string()],
+            Some(public_key_b64),
+            plugin_id,
+        )
+    }
+
+    /// 使用受信任发布者列表校验仓库索引与包签名，生成待确认的安装/升级计划。
+    pub fn prepare_repository_install_from(
+        &self,
+        application: &Application,
+        source: &str,
+        plugin_id: &str,
+    ) -> Result<InstallPlan, String> {
+        let keys = self.trusted_publisher_keys()?;
+        self.prepare_repository_install_with(application, source, &keys, None, plugin_id)
+    }
+
+    fn prepare_repository_install_with(
+        &self,
+        application: &Application,
+        source: &str,
+        verify_keys: &[String],
+        publisher_key_override: Option<&str>,
+        plugin_id: &str,
+    ) -> Result<InstallPlan, String> {
         self.ensure_initialized(application);
-        let index = self.verify_repository_index(index_path, public_key_b64)?;
-        let entry = index
+        let loaded = repository::load(source, verify_keys)?;
+        let entry = loaded
+            .index
             .latest_for(plugin_id)?
             .cloned()
             .ok_or_else(|| format!("仓库索引中没有插件 {plugin_id}"))?;
-        let relative = safe_repository_package_path(&entry.package)?;
-        let package_path = index_path
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join(relative);
-        let bytes = fs::read(&package_path).map_err(|error| {
-            format!(
-                "{}: cannot read repository package: {error}",
-                package_path.display()
-            )
-        })?;
-        if bytes.len() as u64 != entry.size {
-            return Err(format!(
-                "{}: package size does not match repository index ({} != {})",
-                package_path.display(),
-                bytes.len(),
-                entry.size
-            ));
-        }
-        if !keyide_plugin_signing::sha256_hex(&bytes).eq_ignore_ascii_case(&entry.sha256) {
-            return Err(format!(
-                "{}: package digest does not match repository index",
-                package_path.display()
-            ));
-        }
-        verify_repository_entry_signature(public_key_b64, &entry, &bytes)?;
-        let inspected = inspect_source(&package_path)?;
-        if inspected.manifest.id != entry.id
-            || inspected.manifest.version.to_string() != entry.version
-            || inspected.manifest.publisher != entry.publisher
-        {
-            return Err(format!(
-                "{}: package metadata does not match repository entry",
-                package_path.display()
-            ));
-        }
+        let publisher_key = match publisher_key_override {
+            Some(key) => key.to_string(),
+            None => self
+                .inner
+                .borrow()
+                .trusted_publishers
+                .get(&entry.publisher)
+                .cloned()
+                .ok_or_else(|| {
+                    format!(
+                        "仓库包发布者 `{}` 未受信任，请先添加其公钥",
+                        entry.publisher
+                    )
+                })?,
+        };
+        let bytes = loaded.read_package(&entry)?;
+        repository::verify_entry_signature(&publisher_key, &entry, &bytes)?;
         let repository_cache = self
             .inner
             .borrow()
@@ -751,6 +778,16 @@ impl CanonicalPluginManager {
                 signature_path.display()
             )
         })?;
+        let inspected = inspect_source(&cached_package)?;
+        if inspected.manifest.id != entry.id
+            || inspected.manifest.version.to_string() != entry.version
+            || inspected.manifest.publisher != entry.publisher
+        {
+            return Err(format!(
+                "{}: package metadata does not match repository entry",
+                cached_package.display()
+            ));
+        }
         Ok(self.build_install_plan(
             inspected.manifest,
             &cached_package,
@@ -917,6 +954,18 @@ impl CanonicalPluginManager {
             PluginRuntime::Wasm { .. } => {
                 if self.is_busy(id) {
                     return Err(format!("插件 {id} 正在执行命令"));
+                }
+                let active = self
+                    .inner
+                    .borrow()
+                    .runtime
+                    .values()
+                    .filter(|entry| entry.pending.is_some())
+                    .count();
+                if active >= MAX_GLOBAL_WASM_EXECUTIONS {
+                    return Err(format!(
+                        "同时执行的 Wasm 插件命令已达上限 {MAX_GLOBAL_WASM_EXECUTIONS}，请稍后重试"
+                    ));
                 }
                 let cancel = Arc::new(AtomicBool::new(false));
                 let (sender, receiver) = mpsc::channel();
@@ -1609,37 +1658,6 @@ fn load_trusted_publishers(path: &Path) -> BTreeMap<String, String> {
             Some((publisher.clone(), key.to_string()))
         })
         .collect()
-}
-
-fn safe_repository_package_path(path: &str) -> Result<PathBuf, String> {
-    if path.is_empty()
-        || path.starts_with('/')
-        || path.contains('\\')
-        || path.contains(':')
-        || path
-            .split('/')
-            .any(|segment| segment.is_empty() || segment == "." || segment == "..")
-    {
-        return Err(format!("仓库包路径不安全: `{path}`"));
-    }
-    Ok(PathBuf::from(path))
-}
-
-fn verify_repository_entry_signature(
-    public_key_b64: &str,
-    entry: &RepositoryEntry,
-    bytes: &[u8],
-) -> Result<(), String> {
-    let signature = &entry.signature;
-    if signature.plugin_id != entry.id
-        || signature.version != entry.version
-        || signature.publisher != entry.publisher
-        || !signature.package_sha256.eq_ignore_ascii_case(&entry.sha256)
-    {
-        return Err(format!("仓库条目 {} 的签名元数据不一致", entry.id));
-    }
-    keyide_plugin_signing::verify_package_signature(public_key_b64, bytes, signature)
-        .map_err(|error| format!("仓库包 {} 签名校验失败: {error}", entry.id))
 }
 
 fn load_state(inner: &mut Inner) {

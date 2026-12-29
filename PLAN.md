@@ -3,7 +3,7 @@
 > **唯一有效规划入口**。本文件取代此前的设置页迁移计划与旧版总计划，旧结论只在 git 历史中保留。
 > 执行模式：按 SET-8 切片顺序持续推进；每个切片完成「实现 → 真实验证（IDEA 依据/实拍/diff/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交、建备份标签」后才进入下一片。
 
-**当前检查点：SET-9 后续差异完成；第三方插件开放生态 Phase 2（运行时加固、SDK、签名/仓库与目录统一）完成（2026-12-29）。** SET-9 代码提交 `6082b21383`，Windows 全量 **1386 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，详见测量表 §77。SET-8 设置页收口（MCP 两页按用户 2026-12-25 决定暂缓）与 SET-8E 的统一 `ConfigurableEP` / `schema.form` 保持有效。Grazi 多语言/提交消息/域级规则、原生文件选择器等仍登记为后续差异。
+**当前检查点：SET-9 后续差异完成；第三方插件开放生态 Phase 2 及跟进优化（运行时加固、SDK、签名/仓库/远程更新、目录统一、Job Object 与旧清单迁移）完成（2026-12-29）。** SET-9 代码提交 `6082b21383`，Windows 全量 **1386 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，详见测量表 §77。SET-8 设置页收口（MCP 两页按用户 2026-12-25 决定暂缓）与 SET-8E 的统一 `ConfigurableEP` / `schema.form` 保持有效。Grazi 多语言/提交消息/域级规则、原生文件选择器等仍登记为后续差异。
 
 - 第三方插件开放生态 Phase 0（2026-12-29，契约冻结，未提交发布）：新增公开契约 crate `foundation/plugin-api`（`keyide-plugin-api`，仅依赖 `serde`/`serde_json`）、`tools/keyide-plugin-cli`（`keyide-plugin`）CLI、`docs/plugins/`（总览、ADR-001 运行模型与信任边界、清单 v1 规范、安全模型、API 版本策略、Phase 1 验收标准与三个示例清单）及机器可读 JSON Schema。契约冻结声明式/Wasm/受信任进程三类运行模型、权限约束（危险能力必须带约束；宿主启动的 server/debug adapter 必须匹配 `process` 权限）、反向域名 id、SemVer 2.0 与清单/API 版本协商；旧 `config/extensions/*.json` 与 JSON-RPC 协议继续作为内部迁移输入，不在本阶段接入安装/执行。定向验证：`keyide-plugin-api` 18、`keyide-plugin-cli` 8（CLI 集成）、平台 `contract_tests` 2 与 crate 依赖边界 1 通过；schema 与 Rust 校验器对三个示例一致。下一入口：Phase 1（见 `docs/plugins/phase-1-acceptance.md`）。
 
@@ -13,6 +13,9 @@
 
 
 - 第三方插件开放生态 Phase 2（2026-12-29，未提交发布）：运行时加固（`state.json` v2 逐文件 SHA-256 完整性锁定 + v1 迁移、加载/贡献/执行/进程启动前重验、后台 Wasm 工作线程 + epoch 取消、插件页取消按钮、受信任进程环境清理与 `taskkill /T /F` 进程树清理）；官方 SDK `foundation/plugin-sdk`（`keyide-plugin-sdk`：WIT、`Plugin` trait、`export_plugin!`、日志/文件/HTTP 包装），Wasm 示例 guest 改用 SDK 并重建 fixture，`scaffold --wasm` 生成随附 SDK 的可构建 guest；语言服务器/调试适配器 `./` 入口在安装包目录解析为绝对路径；新增 `foundation/plugin-signing`（Ed25519/SHA-256、`PackageSignature`、`RepositoryIndex`），CLI 增加 `keygen`/`sign`/`verify`/`repo`，管理器增加受信任发布者、签名包校验、仓库索引验证、更新检查与 `prepare_repository_install`，插件页显示已验证签名；`ExtensionHostService::unified_catalog` 合并规范插件并移除插件页手工拼接；新增 `docs/plugins/{sdk,migration,phase-2-acceptance}.md` 并更新 README/安全模型/包格式/PLAN/CONVENTIONS。
+
+
+- 第三方插件生态 Phase 2 跟进优化（2026-12-29，未提交发布）：插件页新增「签名与仓库」折叠面板（受信任发布者添加/移除、本地/HTTP(S) 仓库索引检查更新、升级转权限确认）；仓库索引/包支持远程 HTTP(S) 拉取（15s 超时、最多 3 次重定向、1 MiB/64 KiB/64 MiB 限制，SHA-256/签名/清单元数据校验）；`trusted_process` Windows 改用 Job Object（KILL_ON_JOB_CLOSE + TerminateJobObject，回退 taskkill）清理进程树；Wasm 全局并发上限 4；`keyide-plugin migrate <legacy.json> -o <dir>` 自动转换旧静态 Extension Host 清单并生成迁移说明/资产副本；测试补充远程仓库 HTTP 服务、UI 签名/仓库面板、旧清单迁移、全局并发限制。
 
 - 平台 i18n 与语言包插件（2026-12-26）：英文基础 bundle + 官方 `localization-zh.jar`（`platform/i18n/plugins/localization-zh`）+ `platform/i18n/keyide/zh-CN` 小 overlay；`platform/src/contracts/i18n` 提供 `.properties`/MessageFormat、语言包发现与纯数据安装、`options/ide.general.xml` 持久化、首次启动读取一次系统语言、切换语言仅标记重启并在 `language_region_page` 确认后重启；`PluginOrigin::LanguagePack` 接入插件页「语言包」分区并可启停；迁移 Home、项目切换菜单、主菜单、Language and Region、插件页首批文案，删除 `products/idea` 旧 i18n 资源/API。全工作区 `cargo test --workspace -j 2` 通过（组合根 558、平台 400 + 5 ignored、UI 239、UI model 12）；`cargo clippy --workspace --all-targets -- -D warnings`、`tools/i18n_check.py`、`tools/settings_placeholder_scan.py` 与 Windows 原生中英文验收通过。详见 `docs/2026-12-26-platform-i18n-language-packs.md`。
 - D2 定向门禁 79 项通过，见 §70–71；SET-8D 未重跑全工作区，8E 已完成最终全量验收。

@@ -94,9 +94,10 @@ cargo run -p keyide-plugin-cli -- scaffold ./my-plugin --id com.example.demo --n
 - 签名：`.keyplugin` 可带 `<package>.sig`（Ed25519 `PackageSignature` JSON）；受信任发布者公钥保存在
   `<config_dir>/plugin-manager/trusted-publishers.json`。签名绑定插件 id/version/publisher 与包 SHA-256。
 - 仓库索引：`index.json` + `index.json.sig`（Ed25519 签名覆盖索引原始字节）；条目记录包路径、大小、SHA-256
-  与包签名。管理器验证索引和包后生成安装/升级计划，确认时再次校验包摘要。
+  与包签名。索引源可以是本地路径/目录或 HTTP(S) URL（相对包路径按索引 URL 解析）；管理器验证索引和包后
+  生成安装/升级计划，确认时再次校验包摘要。
 
 ## 尚未包含（后续阶段）
 
-- 远程 HTTP 仓库拉取/定时自动更新/市场分发；受信任发布者设置页。
+- 定时自动更新/市场分发；旧 JSON-RPC 动态 API 自动迁移。
 - 规范插件与旧 Extension Host 运行时之间的互操作（两者并行兼容，共享贡献管线）。

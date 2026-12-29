@@ -18,13 +18,13 @@ Phase 1（原生插件平台 MVP）已完成；Phase 2 已完成运行时加固�
 | Phase 2 验收 | [phase-2-acceptance.md](phase-2-acceptance.md) | P2 运行时加固、SDK、签名/仓库与目录统一记录 |
 | SDK 文档 | [sdk.md](sdk.md) | Wasm guest API、构建与脚手架说明 |
 | 旧 Extension Host 迁移 | [migration.md](migration.md) | JSON-RPC 清单到规范清单的对照与步骤 |
-| 统一 CLI | `tools/keyide-plugin-cli`（`keyide-plugin`） | `validate`（清单/目录/`.keyplugin`）、`pack`、`scaffold`、`keygen`、`sign`、`verify`、`repo` |
+| 统一 CLI | `tools/keyide-plugin-cli`（`keyide-plugin`） | `validate`（清单/目录/`.keyplugin`）、`pack`、`scaffold`、`keygen`、`sign`、`verify`、`repo`、`migrate` |
 | 官方 SDK | `foundation/plugin-sdk` | `keyide-plugin-sdk`：WIT 绑定、`Plugin` trait、`export_plugin!`、日志/文件/HTTP 宿主调用 |
 | 包签名/仓库 | `foundation/plugin-signing` | Ed25519 包签名、`.keyplugin.sig`、`RepositoryIndex` 与索引签名 |
 | 包格式 | [package-format.md](package-format.md) | `.keyplugin` ZIP 布局、限额、路径安全、安装器集成 |
 | 规范插件管理器 | `platform/src/extension_host/canonical` | 登记/安装/升级/卸载/启停、权限差异、依赖诊断、状态与日志 |
 | Wasm 宿主 | `platform/src/extension_host/wasm_host.rs`、`platform/wit/plugin.wit` | Wasmtime 组件宿主：fuel/内存/实例上限、文件/网络权限代理、日志 |
-| 插件页 | `ui/core/src/settings/pages/plugins_page.rs` | 从目录/`.keyplugin` 安装、权限确认、升级、启停/重启/停止/卸载、诊断与日志 |
+| 插件页 | `ui/core/src/settings/pages/plugins_page.rs` | 从目录/`.keyplugin` 安装、权限确认、升级、启停/重启/停止/卸载、取消后台命令、诊断与日志；「签名与仓库」面板管理受信任发布者并检查仓库更新 |
 
 ## 快速校验与打包
 
@@ -39,6 +39,7 @@ cargo run -p keyide-plugin-cli -- keygen --private-out plugin.key --public-out p
 cargo run -p keyide-plugin-cli -- sign demo.keyplugin --key-file plugin.key
 cargo run -p keyide-plugin-cli -- verify demo.keyplugin --public-key plugin.pub
 cargo run -p keyide-plugin-cli -- repo ./packages -o index.json --key-file plugin.key
+cargo run -p keyide-plugin-cli -- migrate config/extensions/old.json -o ./migrated
 ```
 
 成功输出形如：
@@ -52,7 +53,8 @@ OK com.example.todo 0.1.0 [declarative] api=1 manifest=1 permissions=3 commands=
 1. 打开 设置 → 插件（`plugins`）。
 2. 在右侧安装栏输入插件目录或 `.keyplugin` 文件路径，点击“安装…”。
 3. 权限确认卡会展示运行类型、权限与约束、可执行文件声明、依赖和升级新增权限；
-   `trusted_process` 会显示“非沙箱”警告。取消不写任何安装状态。
+   已验证签名包会显示签名发布者与摘要；`trusted_process` 会显示“非沙箱”警告。取消不写任何安装状态。
+   「签名与仓库」可添加/移除受信任发布者公钥，并输入本地 `index.json` 或 HTTP(S) 仓库索引 URL 检查升级。
 4. 确认后插件出现在列表和右侧详情卡，可查看状态、权限、包/数据/缓存目录、错误与日志，并可启用/禁用、重启、停止、卸载。
 
 安装状态与文件位于 `<config_dir>/plugin-manager/`：`packages/<id>`、`data/<id>`、`cache/<id>`、`state.json`；
@@ -75,7 +77,8 @@ OK com.example.todo 0.1.0 [declarative] api=1 manifest=1 permissions=3 commands=
 - 不改变现有 Extension Host 加载链路：旧的 `config/extensions/*.json`（v1/v2 JSON-RPC 协议）仍由
   `keyide_platform::extension_host` 内部加载；它是**内部迁移输入**，不是公开 SDK。规范插件通过
   `CanonicalPluginManager` 接入同一贡献管线 `ContributionPipeline`。
-- 不提供远程插件市场、定时自动更新调度、受信任发布者设置页；签名与仓库当前使用本地文件/索引流程。
+- 不提供远程插件市场、定时自动更新调度；仓库检查/升级为手动触发（支持本地索引与 HTTP(S) 索引 URL）。
+- 旧 Extension Host 静态清单可通过 `keyide-plugin migrate` 生成 `trusted_process` 包；动态 JSON-RPC/UI API 仍需人工改写。
 - 不提供 OpenIDEA / VS Code 适配层、WebView/TreeView 插件 API、secrets API。
 - Wasm 命令在后台工作线程执行并支持取消，仍受 fuel（1,500,000）/内存（64 MiB）/实例（8）与 5s HTTP 超时限制；
-  已编译组件按内容哈希缓存，无限循环在毫秒级中断；同一插件同时只运行一个命令。
+  已编译组件按内容哈希缓存，无限循环在毫秒级中断；同一插件同时只运行一个命令，全局并发上限 4。
