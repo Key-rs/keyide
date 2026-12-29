@@ -8,6 +8,7 @@ use keyide_plugin_api::{MANIFEST_SCHEMA_JSON, ManifestError, parse_manifest};
 const DECLARATIVE: &str = include_str!("../../../docs/plugins/examples/declarative-todo.json");
 const WASM: &str = include_str!("../../../docs/plugins/examples/wasm-analyzer.json");
 const TRUSTED: &str = include_str!("../../../docs/plugins/examples/trusted-process.json");
+const SANDBOXED: &str = include_str!("../../../docs/plugins/examples/sandboxed-process.json");
 
 fn schema_errors(validator: &jsonschema::Validator, text: &str) -> Vec<String> {
     let instance: Value = serde_json::from_str(text).expect("example is JSON");
@@ -25,6 +26,7 @@ fn published_schema_and_rust_validator_accept_documented_examples() {
         ("declarative-todo", DECLARATIVE),
         ("wasm-analyzer", WASM),
         ("trusted-process", TRUSTED),
+        ("sandboxed-process", SANDBOXED),
     ] {
         assert!(
             schema_errors(&validator, text).is_empty(),

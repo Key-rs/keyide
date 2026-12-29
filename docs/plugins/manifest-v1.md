@@ -17,6 +17,7 @@
 - [declarative-todo.json](examples/declarative-todo.json)：无代码声明式插件
 - [wasm-analyzer.json](examples/wasm-analyzer.json)：Wasm 组件 + 权限约束
 - [trusted-process.json](examples/trusted-process.json)：受信任进程
+- [sandboxed-process.json](examples/sandboxed-process.json)：Windows AppContainer 沙箱进程
 
 ## 顶层字段
 
@@ -38,7 +39,7 @@
 
 ## 运行模型 `runtime`
 
-使用 `type` 区分三种：
+使用 `type` 区分四种：
 
 ```json
 {"type": "declarative"}
@@ -68,6 +69,25 @@
 - `workingDirectory` 是包内相对路径。
 - 运行在独立进程，但**不受沙箱保护**；安装时必须显式告知信任风险。
 - 必须至少声明一条激活规则；只能作为受控/迁移场景使用。
+
+```json
+{
+  "type": "sandboxed_process",
+  "program": "./host.exe",
+  "args": ["--stdio"],
+  "env": {"LOG_LEVEL": "info"},
+  "workingDirectory": "."
+}
+```
+
+- `program` **必须**是包内 `./`（或 `.\`）相对路径；禁止 PATH 裸命令名、绝对路径、盘符和 `..`。
+- `args`、`env`、`workingDirectory` 字段语义与 `trusted_process` 相同；`workingDirectory` 是包内相对路径。
+- 运行在 Windows AppContainer 零能力沙箱中：无网络、包目录只读/执行、包外文件默认拒绝、Job Object 禁止子进程；
+  非 Windows 平台在实现对应沙箱前明确拒绝启动。详见 [adr-002-trusted-process-sandbox.md](adr-002-trusted-process-sandbox.md) 与
+  [security-model.md](security-model.md)。
+- 必须声明与 `program`（以及声明的 `args`）精确匹配的 `process` 权限；不能声明 `filesystem`、`network` 或
+  `secrets` 权限（当前默认拒绝且无能力代理）。
+- 必须至少声明一条激活规则。Windows 上建议静态链接 MSVC CRT 或在包内携带运行库 DLL。
 
 ## 权限 `permissions`
 
@@ -112,6 +132,8 @@
 - `secrets`
   - `keys` 非空、无重复；每项长度 1–128，仅允许 ASCII 字母、数字、`.`、`_`、`-`。
   - 宿主通过凭据库按 `keyide.plugin.secret.<plugin-id>` service 与键名存取，值上限 16 KiB，读写/删除写入审计日志。
+- `sandboxed_process` 清单不接受 `filesystem`、`network`、`secrets` 权限声明；仅可声明 `commands`、`settings`、
+  `language`、`debug_adapter` 与匹配的 `process` 权限。
 - `commands` / `language` 的 `ids` 如声明必须非空、无重复，且只允许对应类型的 id。
 - `settings` / `debug_adapter` 不需要也不能带约束。
 
@@ -122,6 +144,7 @@
 - 声明 `languages` 或 `fileTypes` 贡献 → 必须声明 `language` 权限；语言的 `id` 必须在权限 `ids` 内（如声明）。
 - 声明 `debugAdapters` 贡献 → 必须声明 `debug_adapter` 权限。
 - 语言 `server` 或调试适配器的 `command` 由宿主启动 → 必须存在匹配 `program`（以及如声明的 `args`）的 `process` 权限。
+- `sandboxed_process` 的运行程序同样需要匹配 `process` 权限；`program` 使用 `.\` 时权限约束也需使用相同写法。
 
 ## 依赖 `dependencies`
 
@@ -147,7 +170,7 @@
 - `onLanguage:<language-id>`
 - `onWorkspaceContains:<glob>`
 
-规则重复视为无效；`wasm` / `trusted_process` 至少一条，`declarative` 不允许任何规则。
+规则重复视为无效；`wasm` / `trusted_process` / `sandboxed_process` 至少一条，`declarative` 不允许任何规则。
 
 ## 静态贡献 `contributes`
 

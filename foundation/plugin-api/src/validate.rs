@@ -215,6 +215,10 @@ fn validate_executable(field: &str, program: &str, out: &mut Vec<ContractViolati
     }
 }
 
+fn is_relative_executable(program: &str) -> bool {
+    (program.starts_with("./") || program.starts_with(".\\")) && program.len() > 2
+}
+
 fn validate_runtime(manifest: &PluginManifest, out: &mut Vec<ContractViolation>) {
     match &manifest.runtime {
         PluginRuntime::Declarative => {}
@@ -227,32 +231,77 @@ fn validate_runtime(manifest: &PluginManifest, out: &mut Vec<ContractViolation>)
             env,
             working_directory,
         } => {
-            validate_executable("runtime.program", program, out);
-            if validate_process_permission(manifest, program, args).is_err() {
-                push(
-                    out,
-                    "runtime",
-                    format!(
-                        "trusted_process `{program}` 需要声明匹配 program/args 的 process 权限"
-                    ),
-                );
-            }
-            if let Some(directory) = working_directory {
-                validate_relative_path("runtime.workingDirectory", directory, out);
-            }
-            if args.iter().any(|arg| arg.contains('\0')) {
-                push(out, "runtime.args", "参数不能包含 NUL");
-            }
-            for key in env.keys() {
-                if key.is_empty() || key.contains('=') || key.contains('\0') {
+            validate_native_process(manifest, program, args, env, working_directory, false, out);
+        }
+        PluginRuntime::SandboxedProcess {
+            program,
+            args,
+            env,
+            working_directory,
+        } => {
+            validate_native_process(manifest, program, args, env, working_directory, true, out);
+            for (index, permission) in manifest.permissions.iter().enumerate() {
+                if matches!(
+                    permission.name,
+                    PermissionName::Filesystem | PermissionName::Network | PermissionName::Secrets
+                ) {
                     push(
                         out,
-                        "runtime.env",
-                        "环境变量名不能为空且不能包含 `=` 或 NUL",
+                        &format!("permissions[{index}]"),
+                        format!(
+                            "sandboxed_process 当前默认拒绝 {}，不支持该权限声明",
+                            permission.name
+                        ),
                     );
-                    break;
                 }
             }
+        }
+    }
+}
+
+fn validate_native_process(
+    manifest: &PluginManifest,
+    program: &str,
+    args: &[String],
+    env: &std::collections::BTreeMap<String, String>,
+    working_directory: &Option<String>,
+    require_relative_inside_package: bool,
+    out: &mut Vec<ContractViolation>,
+) {
+    let runtime_name = if require_relative_inside_package {
+        "sandboxed_process"
+    } else {
+        "trusted_process"
+    };
+    validate_executable("runtime.program", program, out);
+    if require_relative_inside_package && !is_relative_executable(program) {
+        push(
+            out,
+            "runtime.program",
+            "sandboxed_process 的 program 必须是包内 `./` 相对路径",
+        );
+    }
+    if validate_process_permission(manifest, program, args).is_err() {
+        push(
+            out,
+            "runtime",
+            format!("{runtime_name} `{program}` 需要声明匹配 program/args 的 process 权限"),
+        );
+    }
+    if let Some(directory) = working_directory {
+        validate_relative_path("runtime.workingDirectory", directory, out);
+    }
+    if args.iter().any(|arg| arg.contains('\0')) {
+        push(out, "runtime.args", "参数不能包含 NUL");
+    }
+    for key in env.keys() {
+        if key.is_empty() || key.contains('=') || key.contains('\0') {
+            push(
+                out,
+                "runtime.env",
+                "环境变量名不能为空且不能包含 `=` 或 NUL",
+            );
+            break;
         }
     }
 }

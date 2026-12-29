@@ -60,6 +60,20 @@ pub enum PluginRuntime {
         )]
         working_directory: Option<String>,
     },
+    /// 沙箱原生进程（Phase 5）：Windows AppContainer 无能力启动，默认拒绝文件系统/网络/子进程。
+    SandboxedProcess {
+        program: String,
+        #[serde(default)]
+        args: Vec<String>,
+        #[serde(default)]
+        env: BTreeMap<String, String>,
+        #[serde(
+            default,
+            rename = "workingDirectory",
+            skip_serializing_if = "Option::is_none"
+        )]
+        working_directory: Option<String>,
+    },
 }
 
 /// 插件之间的依赖。版本范围为闭区间；空区间端表示不限。

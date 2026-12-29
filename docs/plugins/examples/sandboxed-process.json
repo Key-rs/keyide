@@ -1,0 +1,36 @@
+{
+  "manifestVersion": 1,
+  "id": "com.example.sandboxed",
+  "name": "Sandboxed Demo",
+  "version": "1.0.0",
+  "publisher": "Example",
+  "apiVersion": 1,
+  "runtime": {
+    "type": "sandboxed_process",
+    "program": "./host.exe",
+    "args": ["--stdio"],
+    "env": {
+      "LOG_LEVEL": "info"
+    },
+    "workingDirectory": "."
+  },
+  "permissions": [
+    "commands",
+    {
+      "name": "process",
+      "constraints": {
+        "program": "./host.exe",
+        "args": ["--stdio"]
+      }
+    }
+  ],
+  "activation": ["onStartup"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "sandbox.run",
+        "title": "Run Sandboxed Demo"
+      }
+    ]
+  }
+}

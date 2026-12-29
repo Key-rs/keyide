@@ -8,6 +8,7 @@
 pub mod contributions;
 mod integrity;
 pub mod repository;
+mod sandboxed;
 pub mod source;
 #[cfg(test)]
 mod tests;
@@ -33,6 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::application::Application;
 use crate::extension_host::canonical::contributions::build_contribution_batch;
+use crate::extension_host::canonical::sandboxed::SandboxedProcessHandle;
 use crate::extension_host::canonical::source::{extract_source, inspect_source};
 use crate::extension_host::canonical::trusted::TrustedProcessHandle;
 use crate::extension_host::contribution::ContributionReceipt;
@@ -133,6 +135,13 @@ impl InstallPlan {
         matches!(self.manifest.runtime, PluginRuntime::TrustedProcess { .. })
     }
 
+    pub fn is_sandboxed_process(&self) -> bool {
+        matches!(
+            self.manifest.runtime,
+            PluginRuntime::SandboxedProcess { .. }
+        )
+    }
+
     pub fn requires_reconfirmation(&self) -> bool {
         self.is_upgrade && (!self.added_permissions.is_empty() || self.is_trusted_process())
     }
@@ -158,6 +167,7 @@ impl CanonicalPluginSummary {
             PluginRuntime::Declarative => "declarative",
             PluginRuntime::Wasm { .. } => "wasm",
             PluginRuntime::TrustedProcess { .. } => "trusted_process",
+            PluginRuntime::SandboxedProcess { .. } => "sandboxed_process",
         }
     }
 }
@@ -190,11 +200,43 @@ struct PendingExecution {
     receiver: WasmExecutionReceiver,
 }
 
+enum ProcessHandle {
+    Trusted(TrustedProcessHandle),
+    Sandboxed(SandboxedProcessHandle),
+}
+
+impl ProcessHandle {
+    fn pid(&self) -> u32 {
+        match self {
+            Self::Trusted(process) => process.pid,
+            Self::Sandboxed(process) => process.pid,
+        }
+    }
+
+    fn is_sandboxed(&self) -> bool {
+        matches!(self, Self::Sandboxed(_))
+    }
+
+    fn try_wait(&mut self) -> Option<String> {
+        match self {
+            Self::Trusted(process) => process.try_wait(),
+            Self::Sandboxed(process) => process.try_wait(),
+        }
+    }
+
+    fn stop(&mut self) -> String {
+        match self {
+            Self::Trusted(process) => process.stop(),
+            Self::Sandboxed(process) => process.stop(),
+        }
+    }
+}
+
 struct RuntimeEntry {
     status: CanonicalPluginStatus,
     last_error: Option<String>,
     logs: Arc<Mutex<Vec<PluginLogEntry>>>,
-    process: Option<TrustedProcessHandle>,
+    process: Option<ProcessHandle>,
     worker: Option<wasm_worker::WasmWorkerHandle>,
     receipt: Option<ContributionReceipt>,
     pending: Option<PendingExecution>,
@@ -1766,9 +1808,23 @@ impl CanonicalPluginManager {
         };
         drop(worker);
         if let Some(mut process) = process {
+            let sandboxed = process.is_sandboxed();
             let reason = process.stop();
-            self.log(id, "info", format!("trusted process stopped: {reason}"));
-            self.audit("trusted_process_stopped", Some(id), &reason);
+            let kind = if sandboxed {
+                "sandboxed process"
+            } else {
+                "trusted process"
+            };
+            self.log(id, "info", format!("{kind} stopped: {reason}"));
+            self.audit(
+                if sandboxed {
+                    "sandboxed_process_stopped"
+                } else {
+                    "trusted_process_stopped"
+                },
+                Some(id),
+                &reason,
+            );
         }
         true
     }
@@ -1830,9 +1886,9 @@ impl CanonicalPluginManager {
                     }
                 }
             }
-            PluginRuntime::TrustedProcess { .. } => {
-                self.start_trusted_process(application, id)?;
-                Ok(format!("trusted process for {id} started"))
+            PluginRuntime::TrustedProcess { .. } | PluginRuntime::SandboxedProcess { .. } => {
+                self.start_process(application, id)?;
+                Ok(format!("process for {id} started"))
             }
         }
     }
@@ -1850,7 +1906,9 @@ impl CanonicalPluginManager {
             PluginRuntime::Declarative => Err(format!(
                 "声明式插件 {id} 的命令 {command_id} 没有可执行处理器"
             )),
-            PluginRuntime::TrustedProcess { .. } => self.start_trusted_process(application, id),
+            PluginRuntime::TrustedProcess { .. } | PluginRuntime::SandboxedProcess { .. } => {
+                self.start_process(application, id)
+            }
             PluginRuntime::Wasm { .. } => {
                 self.begin_wasm_execution(
                     application,
@@ -2251,7 +2309,7 @@ impl CanonicalPluginManager {
         execution.result
     }
 
-    fn start_trusted_process(&self, application: &Application, id: &str) -> Result<(), String> {
+    fn start_process(&self, application: &Application, id: &str) -> Result<(), String> {
         self.verify_package_integrity(id)?;
         if let Some(error) = self.blocked_error(id) {
             self.mark_failed(id, error.clone());
@@ -2281,9 +2339,22 @@ impl CanonicalPluginManager {
             }
             entry.logs.clone()
         };
-        match TrustedProcessHandle::spawn(&manifest, &package_dir, logs) {
+        let (sandboxed, spawned) = match &manifest.runtime {
+            PluginRuntime::TrustedProcess { .. } => (
+                false,
+                TrustedProcessHandle::spawn(&manifest, &package_dir, logs)
+                    .map(ProcessHandle::Trusted),
+            ),
+            PluginRuntime::SandboxedProcess { .. } => (
+                true,
+                SandboxedProcessHandle::spawn(&manifest, &package_dir, logs)
+                    .map(ProcessHandle::Sandboxed),
+            ),
+            _ => (false, Err("插件运行类型不包含可启动进程".to_string())),
+        };
+        match spawned {
             Ok(process) => {
-                let pid = process.pid;
+                let pid = process.pid();
                 {
                     let mut inner = self.inner.borrow_mut();
                     if let Some(entry) = inner.runtime.get_mut(id) {
@@ -2292,11 +2363,27 @@ impl CanonicalPluginManager {
                         entry.last_error = None;
                     }
                 }
-                self.log(id, "info", format!("trusted process running pid={pid}"));
-                self.audit("trusted_process_started", Some(id), format!("pid={pid}"));
+                let kind = if sandboxed {
+                    "sandboxed process"
+                } else {
+                    "trusted process"
+                };
+                self.log(id, "info", format!("{kind} running pid={pid}"));
+                self.audit(
+                    if sandboxed {
+                        "sandboxed_process_started"
+                    } else {
+                        "trusted_process_started"
+                    },
+                    Some(id),
+                    format!("pid={pid}"),
+                );
                 Ok(())
             }
             Err(error) => {
+                if sandboxed {
+                    self.audit("sandboxed_process_failed", Some(id), error.clone());
+                }
                 self.mark_failed(id, error.clone());
                 Err(error)
             }
@@ -2330,7 +2417,7 @@ impl CanonicalPluginManager {
                         logs[start..].to_vec()
                     })
                     .unwrap_or_default(),
-                entry.and_then(|entry| entry.process.as_ref().map(|process| process.pid)),
+                entry.and_then(|entry| entry.process.as_ref().map(|process| process.pid())),
                 entry.is_some_and(|entry| entry.pending.is_some()),
             )
         };
@@ -2546,7 +2633,7 @@ impl CanonicalPluginManager {
                     Err(error) => self.mark_failed(id, error),
                 }
             }
-            PluginRuntime::TrustedProcess { .. } => {
+            PluginRuntime::TrustedProcess { .. } | PluginRuntime::SandboxedProcess { .. } => {
                 if !startup && !force {
                     return;
                 }
@@ -2561,7 +2648,7 @@ impl CanonicalPluginManager {
                         return;
                     }
                 }
-                let _ = self.start_trusted_process(application, id);
+                let _ = self.start_process(application, id);
             }
         }
     }
@@ -2644,8 +2731,13 @@ impl CanonicalPluginManager {
         };
         drop(worker);
         if let Some(mut process) = process {
+            let kind = if process.is_sandboxed() {
+                "sandboxed process"
+            } else {
+                "trusted process"
+            };
             let reason = process.stop();
-            self.log(id, "info", format!("trusted process stopped: {reason}"));
+            self.log(id, "info", format!("{kind} stopped: {reason}"));
         }
         if let Some(receipt) = receipt {
             application
@@ -2655,7 +2747,7 @@ impl CanonicalPluginManager {
     }
 
     fn refresh_process(&self, id: &str) {
-        let reason = {
+        let (reason, sandboxed) = {
             let mut inner = self.inner.borrow_mut();
             let Some(entry) = inner.runtime.get_mut(id) else {
                 return;
@@ -2666,6 +2758,7 @@ impl CanonicalPluginManager {
             let Some(reason) = process.try_wait() else {
                 return;
             };
+            let sandboxed = process.is_sandboxed();
             entry.process = None;
             let success = reason.contains("exit code 0");
             entry.status = if success {
@@ -2678,10 +2771,23 @@ impl CanonicalPluginManager {
             } else {
                 Some(format!("进程退出: {reason}"))
             };
-            reason
+            (reason, sandboxed)
         };
-        self.log(id, "info", format!("trusted process exited: {reason}"));
-        self.audit("trusted_process_exited", Some(id), &reason);
+        let kind = if sandboxed {
+            "sandboxed process"
+        } else {
+            "trusted process"
+        };
+        self.log(id, "info", format!("{kind} exited: {reason}"));
+        self.audit(
+            if sandboxed {
+                "sandboxed_process_exited"
+            } else {
+                "trusted_process_exited"
+            },
+            Some(id),
+            &reason,
+        );
     }
 
     fn mark_failed(&self, id: &str, error: String) {
@@ -3051,7 +3157,9 @@ fn load_state(inner: &mut Inner) {
 }
 fn executable_summary(manifest: &PluginManifest) -> Vec<String> {
     let mut executables = Vec::new();
-    if let PluginRuntime::TrustedProcess { program, args, .. } = &manifest.runtime {
+    if let PluginRuntime::TrustedProcess { program, args, .. }
+    | PluginRuntime::SandboxedProcess { program, args, .. } = &manifest.runtime
+    {
         executables.push(
             format!("runtime: {program} {}", args.join(" "))
                 .trim()

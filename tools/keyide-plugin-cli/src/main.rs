@@ -1135,6 +1135,7 @@ fn summary(manifest: &PluginManifest) -> String {
         PluginRuntime::Declarative => "declarative",
         PluginRuntime::Wasm { .. } => "wasm",
         PluginRuntime::TrustedProcess { .. } => "trusted_process",
+        PluginRuntime::SandboxedProcess { .. } => "sandboxed_process",
     };
     let contributions = &manifest.contributes;
     format!(

@@ -4,6 +4,7 @@ use serde_json::json;
 const DECLARATIVE: &str = include_str!("../../../docs/plugins/examples/declarative-todo.json");
 const WASM: &str = include_str!("../../../docs/plugins/examples/wasm-analyzer.json");
 const TRUSTED: &str = include_str!("../../../docs/plugins/examples/trusted-process.json");
+const SANDBOXED: &str = include_str!("../../../docs/plugins/examples/sandboxed-process.json");
 
 fn code_manifest() -> serde_json::Value {
     json!({
@@ -60,6 +61,13 @@ fn documented_examples_parse_and_report_their_runtime() {
         PluginRuntime::TrustedProcess { .. }
     ));
     assert_eq!(trusted.activation, vec![PluginActivation::Startup]);
+
+    let sandboxed = parse_manifest(SANDBOXED).expect("sandboxed example");
+    assert!(matches!(
+        sandboxed.runtime,
+        PluginRuntime::SandboxedProcess { .. }
+    ));
+    assert_eq!(sandboxed.activation, vec![PluginActivation::Startup]);
 }
 
 #[test]
@@ -148,6 +156,69 @@ fn code_plugins_need_explicit_activation_and_relative_entry_paths() {
 
     value["runtime"] = json!({"type": "wasm", "component": "../plugin.wasm"});
     assert_field(&violations(value), "runtime.component", "`..`");
+}
+
+#[test]
+fn sandboxed_process_requires_package_relative_program_and_matching_process_grant() {
+    let value: serde_json::Value = serde_json::from_str(SANDBOXED).unwrap();
+
+    for program in ["cmd.exe", "bin/host.exe", "../host.exe", r"C:\host.exe"] {
+        let mut invalid = value.clone();
+        invalid["runtime"]["program"] = json!(program);
+        let issues = violations(invalid);
+        assert!(
+            issues.iter().any(|issue| issue.field == "runtime.program"),
+            "{program:?} should be rejected: {issues:?}"
+        );
+    }
+
+    let mut windows_relative = value.clone();
+    windows_relative["runtime"]["program"] = json!(r".\host.exe");
+    windows_relative["permissions"][1]["constraints"]["program"] = json!(r".\host.exe");
+    assert!(parse_value(windows_relative).is_ok());
+
+    let mut missing_grant = value.clone();
+    missing_grant["permissions"] = json!(["commands"]);
+    let issues = violations(missing_grant);
+    assert_field(&issues, "runtime", "process 权限");
+
+    let mut mismatched_grant = value.clone();
+    mismatched_grant["permissions"] = json!([
+        "commands",
+        {"name": "process", "constraints": {"program": "./other.exe"}}
+    ]);
+    let issues = violations(mismatched_grant);
+    assert_field(&issues, "runtime", "process 权限");
+
+    let mut mismatched_args = value;
+    mismatched_args["permissions"] = json!([
+        "commands",
+        {"name": "process", "constraints": {"program": "./host.exe", "args": ["--other"]}}
+    ]);
+    let issues = violations(mismatched_args);
+    assert_field(&issues, "runtime", "process 权限");
+}
+
+#[test]
+fn sandboxed_process_rejects_capability_permissions() {
+    let base: serde_json::Value = serde_json::from_str(SANDBOXED).unwrap();
+    let denied_permissions = [
+        (
+            "filesystem",
+            json!({"roots": ["workspace:src"], "read": true}),
+        ),
+        ("network", json!({"hosts": ["api.example.com"]})),
+        ("secrets", json!({"keys": ["token"]})),
+    ];
+    for (name, constraints) in denied_permissions {
+        let mut value = base.clone();
+        let mut permissions = value["permissions"].as_array().cloned().unwrap();
+        permissions.push(json!({"name": name, "constraints": constraints}));
+        value["permissions"] = json!(permissions);
+        let issues = violations(value);
+        assert_field(&issues, "permissions[2]", "sandboxed_process");
+        assert_field(&issues, "permissions[2]", name);
+    }
 }
 
 #[test]

@@ -13,6 +13,7 @@ todo.keyplugin
 ├── keyide-plugin.json
 ├── plugin.wasm              # 仅 runtime.type = "wasm" 需要
 ├── bin/helper.exe           # trusted_process 的 ./ 相对程序
+├── host.exe                 # sandboxed_process 的 ./ 相对程序
 └── ...                      # 其他包内资源
 ```
 
@@ -23,6 +24,7 @@ todo.keyplugin
 - 清单声明的必需资源：
   - `runtime.type = "wasm"`：`runtime.component` 必须存在于包内。
   - `runtime.type = "trusted_process"`：`runtime.program` 若以 `./` 开头，必须存在于包内。
+  - `runtime.type = "sandboxed_process"`：`runtime.program` 必须以 `./` 或 `.\` 开头且必须存在于包内。
   - `contributes.languages[].server.command`、`contributes.debugAdapters[].command` 若以 `./` 开头，必须存在于包内。
 
 ## 限额（默认）

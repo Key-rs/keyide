@@ -136,6 +136,38 @@
   语法解析通过；本机无 `makensis`，未生成 NSIS 安装包。官方市场仓库 `scripts/verify-index.mjs` 本地校验通过
   （3 个包条目 / 2 个插件），raw 索引与包 URL 返回 200。
 
+## Phase 5（2026-12-30）
+
+- **P5-1 契约、打包与 UI**：`plugin-api` 新增独立运行模型 `PluginRuntime::SandboxedProcess` 及 JSON Schema
+  `sandboxed_process` 分支；校验要求 `runtime.program` 为包内 `./`/`.\` 相对路径、声明精确匹配的 `process`
+  权限，并拒绝 `filesystem`/`network`/`secrets` 权限声明；包资产校验要求该程序存在于包内。新增
+  `docs/plugins/examples/sandboxed-process.json` 并与 Rust 校验器/JSON Schema/CLI 示例校验交叉验证；
+  CLI 摘要与插件页运行类型标签支持 `sandboxed_process`，安装确认卡与插件详情卡显示 AppContainer 默认拒绝提示。
+- **P5-2 Windows AppContainer 沙箱运行时**：`platform/src/extension_host/canonical/sandboxed.rs` 创建/派生
+  AppContainer profile SID，使用句柄 `GetSecurityInfo` + `SetFileSecurityW` 仅对插件包目录递归授予 AppContainer
+  SID 只读/执行 ACL（不修改用户父目录 ACL）；`CreateProcessW` 使用 `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`
+  零能力 + `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` 最小标准句柄列表；环境变量仅最小系统白名单（含 Windows 创建所需
+  `LOCALAPPDATA`）与清单 `env`，不继承父进程敏感变量；Job Object 设置
+  `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` + `ActiveProcessLimit = 1` 拒绝子进程并在停止/关闭时清理。非 Windows
+  明确拒绝而不回退 `trusted_process`；管理器统一进程句柄并区分受信任/沙箱日志与审计事件
+  （`sandboxed_process_started`/`stopped`/`exited`/`failed`）。
+- **P5-3 集成验证**：`platform/tests/sandboxed_process.rs` 使用真实 fixture 二进制在 Windows AppContainer 中验证
+ 清单 env 可见、父进程 `KEYIDE_PARENT_SECRET` 不泄漏、包外文件读/写与包内写入被拒绝、子进程被 Job Object 拒绝（错误 1816）、
+ 输出捕获与退出码 0、审计记录 `sandboxed_process_started`。fixture 以包内携带 MSVC 运行库 DLL 的方式验证
+  AppContainer 可加载包内运行库；真实插件建议静态链接 CRT 或在包内携带运行库。
+- **P5-0 验收**：`keyide-plugin-api` 20 passed、`keyide-plugin-signing` 3、`keyide-plugin-sdk` 1、
+  `keyide-plugin-cli` 13 passed；`keyide-platform` 定向 lib `extension_host::` 74 passed + `boundary_tests` 16 passed、
+  集成 `sandboxed_process` 1 passed、`extension_host_process` 3 passed；组合根 `consent_shows` UI 2 passed
+  （新增 sandboxed 提示 + 既有 trusted 非沙箱警告）；`cargo fmt --all -- --check`、严格 Clippy（`-D warnings`，
+  `keyide-plugin-api`/`keyide-plugin-cli`/`keyide-platform`/`keyide-ui`/`keyide` all-targets）、
+ `python tools/i18n_check.py`（overlay 285 keys）与 `python tools/settings_placeholder_scan.py`
+ （0 unreviewed / 4 reviewed）通过；`cargo build --release --offline -j 2 -p keyide -p keyide-updater -p keyide-platform
+ --bin keyide --bin keyide-updater --bin keyide-plugin-worker` 通过，生成 `target/release/keyide.exe`、
+ `keyide-updater.exe`、`keyide-plugin-worker.exe`。未重跑全 workspace 测试；P4 记录的 10 条既有失败（`keyide` 9 条 +
+ `keyide-ui` `futures` 依赖白名单 1 条）均为改动外模块，本轮定向测试全部通过。
+- **P5 已知边界**：`sandboxed_process` 当前不提供文件系统/网络/凭据能力代理（清单拒绝对应权限）；Linux/macOS
+  沙箱实现留待后续 ADR；AppContainer profile 隔离存储由 Windows 管理；本机无 `makensis`，未生成 NSIS 安装包。
+
 ## 已知边界
 
 - 已配置仓库在启动时后台检查一次并缓存更新摘要，手动检查/下载在后台线程执行；尚无定时周期刷新与市场 UI。

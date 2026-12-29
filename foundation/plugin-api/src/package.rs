@@ -226,7 +226,8 @@ pub fn required_assets(manifest: &PluginManifest) -> Vec<String> {
     match &manifest.runtime {
         PluginRuntime::Declarative => {}
         PluginRuntime::Wasm { component } => push(component),
-        PluginRuntime::TrustedProcess { program, .. } => {
+        PluginRuntime::TrustedProcess { program, .. }
+        | PluginRuntime::SandboxedProcess { program, .. } => {
             if is_relative_executable(program) {
                 push(program);
             }
@@ -340,6 +341,7 @@ mod tests {
     const DECLARATIVE: &str = include_str!("../../../docs/plugins/examples/declarative-todo.json");
     const WASM: &str = include_str!("../../../docs/plugins/examples/wasm-analyzer.json");
     const TRUSTED: &str = include_str!("../../../docs/plugins/examples/trusted-process.json");
+    const SANDBOXED: &str = include_str!("../../../docs/plugins/examples/sandboxed-process.json");
 
     fn violations(manifest: &PluginManifest, entries: &[PackageEntry]) -> Vec<PackageViolation> {
         validate_package_entries(manifest, entries, &PackageLimits::default())
@@ -383,6 +385,23 @@ mod tests {
                 &[
                     PackageEntry::file("keyide-plugin.json", 100),
                     PackageEntry::file("bin/git-status-helper.exe", 4096)
+                ]
+            )
+            .is_empty()
+        );
+
+        let sandboxed = parse_manifest(SANDBOXED).unwrap();
+        assert!(
+            violations(&sandboxed, &[PackageEntry::file("keyide-plugin.json", 100)])
+                .iter()
+                .any(|issue| issue.path == "host.exe")
+        );
+        assert!(
+            violations(
+                &sandboxed,
+                &[
+                    PackageEntry::file("keyide-plugin.json", 100),
+                    PackageEntry::file("host.exe", 4096)
                 ]
             )
             .is_empty()

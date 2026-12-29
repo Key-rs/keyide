@@ -261,7 +261,10 @@ fn taskkill_process_tree(pid: u32) {
         .status();
 }
 
-fn resolve_program(package_dir: &Path, program: &str) -> Result<std::path::PathBuf, String> {
+pub(super) fn resolve_program(
+    package_dir: &Path,
+    program: &str,
+) -> Result<std::path::PathBuf, String> {
     if let Some(relative) = program
         .strip_prefix("./")
         .or_else(|| program.strip_prefix(".\\"))
@@ -279,7 +282,7 @@ fn resolve_program(package_dir: &Path, program: &str) -> Result<std::path::PathB
     }
 }
 
-fn spawn_reader<R: std::io::Read + Send + 'static>(
+pub(super) fn spawn_reader<R: std::io::Read + Send + 'static>(
     stream: &'static str,
     reader: R,
     logs: Arc<Mutex<Vec<PluginLogEntry>>>,

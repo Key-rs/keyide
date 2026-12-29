@@ -2112,6 +2112,7 @@ fn install_consent_card(
         keyide_platform::plugin_api::PluginRuntime::Declarative => "declarative",
         keyide_platform::plugin_api::PluginRuntime::Wasm { .. } => "wasm",
         keyide_platform::plugin_api::PluginRuntime::TrustedProcess { .. } => "trusted_process",
+        keyide_platform::plugin_api::PluginRuntime::SandboxedProcess { .. } => "sandboxed_process",
     };
     let permissions = if manifest.permissions.is_empty() {
         super::tr(cx, "keyide.plugins.none").to_string()
@@ -2224,6 +2225,21 @@ fn install_consent_card(
                 .text_size(px(12.))
                 .text_color(s.text_muted)
                 .child(super::tr(cx, "keyide.plugins.install.trusted_warning"))
+                .into_any_element(),
+        );
+    }
+    if matches!(
+        manifest.runtime,
+        keyide_platform::plugin_api::PluginRuntime::SandboxedProcess { .. }
+    ) {
+        lines.push(
+            div()
+                .id("settings-plugins-consent-sandboxed-info")
+                .aria_label(super::tr(cx, "keyide.plugins.install.sandboxed_info"))
+                .test_support()
+                .text_size(px(12.))
+                .text_color(s.text_muted)
+                .child(super::tr(cx, "keyide.plugins.install.sandboxed_info"))
                 .into_any_element(),
         );
     }
@@ -2388,6 +2404,23 @@ fn canonical_plugin_card(
                 .text_size(px(12.))
                 .text_color(s.text_muted)
                 .child(super::tr(cx, "keyide.plugins.install.trusted_warning"))
+                .into_any_element(),
+        );
+    }
+    if matches!(
+        summary.manifest.runtime,
+        keyide_platform::plugin_api::PluginRuntime::SandboxedProcess { .. }
+    ) {
+        lines.push(
+            div()
+                .id(SharedString::from(format!(
+                    "settings-plugin-sandboxed-info-{id}"
+                )))
+                .aria_label(super::tr(cx, "keyide.plugins.install.sandboxed_info"))
+                .test_support()
+                .text_size(px(12.))
+                .text_color(s.text_muted)
+                .child(super::tr(cx, "keyide.plugins.install.sandboxed_info"))
                 .into_any_element(),
         );
     }

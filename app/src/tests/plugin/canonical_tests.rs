@@ -516,6 +516,90 @@ fn trusted_process_consent_shows_explicit_warning_before_install(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn sandboxed_process_consent_shows_sandbox_info_before_install(cx: &mut TestAppContext) {
+    let root = temp_root("sandboxed-consent");
+    init_app(cx, &root);
+    let source = root.join("source-sandboxed");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(
+        source.join("keyide-plugin.json"),
+        r#"{
+          "manifestVersion": 1,
+          "id": "com.example.sandboxed",
+          "name": "Sandboxed",
+          "version": "0.1.0",
+          "publisher": "Example",
+          "apiVersion": 1,
+          "runtime": {"type": "sandboxed_process", "program": "./host.exe", "args": ["--stdio"]},
+          "permissions": [
+            "commands",
+            {"name": "process", "constraints": {"program": "./host.exe", "args": ["--stdio"]}}
+          ],
+          "activation": ["onCommand:sandbox.run"],
+          "contributes": {"commands": [{"id": "sandbox.run", "title": "Run"}]}
+        }"#,
+    )
+    .unwrap();
+    std::fs::write(source.join("host.exe"), b"MZ").unwrap();
+    let (handle, pages) = open_plugins_window(cx);
+    set_install_path(cx, handle, &pages, &source);
+    cx.update_window(handle, |_, window, cx| {
+        window.click("settings-plugins-install-button", cx);
+        window.render_frame(cx);
+        assert!(
+            window
+                .try_find("settings-plugins-consent-sandboxed-info")
+                .is_some()
+        );
+        assert!(
+            window
+                .try_find("settings-plugins-consent-trusted-warning")
+                .is_none()
+        );
+        window.click("settings-plugins-install-cancel", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let application = keyide_ui::api::host::current_application(cx).unwrap();
+        assert!(
+            !application
+                .canonical_plugins()
+                .contains("com.example.sandboxed")
+        );
+    });
+
+    set_install_path(cx, handle, &pages, &source);
+    cx.update_window(handle, |_, window, cx| {
+        window.click("settings-plugins-install-button", cx);
+        window.render_frame(cx);
+        window.click("settings-plugins-install-confirm", cx);
+        window.render_frame(cx);
+        window.click("settings-plugin-row-com.example.sandboxed", cx);
+        window.render_frame(cx);
+        assert!(
+            window
+                .try_find("settings-plugin-sandboxed-info-com.example.sandboxed")
+                .is_some()
+        );
+        assert!(
+            window
+                .try_find("settings-plugin-trusted-warning-com.example.sandboxed")
+                .is_none()
+        );
+        window.click("settings-plugin-uninstall-com.example.sandboxed", cx);
+        window.render_frame(cx);
+        assert!(
+            window
+                .try_find("settings-plugin-row-com.example.sandboxed")
+                .is_none()
+        );
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui_kit::test]
 fn plugin_ui_manages_trusted_publishers_and_repository_message(cx: &mut TestAppContext) {
     let root = temp_root("manage-panel");
     init_app(cx, &root);
