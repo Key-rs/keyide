@@ -5757,7 +5757,7 @@ dependencies = [
 
 [[package]]
 name = "keyide"
-version = "0.2.1"
+version = "2026.1229.2"
 dependencies = [
  "gpui-kit",
  "keyide-language-pack-core",

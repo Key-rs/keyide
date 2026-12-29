@@ -71,23 +71,26 @@ pub fn init_with_plugins(cx: &mut App, extra_plugins: &[&dyn Plugin]) {
 
 pub(crate) enum Startup {
     Welcome,
-    Restore {
-        cli_folder: Option<PathBuf>,
-        env_folder: Option<PathBuf>,
-    },
+    OpenFolder(PathBuf),
 }
 
-/// 安装器与快捷方式使用 `--welcome`；普通启动保留显式目录和会话恢复。
-pub fn launch(cx: &mut App, first_arg: Option<std::ffi::OsString>) {
-    let startup = if first_arg.as_deref() == Some(std::ffi::OsStr::new("--welcome")) {
-        Startup::Welcome
-    } else {
-        Startup::Restore {
-            cli_folder: first_arg.map(PathBuf::from),
-            env_folder: std::env::var_os("KEYIDE_PROJECT_DIR").map(PathBuf::from),
+impl Startup {
+    fn from_arg(first_arg: Option<std::ffi::OsString>) -> Self {
+        match first_arg {
+            Some(path) if !path.is_empty() && path != "--welcome" => Self::OpenFolder(path.into()),
+            _ => Self::Welcome,
         }
-    };
-    launch_in(cx, startup, keyide_platform::paths::config_dir(), &[]);
+    }
+}
+
+/// 无参数启动、安装器和重启都打开首页；显式目录仍可直接打开。
+pub fn launch(cx: &mut App, first_arg: Option<std::ffi::OsString>) {
+    launch_in(
+        cx,
+        Startup::from_arg(first_arg),
+        keyide_platform::paths::config_dir(),
+        &[],
+    );
 }
 
 /// 显式打开指定文件夹（测试/嵌入式入口；不读环境变量与上次文件夹）。
@@ -150,7 +153,7 @@ pub fn init_with_folder_in_product(
     Ok(())
 }
 
-/// 同 [`launch`]，但显式给定候选来源与配置目录（测试重启恢复）。
+/// 同 [`launch`]，但显式给定启动模式与配置目录。
 pub(crate) fn launch_in(
     cx: &mut App,
     startup: Startup,
@@ -173,7 +176,11 @@ pub(crate) fn launch_in(
         .with_metadata_source(move || {
             vec![
                 ("product".to_string(), product_id.to_string()),
-                ("version".to_string(), env!("CARGO_PKG_VERSION").to_string()),
+                (
+                    "version".to_string(),
+                    keyide_platform::updater::display_version(env!("CARGO_PKG_VERSION"))
+                        .into_owned(),
+                ),
                 ("os".to_string(), std::env::consts::OS.to_string()),
                 ("arch".to_string(), std::env::consts::ARCH.to_string()),
                 ("update_channel".to_string(), update_channel.to_string()),
@@ -181,168 +188,51 @@ pub(crate) fn launch_in(
         });
         let _ = keyide_platform::crash::install_panic_hook(reporter);
     }
-    let (resume_projects, cli_folder, env_folder) = match startup {
-        Startup::Welcome => (false, None, None),
-        Startup::Restore {
-            cli_folder,
-            env_folder,
-        } => (true, cli_folder, env_folder),
-    };
-    let explicit = cli_folder
-        .as_deref()
-        .filter(|path| !path.as_os_str().is_empty())
-        .or_else(|| {
-            env_folder
-                .as_deref()
-                .filter(|path| !path.as_os_str().is_empty())
-        });
     let sessions = application.window_sessions();
-    let saved_windows = sessions.windows();
-    let active_saved = sessions.active_window();
-    let mut pending: Vec<gpui_kit::Entity<keyide_ui::api::runtime::workspace::WorkspaceRuntime>> =
-        Vec::new();
-    let mut primary: Option<
-        gpui_kit::Entity<keyide_ui::api::runtime::workspace::WorkspaceRuntime>,
-    > = None;
-
-    if let Some(path) = explicit {
-        match application.open_folder(path) {
-            Ok(project) => {
-                let root = project.root().map(Path::to_path_buf);
-                let matching = saved_windows
-                    .iter()
-                    .rev()
-                    .find(|session| {
-                        session.project_root == root || session.project_id == Some(project.id())
-                    })
-                    .cloned();
-                let runtime = keyide_ui::api::runtime::workspace::create_runtime_for_product(
-                    cx,
-                    application.clone(),
-                    project,
-                    root.clone(),
-                    true,
-                    matching,
-                );
-                primary = Some(runtime.clone());
-                pending.push(runtime);
-                if let Some(root) = &root {
-                    remember_last_folder(&application, root);
-                }
-            }
-            Err(err) => {
+    let saved = sessions.windows();
+    let explicit = match startup {
+        Startup::Welcome => None,
+        Startup::OpenFolder(path) => match application.open_folder(&path) {
+            Ok(project) => Some(project),
+            Err(error) => {
                 keyide_platform::debug_log::error(format!(
-                    "无法打开文件夹 {}：{err}",
+                    "无法打开文件夹 {}：{error}",
                     path.display()
                 ));
+                None
             }
+        },
+    };
+    let (project, root, session) = match explicit {
+        Some(project) => {
+            let root = project.root().map(Path::to_path_buf);
+            let session = saved.into_iter().rev().find(|session| {
+                session.project_id == Some(project.id()) || session.project_root == root
+            });
+            if let Some(root) = &root {
+                remember_last_folder(&application, root);
+            }
+            (project, root, session)
         }
-    }
-
-    if pending.is_empty() {
-        let mut restored = Vec::new();
-        for session in &saved_windows {
-            let Some(root) = session.project_root.as_deref() else {
-                continue;
-            };
-            // The shortcut normally opens Home. Only actual unsaved drafts, not a saved
-            // project session on its own, may resume a project from this entry point.
-            if !resume_projects && !application.project_has_recoverable_documents(root) {
-                continue;
-            }
-            match application.open_folder(root) {
-                Ok(project) => restored.push((session.clone(), project, root.to_path_buf())),
-                Err(err) => {
-                    keyide_platform::debug_log::error(format!(
-                        "无法恢复窗口工程 {}：{err}",
-                        root.display()
-                    ));
-                }
-            }
+        None => {
+            let title = crate::product::active().home_title;
+            let session = saved
+                .into_iter()
+                .rev()
+                .find(|session| session.project_id.is_none() && session.project_root.is_none())
+                .or_else(|| sessions.window(sessions.open_home(title)));
+            (application.open_project(title), None, session)
         }
-        if !restored.is_empty() {
-            if let Some(active) = active_saved
-                && let Some(index) = restored
-                    .iter()
-                    .position(|(session, _, _)| session.window_id == active)
-            {
-                let active_entry = restored.remove(index);
-                restored.push(active_entry);
-            }
-            for (session, project, root) in restored {
-                let is_active = Some(session.window_id) == active_saved;
-                let runtime = keyide_ui::api::runtime::workspace::create_runtime_for_product(
-                    cx,
-                    application.clone(),
-                    project,
-                    Some(root),
-                    true,
-                    Some(session),
-                );
-                if is_active {
-                    primary = Some(runtime.clone());
-                }
-                pending.push(runtime);
-            }
-            if primary.is_none() {
-                primary = pending.last().cloned();
-            }
-        } else if let Some(home) = saved_windows
-            .iter()
-            .rev()
-            .find(|saved| saved.project_id.is_none() && saved.project_root.is_none())
-        {
-            let home_project = application.open_project(crate::product::active().home_title);
-            let runtime = keyide_ui::api::runtime::workspace::create_runtime_for_product(
-                cx,
-                application.clone(),
-                home_project,
-                None,
-                true,
-                Some(home.clone()),
-            );
-            primary = Some(runtime.clone());
-            pending.push(runtime);
-        }
-    }
-
-    if pending.is_empty() {
-        let opened = if resume_projects {
-            restore_startup_project(&application, cli_folder, env_folder)
-        } else {
-            None
-        };
-        let (project, root, restored_session) = match opened {
-            Some(project) => {
-                let root = project.root().map(Path::to_path_buf);
-                (project, root, None)
-            }
-            None => {
-                let title = crate::product::active().home_title;
-                let id = sessions.open_home(title);
-                (application.open_project(title), None, sessions.window(id))
-            }
-        };
-        if let Some(root) = &root {
-            remember_last_folder(&application, root);
-        }
-        let runtime = keyide_ui::api::runtime::workspace::create_runtime_for_product(
-            cx,
-            application.clone(),
-            project,
-            root,
-            true,
-            restored_session,
-        );
-        primary = Some(runtime.clone());
-        pending.push(runtime);
-    }
-
-    let primary = primary.expect("启动至少产生一个窗口运行时");
-    if let Some(root) = primary.read(cx).project().root().map(Path::to_path_buf) {
-        remember_last_folder(&application, &root);
-    }
-    keyide_ui::api::runtime::workspace::install_launch_runtimes(cx, primary, pending);
+    };
+    let runtime = keyide_ui::api::runtime::workspace::create_runtime_for_product(
+        cx,
+        application,
+        project,
+        root,
+        true,
+        session,
+    );
+    keyide_ui::api::runtime::workspace::install_launch_runtimes(cx, runtime.clone(), vec![runtime]);
     finish_install(cx);
 }
 
@@ -358,48 +248,6 @@ pub fn open_startup_windows(cx: &mut gpui_kit::App) {
         })
         .detach_and_log_err(cx);
     }
-}
-
-fn restore_startup_project(
-    application: &Application,
-    cli_folder: Option<PathBuf>,
-    env_folder: Option<PathBuf>,
-) -> Option<keyide_platform::Project> {
-    let last_folder = match keyide_ui::api::settings::schema::load_last_folder(application) {
-        Ok(value) => value,
-        Err(err) => {
-            keyide_platform::debug_log::error(format!("读取上次文件夹设置失败: {err}"));
-            None
-        }
-    };
-    let session_root =
-        keyide_ui::api::runtime::window_sessions::saved_active_project_root(application);
-    startup_candidates(cli_folder, env_folder, session_root, last_folder)
-        .into_iter()
-        .find_map(|candidate| match application.open_folder(&candidate) {
-            Ok(project) => Some(project),
-            Err(err) => {
-                keyide_platform::debug_log::error(format!(
-                    "无法打开文件夹 {}：{err}",
-                    candidate.display()
-                ));
-                None
-            }
-        })
-}
-
-/// 启动候选目录按优先级拼接并丢弃空值。
-fn startup_candidates(
-    cli_folder: Option<PathBuf>,
-    env_folder: Option<PathBuf>,
-    session_folder: Option<PathBuf>,
-    last_folder: Option<PathBuf>,
-) -> Vec<PathBuf> {
-    [cli_folder, env_folder, session_folder, last_folder]
-        .into_iter()
-        .flatten()
-        .filter(|path| !path.as_os_str().is_empty())
-        .collect()
 }
 
 /// 把上次打开的文件夹写进应用设置（schema key `workspace.last-folder`）。
@@ -467,6 +315,9 @@ fn bootstrap_for(
     } else {
         keyide_platform::debug_log::error("找不到平台 i18n 资源目录，界面语言回退英文");
     }
+    application
+        .updater()
+        .set_current_version(env!("CARGO_PKG_VERSION"));
     keyide_ui::api::settings::ui::operations::install(cx, &application);
     keyide_product_idea::workspace_policy::install(&application);
     keyide_ui::api::setup::declare_core_extensions(&application, profile.extension_data());

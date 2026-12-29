@@ -12,7 +12,7 @@ use keyide_platform::dialogs::DialogRequest;
 use keyide_platform::notifications::{GENERAL_GROUP, NotificationRequest, NotificationSeverity};
 use keyide_platform::remote::{self, RemoteTarget};
 use keyide_platform::updater::{
-    UpdateChannel, UpdateResult, UpdateResultStatus, UpdateStage, UpdateState,
+    UpdateChannel, UpdateResult, UpdateResultStatus, UpdateStage, UpdateState, display_version,
 };
 
 use crate::settings::schema::{
@@ -28,10 +28,6 @@ pub const SHOW_WHATS_NEW_KEY: &str =
 
 /// bootstrap 末尾同步安全/遥测/更新器设置并触发后台启动检查。
 pub fn install(cx: &mut App, application: &Application) {
-    application
-        .updater()
-        .set_current_version(env!("CARGO_PKG_VERSION"));
-
     let security = application
         .settings_service()
         .get(&security_settings_key())
@@ -276,6 +272,7 @@ fn publish_update_notification(
     notes: &str,
     dedupe_key: String,
 ) {
+    let version = display_version(version);
     let content = if notes.trim().is_empty() {
         format!("当前已安装版本可更新到 {version}（{}）", channel.label())
     } else {
@@ -290,15 +287,12 @@ fn publish_update_notification(
 /// 启动时消费更新事务结果：记录结果，并在“更新后在编辑器中显示新功能”开启时
 /// 用通知展示发布说明。
 pub fn handle_update_result(application: &Application, result: &UpdateResult) {
+    let version = display_version(&result.to_version);
     match result.status {
         UpdateResultStatus::Installed => {
             let _ = application.logs().info(
                 "updater",
-                format!(
-                    "已更新到 {}（{}）",
-                    result.to_version,
-                    result.channel.label()
-                ),
+                format!("已更新到 {}（{}）", version, result.channel.label()),
             );
             let _ = application.telemetry().record("updater.installed");
             let show_notes = application
@@ -309,13 +303,9 @@ pub fn handle_update_result(application: &Application, result: &UpdateResult) {
                 .unwrap_or(true);
             if show_notes {
                 let content = if result.notes.trim().is_empty() {
-                    format!("KeyIDE 已更新到 {}", result.to_version)
+                    format!("KeyIDE 已更新到 {version}")
                 } else {
-                    format!(
-                        "KeyIDE 已更新到 {}：\n{}",
-                        result.to_version,
-                        result.notes.trim()
-                    )
+                    format!("KeyIDE 已更新到 {}：\n{}", version, result.notes.trim())
                 };
                 let request = NotificationRequest::new(GENERAL_GROUP, "更新完成", content)
                     .with_severity(NotificationSeverity::Info)
@@ -384,6 +374,7 @@ pub fn request_install_and_restart(cx: &mut App) {
         );
         return;
     };
+    let version = display_version(&version);
     let message = format!(
         "将安装 KeyIDE {version} 并重启。\n\n所有未保存的文件会先自动保存；安装程序可能会请求管理员权限。是否继续？"
     );

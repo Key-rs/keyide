@@ -23,7 +23,7 @@ use crate::application::Application;
 pub use manifest::{
     CURRENT_PLATFORM, ManifestError, ReleaseVersion, SignatureError,
     UPDATE_MANIFEST_SCHEMA_VERSION, UpdateInstaller, UpdateManifest, UpdateRelease,
-    decode_public_key, verify_manifest_signature,
+    decode_public_key, display_version, verify_manifest_signature,
 };
 pub use transport::DEFAULT_ALLOWED_DOWNLOAD_HOSTS;
 pub use verify::AuthenticodeError;
@@ -175,8 +175,11 @@ impl UpdateState {
         match self {
             Self::Idle => "空闲".to_string(),
             Self::Checking => "正在检查更新…".to_string(),
-            Self::UpToDate { current_version } => format!("已是最新（{current_version}）"),
+            Self::UpToDate { current_version } => {
+                format!("已是最新（{}）", display_version(current_version))
+            }
             Self::Available { version, size, .. } => {
+                let version = display_version(version);
                 if *size > 0 {
                     format!("发现更新 {version}（{:.1} MB）", *size as f64 / 1_048_576.0)
                 } else {
@@ -188,18 +191,23 @@ impl UpdateState {
                 downloaded,
                 total,
                 ..
-            } => match total.filter(|total| *total > 0) {
-                Some(total) => {
-                    let percent = (*downloaded as f64 / total as f64 * 100.0).clamp(0.0, 100.0);
-                    format!("正在下载 {version}（{:.0}%）", percent)
+            } => {
+                let version = display_version(version);
+                match total.filter(|total| *total > 0) {
+                    Some(total) => {
+                        let percent = (*downloaded as f64 / total as f64 * 100.0).clamp(0.0, 100.0);
+                        format!("正在下载 {version}（{:.0}%）", percent)
+                    }
+                    None => format!(
+                        "正在下载 {version}（{:.1} MB）",
+                        *downloaded as f64 / 1_048_576.0
+                    ),
                 }
-                None => format!(
-                    "正在下载 {version}（{:.1} MB）",
-                    *downloaded as f64 / 1_048_576.0
-                ),
-            },
-            Self::ReadyToInstall { version, .. } => format!("更新 {version} 已就绪，可安装并重启"),
-            Self::Installing { version } => format!("正在安装 {version}…"),
+            }
+            Self::ReadyToInstall { version, .. } => {
+                format!("更新 {} 已就绪，可安装并重启", display_version(version))
+            }
+            Self::Installing { version } => format!("正在安装 {}…", display_version(version)),
             Self::Failed { stage, message } => format!("{}失败：{message}", stage.label()),
         }
     }
@@ -347,16 +355,13 @@ pub struct UpdateResult {
 
 impl UpdateResult {
     pub fn label(&self) -> String {
+        let version = display_version(&self.to_version);
         match self.status {
             UpdateResultStatus::Installed => {
-                format!("已更新到 {}（{}）", self.to_version, self.channel.label())
+                format!("已更新到 {version}（{}）", self.channel.label())
             }
-            UpdateResultStatus::Failed => {
-                format!("更新到 {} 失败：{}", self.to_version, self.message)
-            }
-            UpdateResultStatus::Cancelled => {
-                format!("更新到 {} 已取消", self.to_version)
-            }
+            UpdateResultStatus::Failed => format!("更新到 {version} 失败：{}", self.message),
+            UpdateResultStatus::Cancelled => format!("更新到 {version} 已取消"),
         }
     }
 }

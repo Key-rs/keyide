@@ -52,19 +52,14 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $tag = "${{ github.ref_name }}"
-          if (-not $tag.StartsWith('v')) { throw "Release tag must start with v: $tag" }
-          $version = $tag.Substring(1)
-          $appToml = Get-Content -LiteralPath app\Cargo.toml -Raw
-          $m = [regex]::Match($appToml, '(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"')
-          if (-not $m.Success) { throw "Cannot read version from app/Cargo.toml" }
-          $cargoVersion = $m.Groups[1].Value
-          if ($cargoVersion -ne $version) {
-            throw "Tag version $version does not match app/Cargo.toml version $cargoVersion"
+          $tag = $env:GITHUB_REF_NAME
+          . (Join-Path $env:GITHUB_WORKSPACE 'tools\release-version.ps1')
+          $release = Get-KeyIDEReleaseVersion $env:GITHUB_WORKSPACE
+          $version = $release.Display
+          $channel = $release.Channel
+          if ($tag -cne "v$version") {
+            throw "Tag '$tag' does not match release version 'v$version'"
           }
-          $channel = 'stable'
-          if ($version -match '-nightly') { $channel = 'nightly' }
-          elseif ($version -match '-beta') { $channel = 'beta' }
 
           if ([string]::IsNullOrWhiteSpace($env:KEYIDE_UPDATE_SIGNING_KEY)) {
             throw "Repository secret KEYIDE_UPDATE_SIGNING_KEY is not configured"
@@ -89,6 +84,7 @@ jobs:
             "KEYIDE_UPDATE_MANIFEST_URL=$manifestUrl",
             "RELEASE_TAG=$tag",
             "RELEASE_VERSION=$version",
+            "UPDATE_VERSION=$($release.Protocol)",
             "RELEASE_CHANNEL=$channel",
             "RELEASE_ASSET_NAME=$assetName",
             "RELEASE_ASSET_URL=$releaseAssetUrl"
@@ -125,7 +121,7 @@ jobs:
           $manifest = "dist\$($env:RELEASE_CHANNEL).json"
           $signature = "$manifest.sig"
           & target\debug\keyide-update-sign.exe build `
-            --version $env:RELEASE_VERSION `
+            --version $env:UPDATE_VERSION `
             --channel $env:RELEASE_CHANNEL `
             --installer "dist\$($env:RELEASE_ASSET_NAME)" `
             --url $env:RELEASE_ASSET_URL `

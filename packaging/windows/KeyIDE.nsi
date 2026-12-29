@@ -407,7 +407,7 @@ Section "KeyIDE（必选）" App
     ${If} ${Errors}
         !insertmacro Fail "无法写入 KeyIDE 安装标记。"
     ${EndIf}
-    FileWrite $0 "${APP_VERSION}"
+    FileWrite $0 "${UPDATE_VERSION}"
     FileClose $0
     ${If} $OwnedInstall == "legacy"
         !insertmacro DeleteInstalledExecutable "KeyIDE.exe"

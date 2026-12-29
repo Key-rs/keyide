@@ -347,6 +347,7 @@ fn relaunch_installed(install_root: &Path) -> io::Result<()> {
         ));
     }
     std::process::Command::new(&executable)
+        .arg("--welcome")
         .current_dir(install_root)
         .spawn()
         .map(drop)

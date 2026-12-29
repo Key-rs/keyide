@@ -674,9 +674,7 @@ fn windows_on_same_project_share_documents_but_isolate_editors_tabs_and_tool_win
 }
 
 #[gpui_kit::test]
-fn restart_restores_multiple_project_windows_with_geometry_tabs_and_layouts(
-    cx: &mut TestAppContext,
-) {
+fn restart_opens_only_home_and_keeps_both_project_sessions(cx: &mut TestAppContext) {
     let base = std::env::temp_dir().join(format!("keyide-p2-1b-restart-{}", std::process::id()));
     if base.exists() {
         std::fs::remove_dir_all(&base).ok();
@@ -693,10 +691,7 @@ fn restart_restores_multiple_project_windows_with_geometry_tabs_and_layouts(
     cx.update(|cx| {
         crate::app::launch_in(
             cx,
-            crate::app::Startup::Restore {
-                cli_folder: Some(root_a.clone()),
-                env_folder: None,
-            },
+            crate::app::Startup::OpenFolder(root_a.clone()),
             config.clone(),
             &[],
         );
@@ -795,95 +790,24 @@ fn restart_restores_multiple_project_windows_with_geometry_tabs_and_layouts(
         .expect("关闭 B");
     cx.run_until_parked();
     cx.update(|cx| {
-        crate::app::launch_in(
-            cx,
-            crate::app::Startup::Restore {
-                cli_folder: None,
-                env_folder: None,
-            },
-            config.clone(),
-            &[],
-        );
+        crate::app::launch_in(cx, crate::app::Startup::Welcome, config.clone(), &[]);
     });
     cx.run_until_parked();
 
     cx.update(|cx| {
-        let project = crate::workspace_runtime::active_project(cx).expect("启动主工程");
-        assert_eq!(
-            project.root(),
-            Some(root_a.as_path()),
-            "启动默认主工程应是保存的活动窗口工程 A"
-        );
-        assert_eq!(
-            workspace_runtime::pending_window_count(cx),
-            2,
-            "应排队恢复两个窗口运行时"
-        );
+        let project = crate::workspace_runtime::active_project(cx).expect("首页");
+        assert!(project.root().is_none());
+        assert_eq!(workspace_runtime::pending_window_count(cx), 1);
+        assert!(project.application().project_for_root(&root_a).is_none());
+        assert!(project.application().project_for_root(&root_b).is_none());
     });
-
-    // 逐扇打开待恢复窗口：活动窗口 A 最后打开，因此最后成为活动窗口。
-    let (restored_handle_b, restored_view_b) = open_workspace(cx, size(px(1384.), px(992.)));
-    let (restored_handle_a, restored_view_a) = open_workspace(cx, size(px(1384.), px(992.)));
+    let (home_handle, _) = open_workspace(cx, size(px(1384.), px(992.)));
     cx.run_until_parked();
-    let restored_runtime_b = cx.read(|cx| runtime_of(&restored_view_b, cx));
-    let restored_runtime_a = cx.read(|cx| runtime_of(&restored_view_a, cx));
-
-    let mut observed = std::collections::HashMap::new();
-    for (handle, runtime) in [
-        (restored_handle_a, restored_runtime_a),
-        (restored_handle_b, restored_runtime_b),
-    ] {
-        let observed_window = cx
-            .update_window(handle, |_, window, cx| {
-                window.render_frame(cx);
-                let runtime = runtime.read(cx);
-                (
-                    window.bounds().size,
-                    runtime.project().root().map(Path::to_path_buf),
-                    runtime.project().id(),
-                    runtime.handle.window_id(),
-                    runtime
-                        .session
-                        .editor()
-                        .read(cx)
-                        .tabs()
-                        .iter()
-                        .map(|tab| tab.path().to_path_buf())
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .expect("渲染恢复窗口");
-        observed.insert(
-            observed_window.1.clone().expect("恢复工程根"),
-            observed_window,
-        );
-    }
-    cx.run_until_parked();
-
-    let observed_a = observed.get(&root_a).expect("恢复工程 A 窗口");
-    assert_eq!(
-        observed_a.0,
-        size(px(1111.), px(777.)),
-        "A 窗口恢复保存的尺寸"
-    );
-    assert_eq!(observed_a.3, Some(window_id_a), "A 窗口沿用逻辑会话 id");
-    assert_eq!(
-        observed_a.4,
-        vec![root_a.join("a.txt")],
-        "A 窗口恢复 A 标签"
-    );
-    let observed_b = observed.get(&root_b).expect("恢复工程 B 窗口");
-    assert_eq!(
-        observed_b.0,
-        size(px(1222.), px(666.)),
-        "B 窗口恢复保存的尺寸"
-    );
-    assert_eq!(observed_b.3, Some(window_id_b), "B 窗口沿用逻辑会话 id");
-    assert_eq!(
-        observed_b.4,
-        vec![root_b.join("b.txt")],
-        "B 窗口恢复 B 标签"
-    );
+    cx.update_window(home_handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("workspace-home").is_some());
+    })
+    .unwrap();
 
     let restored_application = cx.update(|cx| {
         keyide_ui::api::host::current_application(cx)
@@ -892,11 +816,11 @@ fn restart_restores_multiple_project_windows_with_geometry_tabs_and_layouts(
     });
     cx.read(|_| {
         let sessions = restored_application.window_sessions();
-        assert_eq!(sessions.window_count(), 2, "重启后仍记录两个逻辑窗口");
-        assert_eq!(
-            sessions.active_window(),
-            Some(window_id_a),
-            "重启后活动窗口保持 A"
+        assert_eq!(sessions.window_count(), 3, "首页与两个已保存项目会话");
+        assert!(
+            sessions
+                .active_session()
+                .is_some_and(|session| session.project_root.is_none())
         );
         assert_eq!(
             sessions
@@ -927,10 +851,8 @@ fn restart_restores_multiple_project_windows_with_geometry_tabs_and_layouts(
         assert!(sessions.load_error().is_none());
     });
 
-    cx.update_window(restored_handle_a, |_, window, _| window.remove_window())
-        .expect("关闭恢复 A");
-    cx.update_window(restored_handle_b, |_, window, _| window.remove_window())
-        .expect("关闭恢复 B");
+    cx.update_window(home_handle, |_, window, _| window.remove_window())
+        .expect("关闭首页");
     cx.run_until_parked();
     std::fs::remove_dir_all(&base).ok();
 }

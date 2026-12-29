@@ -18,19 +18,8 @@ if ([string]::IsNullOrWhiteSpace($OutputDir)) {
     $OutputDir = Join-Path $repo 'dist'
 }
 $OutputDir = [System.IO.Path]::GetFullPath($OutputDir)
-$appCargo = Join-Path $repo 'app\Cargo.toml'
-$appToml = Get-Content -LiteralPath $appCargo -Raw
-$versionMatch = [regex]::Match($appToml, '(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"')
-if (-not $versionMatch.Success) {
-    throw "Could not read the package version from $appCargo"
-}
-$version = $versionMatch.Groups[1].Value
-$versionCore = ($version -split '[-+]')[0]
-$versionParts = @($versionCore -split '\.')
-if ($versionParts.Count -lt 3 -or ($versionParts | Where-Object { $_ -notmatch '^\d+$' })) {
-    throw "Cannot derive numeric NSIS file version from '$version'"
-}
-$fileVersion = "$($versionParts[0]).$($versionParts[1]).$($versionParts[2]).0"
+. (Join-Path $PSScriptRoot 'release-version.ps1')
+$release = Get-KeyIDEReleaseVersion $repo
 
 $targetDir = $env:CARGO_TARGET_DIR
 if ([string]::IsNullOrWhiteSpace($targetDir)) {
@@ -80,10 +69,10 @@ if (-not (Test-Path -LiteralPath $updaterExe -PathType Leaf)) {
 
 $compiler = Get-Command -Name $Makensis -CommandType Application
 New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
-$fileName = "KeyIDE-$version-windows-x64-Setup.exe"
+$fileName = "KeyIDE-$($release.Display)-windows-x64-Setup.exe"
 $installer = Join-Path $OutputDir $fileName
 $definition = Join-Path $repo 'packaging\windows\KeyIDE.nsi'
-& $compiler.Source '/V2' '/WX' '/INPUTCHARSET' 'UTF8' "/DAPP_VERSION=$version" "/DFILE_VERSION=$fileVersion" "/DREPO=$repo" `
+& $compiler.Source '/V2' '/WX' '/INPUTCHARSET' 'UTF8' "/DAPP_VERSION=$($release.Display)" "/DUPDATE_VERSION=$($release.Protocol)" "/DFILE_VERSION=$($release.FileVersion)" "/DREPO=$repo" `
     "/DRELEASE_EXE=$releaseExe" "/DUPDATER_EXE=$updaterExe" "/DSETUP_EXE=$installer" $definition
 if ($LASTEXITCODE -ne 0) {
     throw "NSIS installer compilation failed with exit code $LASTEXITCODE"

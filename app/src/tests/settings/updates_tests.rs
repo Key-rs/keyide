@@ -323,7 +323,7 @@ fn updates_page_updater_channel_auto_download_and_download_flow(cx: &mut TestApp
     let config = base.join("config");
     let updates_dir = config.join("updates");
     std::fs::create_dir_all(&updates_dir).unwrap();
-    let installer = updates_dir.join("KeyIDE-9.9.9-Setup.exe");
+    let installer = updates_dir.join("KeyIDE-2026.12.29.10-Setup.exe");
     std::fs::write(&installer, b"test").unwrap();
     let installer_url = format!("file:///{}", installer.to_string_lossy().replace('\\', "/"));
     std::fs::write(
@@ -332,7 +332,7 @@ fn updates_page_updater_channel_auto_download_and_download_flow(cx: &mut TestApp
             "schemaVersion": 1,
             "platform": "windows-x64",
             "release": {
-                "version": "9.9.9",
+                "version": "2026.1229.10",
                 "channel": "beta",
                 "publishedAt": "2026-12-29T00:00:00Z",
                 "notes": "测试更新",
@@ -347,6 +347,7 @@ fn updates_page_updater_channel_auto_download_and_download_flow(cx: &mut TestApp
     )
     .unwrap();
     let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
+    application.updater().set_current_version("2026.1229.2");
     application
         .updater()
         .set_feed_path(updates_dir.join("feed.json"));
@@ -381,6 +382,12 @@ fn updates_page_updater_channel_auto_download_and_download_flow(cx: &mut TestApp
                 .find("settings-updates-status")
                 .label()
                 .unwrap_or_default()
+        );
+        assert!(
+            window
+                .find("settings-updates-status")
+                .label()
+                .is_some_and(|label| label.contains("2026.12.29.10"))
         );
         window.click("settings-updates-download", cx);
         window.render_frame(cx);

@@ -33,15 +33,7 @@ fn a_clean_start_shows_home_with_project_tools_and_a_separate_action_island(
 ) {
     let dir = std::env::temp_dir().join(format!("keyide-home-clean-start-{}", std::process::id()));
     cx.update(|cx| {
-        crate::app::launch_in(
-            cx,
-            crate::app::Startup::Restore {
-                cli_folder: None,
-                env_folder: None,
-            },
-            dir.clone(),
-            &[],
-        );
+        crate::app::launch_in(cx, crate::app::Startup::Welcome, dir.clone(), &[]);
     });
     let handle = cx.open_window(size(px(1384.), px(992.)), |window, cx| {
         let view = cx.new(|cx| Workspace::new(window, cx));
@@ -324,15 +316,7 @@ fn closing_the_last_project_from_the_menu_saves_it_and_returns_to_home(cx: &mut 
         .unwrap();
     cx.run_until_parked();
     cx.update(|cx| {
-        crate::app::launch_in(
-            cx,
-            crate::app::Startup::Restore {
-                cli_folder: None,
-                env_folder: None,
-            },
-            base.join("config"),
-            &[],
-        );
+        crate::app::launch_in(cx, crate::app::Startup::Welcome, base.join("config"), &[]);
     });
     let restored = cx.open_window(size(px(1384.), px(992.)), |window, cx| {
         let view = cx.new(|cx| Workspace::new(window, cx));

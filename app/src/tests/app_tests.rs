@@ -1,4 +1,4 @@
-//! 应用装配测试：默认窗口尺寸、启动候选目录顺序。
+//! 应用装配测试：默认窗口尺寸、启动与欢迎页。
 
 use super::*;
 use gpui_kit::{AppContext as _, TestAppContext, size};
@@ -52,34 +52,18 @@ fn startup_window_options_center_and_maximize_on_the_primary_display(cx: &mut Te
 }
 
 #[test]
-fn startup_candidates_prefer_cli_then_env_then_session_then_last_folder() {
-    let candidates = startup_candidates(
-        Some(PathBuf::from(r"D:\cli")),
-        Some(PathBuf::from(r"D:\env")),
-        Some(PathBuf::from(r"D:\session")),
-        Some(PathBuf::from(r"D:\last")),
+fn explicit_folder_is_the_only_project_startup_argument() {
+    let folder = PathBuf::from(r"D:\project");
+    assert!(
+        matches!(Startup::from_arg(Some(folder.clone().into_os_string())), Startup::OpenFolder(path) if path == folder)
     );
-    assert_eq!(
-        candidates,
-        vec![
-            PathBuf::from(r"D:\cli"),
-            PathBuf::from(r"D:\env"),
-            PathBuf::from(r"D:\session"),
-            PathBuf::from(r"D:\last"),
-        ]
-    );
-    // 缺失或空字符串的候选被跳过，回退链不断。
-    let candidates = startup_candidates(
-        None,
-        Some(PathBuf::new()),
-        None,
-        Some(PathBuf::from(r"D:\last")),
-    );
-    assert_eq!(candidates, vec![PathBuf::from(r"D:\last")]);
+    for arg in [None, Some("--welcome".into()), Some("".into())] {
+        assert!(matches!(Startup::from_arg(arg), Startup::Welcome));
+    }
 }
 
 #[gpui_kit::test]
-fn welcome_start_ignores_saved_project_windows_and_last_folder(cx: &mut TestAppContext) {
+fn bare_start_ignores_saved_project_windows_and_last_folder(cx: &mut TestAppContext) {
     let config = isolated_test_config_dir();
     let root = config.join("saved-project");
     std::fs::create_dir_all(&root).expect("建立已保存工程");
@@ -90,7 +74,7 @@ fn welcome_start_ignores_saved_project_windows_and_last_folder(cx: &mut TestAppC
     drop(project);
     drop(application);
 
-    cx.update(|cx| launch_in(cx, Startup::Welcome, config.clone(), &[]));
+    cx.update(|cx| launch_in(cx, Startup::from_arg(None), config.clone(), &[]));
     cx.read(|cx| {
         let active = crate::workspace_runtime::active_project(cx).expect("首页运行时");
         assert!(active.root().is_none());
@@ -252,7 +236,8 @@ fn welcome_menu_sizes_and_keyboard_traversal_follow_native_menu_order(cx: &mut T
 }
 
 #[gpui_kit::test]
-fn welcome_start_resumes_only_project_with_unsaved_recovery(cx: &mut TestAppContext) {
+fn welcome_leaves_unsaved_recovery_for_manual_reopen(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
     let config = isolated_test_config_dir();
     let root = config.join("interrupted-project");
     let other = config.join("clean-project");
@@ -265,6 +250,7 @@ fn welcome_start_resumes_only_project_with_unsaved_recovery(cx: &mut TestAppCont
         application.window_sessions().open_window(&project, None);
         application.window_sessions().open_window(&other, None);
         let root = project.root().unwrap().to_path_buf();
+        remember_last_folder(&application, &root);
         let path = root.join("edit.txt");
         std::fs::write(&path, "on disk").unwrap();
         let documents = project.documents();
@@ -273,24 +259,42 @@ fn welcome_start_resumes_only_project_with_unsaved_recovery(cx: &mut TestAppCont
         (root, path)
     };
 
-    cx.update(|cx| launch_in(cx, Startup::Welcome, config.clone(), &[]));
+    cx.update(|cx| {
+        launch_in(
+            cx,
+            Startup::from_arg(Some("--welcome".into())),
+            config.clone(),
+            &[],
+        )
+    });
+    let home = cx.open_window(size(px(800.), px(600.)), |window, cx| {
+        let frame = cx.new(|cx| crate::workspace::Workspace::new_startup(window, cx));
+        gpui_kit::component::Root::new(frame, window, cx)
+    });
+    cx.run_until_parked();
+    cx.update_window(home.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("workspace-home").is_some());
+        let active = crate::workspace_runtime::active_project(cx).unwrap();
+        assert!(active.root().is_none());
+        assert!(
+            active
+                .application()
+                .project_has_recoverable_documents(&root)
+        );
+        assert!(active.application().project_for_root(&other).is_none());
+        window.click("home-reopen-project", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
     cx.read(|cx| {
         let active = crate::workspace_runtime::active_project(cx).unwrap();
         assert_eq!(active.root(), Some(root.as_path()));
-        assert_eq!(
-            keyide_ui::api::runtime::workspace::pending_window_count(cx),
-            1
-        );
-        assert!(active.application().project_for_root(&other).is_none());
         assert_eq!(
             active.documents().open(&path).unwrap().borrow().text(),
             "unsaved draft"
         );
     });
-    cx.open_window(size(px(800.), px(600.)), |window, cx| {
-        let frame = cx.new(|cx| crate::workspace::Workspace::new_startup(window, cx));
-        gpui_kit::component::Root::new(frame, window, cx)
-    });
-    cx.run_until_parked();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "on disk");
+    std::fs::remove_dir_all(config).ok();
 }

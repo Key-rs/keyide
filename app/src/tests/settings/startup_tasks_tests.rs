@@ -294,16 +294,12 @@ fn restored_restricted_workspace_runs_no_startup_task_until_trusted(cx: &mut Tes
                 json!([{"id":"launch","name":"Launch"}]),
             )
             .unwrap();
-        crate::app::remember_last_folder(&app, &root);
         project.dispose();
     }
     cx.update(|cx| {
         crate::app::launch_in(
             cx,
-            crate::app::Startup::Restore {
-                cli_folder: None,
-                env_folder: None,
-            },
+            crate::app::Startup::OpenFolder(root.clone()),
             config.clone(),
             &[],
         )

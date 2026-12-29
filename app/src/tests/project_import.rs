@@ -769,10 +769,7 @@ mod tests {
         cx.update(|cx| {
             crate::app::launch_in(
                 cx,
-                crate::app::Startup::Restore {
-                    cli_folder: Some(root.clone()),
-                    env_folder: None,
-                },
+                crate::app::Startup::OpenFolder(root.clone()),
                 config,
                 &[],
             );

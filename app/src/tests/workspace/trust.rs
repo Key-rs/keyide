@@ -55,10 +55,7 @@ fn project_trust_confirmation_and_revocation_follow_the_window_not_the_active_pr
     cx.update(|cx| {
         crate::app::launch_in(
             cx,
-            crate::app::Startup::Restore {
-                cli_folder: Some(root.clone()),
-                env_folder: None,
-            },
+            crate::app::Startup::OpenFolder(root.clone()),
             base.join("config"),
             &[],
         );

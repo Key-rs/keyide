@@ -21,15 +21,7 @@ fn window_session_restores_project_geometry_and_layout_after_restart(cx: &mut Te
 
     // 第一阶段：CLI 打开工程 A，开窗口后调整尺寸。
     cx.update(|cx| {
-        crate::app::launch_in(
-            cx,
-            Startup::Restore {
-                cli_folder: Some(root_a.clone()),
-                env_folder: None,
-            },
-            config.clone(),
-            &[],
-        );
+        crate::app::launch_in(cx, Startup::OpenFolder(root_a.clone()), config.clone(), &[]);
     });
     cx.run_until_parked();
     let handle: AnyWindowHandle = cx
@@ -82,23 +74,15 @@ fn window_session_restores_project_geometry_and_layout_after_restart(cx: &mut Te
         "窗口会话和布局应可随诊断包导出"
     );
 
-    // 把 last-folder 指向工程 B，验证重启优先恢复窗口会话绑定的工程 A。
+    // 显式重开 A 仍复用其窗口会话，而不是打开最近使用的 B。
     crate::settings_schema::save_last_folder(&application, &root_b).expect("写 last-folder");
     cx.update_window(handle, |_, window, _| window.remove_window())
         .expect("关闭首窗");
     cx.run_until_parked();
 
-    // 第二阶段：模拟重启，无 CLI/env；应从窗口会话恢复工程 A。
+    // 第二阶段：显式打开同一个项目。
     cx.update(|cx| {
-        crate::app::launch_in(
-            cx,
-            Startup::Restore {
-                cli_folder: None,
-                env_folder: None,
-            },
-            config.clone(),
-            &[],
-        );
+        crate::app::launch_in(cx, Startup::OpenFolder(root_a.clone()), config.clone(), &[]);
     });
     cx.run_until_parked();
     let project = cx.update(|cx| {

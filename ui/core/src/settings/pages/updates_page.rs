@@ -302,6 +302,12 @@ impl OwnedPageState for UpdatesUiState {
         let can_install = !self.busy && matches!(self.status, UpdateState::ReadyToInstall { .. });
         let downloading = self.busy && matches!(self.status, UpdateState::Downloading { .. });
 
+        let version = self
+            .application
+            .as_ref()
+            .map(|app| app.updater().current_version());
+        let current_version =
+            keyide_platform::updater::display_version(version.as_deref().unwrap_or("—"));
         let version_row = div()
             .id("settings-updates-version")
             .test_support()
@@ -314,11 +320,11 @@ impl OwnedPageState for UpdatesUiState {
                     .text_size(px(13.))
                     .line_height(px(16.))
                     .text_color(s.text)
-                    .child(format!("当前版本: keyide {}", env!("CARGO_PKG_VERSION"))),
+                    .child(format!("当前版本: KeyIDE {current_version}")),
             )
             .child(controls::secondary_text(
                 "settings-updates-build",
-                "Community 快照 · 2026-12-21",
+                "Community",
                 s,
             ));
 

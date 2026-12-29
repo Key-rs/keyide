@@ -873,10 +873,7 @@ fn v2_startup_workspace_and_language_triggers_activate_real_hosts_with_backoff_r
         cx.set_reduce_motion(true);
         crate::app::launch_in(
             cx,
-            crate::app::Startup::Restore {
-                cli_folder: Some(project.clone()),
-                env_folder: None,
-            },
+            crate::app::Startup::OpenFolder(project.clone()),
             config,
             &[],
         );

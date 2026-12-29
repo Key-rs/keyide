@@ -107,18 +107,3 @@ pub fn try_persist(application: &Application) -> Result<(), String> {
         .persist()
         .map_err(|error| error.to_string())
 }
-
-/// 启动时从已保存会话读取活动窗口的工程根（其次最后一个有根的窗口）。
-pub fn saved_active_project_root(application: &Application) -> Option<std::path::PathBuf> {
-    let sessions = application.window_sessions();
-    sessions
-        .active_session()
-        .and_then(|session| session.project_root)
-        .or_else(|| {
-            sessions
-                .windows()
-                .into_iter()
-                .rev()
-                .find_map(|session| session.project_root)
-        })
-}

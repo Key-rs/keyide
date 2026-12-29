@@ -1,8 +1,8 @@
 //! Update manifest v1: signed release metadata, semantic version ordering and
 //! Ed25519 signature verification. No network or filesystem access here.
 
-use std::cmp::Ordering;
 use std::fmt;
+use std::{borrow::Cow, cmp::Ordering};
 
 use base64::Engine as _;
 use ring::signature::{ED25519, UnparsedPublicKey};
@@ -238,6 +238,43 @@ impl UpdateManifest {
         }
         Ok(Some(release.clone()))
     }
+}
+
+/// Releases use YYYY.MMDD.N for ordering and compatibility with older installed
+/// updaters. Display the date and daily build separately without changing the wire value.
+pub fn display_version(version: &str) -> Cow<'_, str> {
+    let suffix_at = version.find(['-', '+']).unwrap_or(version.len());
+    let mut parts = version[..suffix_at].split('.');
+    let (Some(year), Some(month_day), Some(serial), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Cow::Borrowed(version);
+    };
+    let (Ok(year), Ok(month_day), Ok(serial)) = (
+        year.parse::<u16>(),
+        month_day.parse::<u16>(),
+        serial.parse::<u16>(),
+    ) else {
+        return Cow::Borrowed(version);
+    };
+    if !(2000..=9999).contains(&year) || serial == 0 {
+        return Cow::Borrowed(version);
+    }
+    let (month, day) = (month_day / 100, month_day % 100);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        _ => return Cow::Borrowed(version),
+    };
+    if !(1..=days).contains(&day) {
+        return Cow::Borrowed(version);
+    }
+    Cow::Owned(format!(
+        "{year:04}.{month:02}.{day:02}.{serial}{}",
+        &version[suffix_at..]
+    ))
 }
 
 /// Semantic version with prerelease ordering (`1.0.0-beta.1 < 1.0.0`).
@@ -510,6 +547,30 @@ mod tests {
             old.select_release("0.1.0", UpdateChannel::Stable),
             Err(ManifestError::CurrentTooOld { .. })
         ));
+    }
+
+    #[test]
+    fn calendar_versions_preserve_legacy_update_order() {
+        assert_eq!(display_version("0.2.0"), "0.2.0");
+        assert_eq!(display_version("2026.1229.2"), "2026.12.29.2");
+        assert_eq!(
+            display_version("2026.101.12-beta.1"),
+            "2026.01.01.12-beta.1"
+        );
+        assert_eq!(display_version("2026.229.1"), "2026.229.1");
+        assert_eq!(display_version("2028.229.1"), "2028.02.29.1");
+        let versions = [
+            "0.2.1",
+            "2026.1229.2",
+            "2026.1229.10",
+            "2026.1230.1",
+            "2027.101.1",
+        ];
+        for pair in versions.windows(2) {
+            assert!(
+                ReleaseVersion::parse(pair[0]).unwrap() < ReleaseVersion::parse(pair[1]).unwrap()
+            );
+        }
     }
 
     #[test]

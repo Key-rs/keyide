@@ -1,6 +1,7 @@
 [package]
 name = "keyide"
-version = "0.2.1"
+# Public releases display this calendar version as YYYY.MM.DD.N.
+version = "2026.1229.2"
 edition = "2024"
 publish = false
 
