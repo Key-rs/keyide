@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "platform": "windows-x64",
+  "release": {
+    "version": "0.2.0",
+    "channel": "stable",
+    "publishedAt": "2026-12-29T10:36:38Z",
+    "notes": "KeyIDE 0.2.0 (stable)",
+    "installer": {
+      "urls": [
+        "https://github.com/Key-rs/keyide/releases/download/v0.2.0/KeyIDE-0.2.0-windows-x64-Setup.exe"
+      ],
+      "size": 23680283,
+      "sha256": "cc96b9e9e29a17f7d2d15ad9501c7afd84c90b8c31f77992ec6aa45c935bda3d"
+    }
+  }
+}
