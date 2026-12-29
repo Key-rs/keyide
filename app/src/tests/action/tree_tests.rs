@@ -105,52 +105,27 @@ fn an_empty_top_slot_is_kept_and_never_disappears(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn an_empty_top_slot_survives_the_assembly_order_degradation(cx: &mut TestAppContext) {
-    // `table_empty_top_slot` 那个布尔的**生产**触发点：走裸 `crate::action::install`（不调
-    // `app::init`，故没有面板注册表）⇒ `mod.rs` 的降级分支返回 `Vec::new()` ⇒ 窗口组在表里
-    // 就是空的。这正是 `install` 那句"窗口组退化成空槽、与 11·2 的空组照画不消失吻合"在
-    // 载体侧的实现体。删掉那个布尔 ⇒ 常驻条从 12 格变 11 格（`窗口(W)` 整条消失），本条立刻红。
-    // 合成注册表那条用例证的是规则形状，这一条证的是"真表真顺序下它确实在场"。
+fn window_management_is_available_without_a_tool_window_registry(cx: &mut TestAppContext) {
     cx.update(crate::action::install);
     cx.read(|cx| {
         let nodes = tree(Place::MainMenu, cx);
-        assert_eq!(nodes.len(), 12, "空槽不许从常驻条上消失");
-        let window = nodes
-            .iter()
-            .find(|n| matches!(n, Node::Submenu { title, .. } if title == "窗口(W)"))
-            .expect("窗口组该照画在树上");
-        let Node::Submenu {
-            enabled, children, ..
-        } = window
-        else {
-            panic!("窗口(W) 该是子菜单")
-        };
-        assert!(!enabled, "空组 enabled=false（内核事实）");
-        assert!(children.is_empty(), "空就是空，不垫任何行");
+        let window = nodes.iter().find_map(|node| match node {
+            Node::Submenu { id, children, .. } if id.as_str() == "WindowMenu" => Some(children),
+            _ => None,
+        }).expect("Window menu");
+        assert!(window.iter().any(|node| matches!(node,
+            Node::Submenu { id, children, .. } if id.as_str() == "LayoutsGroup" &&
+                children.iter().any(|node| matches!(node,
+                    Node::Item { id, enabled: true, .. } if id.as_str() == "RestoreDefaultLayout")))));
     });
 }
 
 #[gpui_kit::test]
-fn the_window_group_members_carry_the_nine_registered_panel_titles(cx: &mut TestAppContext) {
-    // 窗口组成员的标题：`views.rs` 的 `a_tool_window_entry_is_visible_in_the_bar` 只钉
-    // terminal 一块，本条钉整表。
-    // 期望串逐字取自生产贡献，不是把 `tree()` 算出的值回抄当期望：
-    //   项目/提交/结构/构建/问题/通知 —— `src/plugins/platform.rs:34,57,80,106,129,152`
-    //   目标 —— `src/plugins/cmake.rs:18`，终端 —— `src/plugins/terminal.rs:18`，
-    //   拉取请求 —— `src/plugins/vcs_github.rs:22`。
-    // 共 9 块非中心面板：`editor` 的 anchor 是 Center，按 `views::tool_windows` 的筛选
-    // 不进窗口组，因此不在期望里。成员**序**由 `catalog.rs` 的
-    // `the_window_group_starts_empty_and_is_filled_from_the_registry` 钉，本条只钉集合。
+fn view_tool_window_group_members_carry_registered_panel_titles(cx: &mut TestAppContext) {
     cx.update(crate::app::init);
     cx.read(|cx| {
         let nodes = tree(Place::MainMenu, cx);
-        let window = nodes
-            .iter()
-            .find(|n| matches!(n, Node::Submenu { title, .. } if title == "窗口(W)"))
-            .expect("窗口组");
-        let Node::Submenu { children, .. } = window else {
-            panic!("窗口(W) 该是子菜单");
-        };
+        let children = tool_window_nodes(&nodes);
         let mut got: Vec<String> = children
             .iter()
             .filter_map(|node| match node {
@@ -171,7 +146,7 @@ fn the_window_group_members_carry_the_nine_registered_panel_titles(cx: &mut Test
             "通知",
             "数据库",
             "Python 控制台",
-            "Rust",
+            "搜索",
             "目标",
             "终端",
             "拉取请求",
@@ -401,6 +376,27 @@ fn the_output_side_retides_after_visibility_pruning(cx: &mut TestAppContext) {
     });
 }
 
+fn tool_window_nodes(nodes: &[Node]) -> &[Node] {
+    nodes
+        .iter()
+        .find_map(|node| match node {
+            Node::Submenu { id, children, .. } if id.as_str() == "ViewMenu" => Some(children),
+            _ => None,
+        })
+        .and_then(|view| {
+            view.iter().find_map(|node| match node {
+                Node::Submenu {
+                    id,
+                    enabled: true,
+                    children,
+                    ..
+                } if id.as_str() == "ToolWindowsGroup" => Some(children.as_slice()),
+                _ => None,
+            })
+        })
+        .expect("View ▸ Tool Windows")
+}
+
 #[gpui_kit::test]
 fn stubs_and_live_entries_split_the_enabled_flag(cx: &mut TestAppContext) {
     cx.update(crate::app::init);
@@ -413,18 +409,7 @@ fn stubs_and_live_entries_split_the_enabled_flag(cx: &mut TestAppContext) {
             .iter()
             .find(|n| matches!(n, Node::Item { id, .. } if id.as_str() == "Exit"));
         assert!(matches!(exit, Some(Node::Item { enabled: false, .. })));
-        let window = nodes
-            .iter()
-            .find(|n| matches!(n, Node::Submenu { title, .. } if title == "窗口(W)"))
-            .expect("窗口组");
-        // 组自身有内容 ⇒ 可点开；里面的条目按 present 各自决定灰不灰。
-        assert!(window_enabled(window));
-        // 另一腿：现算出来的 Live 行必须是 `enabled: true`。把 `build_members` 的
-        // `enabled: p.enabled` 写成常量 `false`，"窗口菜单 9 条点得动"这件本片真正的功能
-        // 增量就零证据了。期望串取自生产 `src/plugins/terminal.rs:18` 的 title「终端」。
-        let Node::Submenu { children, .. } = window else {
-            panic!("窗口(W) 该是子菜单")
-        };
+        let children = tool_window_nodes(&nodes);
         assert!(
             children.iter().any(|n| matches!(n,
                     Node::Item { title, enabled: true, .. } if title == "终端")),
@@ -497,8 +482,4 @@ fn the_popup_places_compute_empty_this_slice(cx: &mut TestAppContext) {
         assert!(tree(Place::ToolwindowPopup, cx).is_empty());
         assert!(tree(Place::MainToolbar, cx).is_empty());
     });
-}
-
-fn window_enabled(node: &Node) -> bool {
-    matches!(node, Node::Submenu { enabled, .. } if *enabled)
 }

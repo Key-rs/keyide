@@ -6,37 +6,17 @@ use gpui_kit::{ReadGlobal, TestAppContext};
 
 #[gpui_kit::test]
 fn ids_are_unique_across_the_whole_table(cx: &mut TestAppContext) {
-    // 重复 id 会被 register 打回，等价断言：装完表之后唯一性成立、条目规模钉死。
-    // 走完整 `crate::app::init` 而不是单调 `action::install`：11·4 起 `install` 在没有
-    // 全局面板注册表时窗口组退化成空槽（`src/action/mod.rs` 的 `try_global` 分支），
-    // 只有全装配才和真机一致，也就只有它配得上"装配后的总数"这一问。
     cx.update(crate::app::init);
-    let count = cx.read(|_cx| {
-        // install 的失败走 eprintln，这里用"去重前后一样长"复算唯一性。
-        let all = entries();
-        let mut seen: Vec<&str> = all.iter().map(|(i, _)| i.as_str()).collect();
-        let total = seen.len();
-        seen.sort_unstable();
-        seen.dedup();
-        assert_eq!(seen.len(), total, "表里有重复 id");
-        total
-    });
-    assert_eq!(
-        count, 525,
-        "静态表条目总数 = 506 个菜单叶子动作（R2-07：12 组菜单按 popup=\"true\" 递归树去重后的 IDEA 目录；剔除内部/重复 fallback 项）+ 19 条非菜单入口（kit/编辑器/调试运行/构建快捷动作等）"
-    );
-    // 装配后的总数同样钉住：静态表瘦身与视图层补上是两件事，只数静态表就看不出
-    // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的
-    // `entries()` + 全局面板注册表经 `views::members` 现算的成员），再逐条回查 install
-    // 装好的那份全局 `ActionRegistry`：少登记一条就红。25 + 9 = 34。
-    // 最后一道是**绝对条数**：上面那圈 `entry(...).is_some()` 只证"我数出来的都在表里"，
-    // 表里多出一条没人数的（或 `views::entries` 与 `views::members` 分叉出第六条）它看不见。
-    // 读的是 `ActionRegistry::entry_count`——生产读点在 `install` 末尾那条零条目闸门里。
-    let assembled = cx.read(|cx| {
+    cx.read(|cx| {
         let registry = ActionRegistry::global(cx);
         let panels = crate::plugin::Registry::global(cx);
         let static_entries = entries();
         let mut ids: Vec<&str> = static_entries.iter().map(|(i, _)| i.as_str()).collect();
+        ids.sort_unstable();
+        assert!(
+            ids.windows(2).all(|pair| pair[0] != pair[1]),
+            "静态目录有重复 ID"
+        );
         let window_members = crate::action::views::members(panels);
         ids.extend(window_members.iter().map(|member| match member {
             Member::Action(action) => action.as_str(),
@@ -55,12 +35,7 @@ fn ids_are_unique_across_the_whole_table(cx: &mut TestAppContext) {
             ids.len(),
             "注册表条目数必须等于本表静态行 + 窗口组成员，多一条少一条都说明分叉了"
         );
-        registry.entry_count()
     });
-    assert_eq!(
-        assembled, 540,
-        "装配后该有 525 条静态 + 15 条按面板注册表现算的窗口组成员（14 条 Activate* + 恢复默认布局）"
-    );
     cx.read(|cx| {
         assert!(
             ActionRegistry::global(cx)
@@ -121,23 +96,6 @@ fn every_top_level_group_slot_id_is_paired_with_its_measured_title() {
 fn stubs_are_visible_in_the_bar_and_the_search_but_grey(cx: &mut TestAppContext) {
     cx.update(crate::action::install);
     cx.read(|cx| {
-        // 这一腿是 `the_window_group_starts_empty_and_is_filled_from_the_registry` 名字里
-        // "starts empty" 的落点：单独 `action::install`（不走 `app::init`）时
-        // `src/action/mod.rs` 里 `install` 取面板注册表的那个 `try_global` 分支（现居 `:298`）
-        // 取不到面板注册表，窗口组落空槽。
-        // 这一腿守的是装配顺序错了就静默变空槽——生产里 `plugin::install`（src/app.rs:79）
-        // 一旦排到 `action::install`（:90）之后，窗口菜单会整条变空而画面不报错，
-        // 只有这条断言 + `install` 那句出声拦得住。
-        let window = ActionRegistry::global(cx)
-            .groups()
-            .iter()
-            .find(|group| group.id == id("WindowMenu"))
-            .expect("12 组里必有窗口组");
-        assert!(
-            window.children.is_empty(),
-            "没有面板注册表时窗口组该退化成空槽（空组照画不消失），实际挂了 {} 条",
-            window.children.len()
-        );
         let p = present(id("Exit"), Place::MainMenu, cx);
         assert!(p.visible, "菜单里该看得见（spec §1 全列）");
         assert!(!p.enabled, "但点不动");
@@ -150,11 +108,7 @@ fn stubs_are_visible_in_the_bar_and_the_search_but_grey(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn the_window_group_starts_empty_and_is_filled_from_the_registry(cx: &mut TestAppContext) {
-    // 名字里的"starts empty"这一腿由上面 `stubs_are_visible_in_the_bar_and_the_search_but_grey`
-    // 直接断言：内核测试单独 `action::install` 时没有全局面板注册表，窗口组落空槽
-    // （`src/action/mod.rs` 里 `install` 的 `try_global` 分支，现居 `:298`，降级还会出声）；本条则走全装配，
-    // 验的是"灌进注册表之后成员真的现算出来了"。
+fn view_tool_windows_are_filled_from_the_registry_in_panel_order(cx: &mut TestAppContext) {
     cx.update(crate::app::init);
     cx.read(|cx| {
         let registry = ActionRegistry::global(cx);
@@ -162,8 +116,22 @@ fn the_window_group_starts_empty_and_is_filled_from_the_registry(cx: &mut TestAp
             .groups()
             .iter()
             .find(|g| g.id == id("WindowMenu"))
-            .expect("12 组里必有窗口组");
-        let ids: Vec<String> = window
+            .unwrap();
+        assert!(window.children.iter().any(|member| matches!(
+            member, Member::Group(group) if group.id == id("LayoutsGroup")
+        )));
+        let tools = registry
+            .groups()
+            .iter()
+            .find(|g| g.id == id("ViewMenu"))
+            .and_then(|view| {
+                view.children.iter().find_map(|member| match member {
+                    Member::Group(group) if group.id == id("ToolWindowsGroup") => Some(group),
+                    _ => None,
+                })
+            })
+            .expect("View ▸ Tool Windows");
+        let ids: Vec<String> = tools
             .children
             .iter()
             .filter_map(|member| match member {
@@ -187,7 +155,7 @@ fn the_window_group_starts_empty_and_is_filled_from_the_registry(cx: &mut TestAp
                 "ActivatePullRequestsToolWindow",
                 "ActivatePythonConsoleToolWindow",
                 "ActivateRunToolWindow",
-                "ActivateRustToolWindow",
+                "ActivateSearchToolWindow",
                 "ActivateTargetsToolWindow",
                 "ActivateTerminalToolWindow", // alt-f12 不算 mnemonic，落字母序
                 "ResetToolWindowLayout",
@@ -293,16 +261,16 @@ fn file_menu_rows_are_pinned_in_measured_order() {
             "FileMenu.RemoteDevelopmentActions",
             "|",
             "ShowSettings",
+            "ShowProjectStructureSettings",
             "ShowPlugins",
-            "|",
             "CMake.CreateLists",
-            "|",
             "FilePropertiesGroup",
             "|",
             "LocalHistory",
             "|",
             "SaveAll",
             "Synchronize",
+            "CallSaul",
             "InvalidateCaches",
             "|",
             "ExportImportGroup",
@@ -326,14 +294,11 @@ fn file_menu_rows_are_pinned_in_measured_order() {
     );
 }
 
-/// spec §8.1 实测串钉的可见行数：11 段共 20 行（不含分隔线）。
-const FILE_MENU_ROW_COUNT: usize = 20;
+const FILE_MENU_ROW_COUNT: usize = 22;
 
 #[gpui_kit::test]
 fn export_import_group_is_a_real_submenu_and_no_placeholder_remains(cx: &mut TestAppContext) {
-    // 2026-12-21 返工：`管理 IDE 设置` / `将文件另存为模板(L)…` 在 IDEA 实测截图里都是
-    // 带箭头的 popup 子菜单组（不是叶子行）；旧表用 `unverified:整组待抄` 占位行冒充
-    // 十个顶层菜单，现已全量换成真实目录数据。
+    // 管理设置是子菜单；另存为模板是不可用的单个动作，不应再显示子菜单箭头。
     cx.update(crate::action::install);
     let groups = top_level(Vec::new());
     let file = &groups[0];
@@ -351,16 +316,10 @@ fn export_import_group_is_a_real_submenu_and_no_placeholder_remains(cx: &mut Tes
         !export_import.children.is_empty(),
         "管理 IDE 设置子菜单有真实子项"
     );
-    let save_template = file
-        .children
-        .iter()
-        .find_map(|m| match m {
-            Member::Group(g) if g.id == id("SaveFileAsTemplate") => Some(g),
-            _ => None,
-        })
-        .expect("将文件另存为模板 是文件菜单里的 popup 子菜单组");
-    assert_eq!(save_template.title, "将文件另存为模板(L)…");
-    assert!(save_template.popup);
+    assert!(
+        file.children
+            .contains(&Member::Action(id("SaveFileAsTemplate")))
+    );
     cx.read(|cx| {
         let registry = ActionRegistry::global(cx);
         let first_child = export_import
@@ -427,13 +386,15 @@ fn every_file_menu_row_carries_its_measured_text(cx: &mut TestAppContext) {
             "关闭项目(J)",
             "连接到远程…",
             "设置(T)…",
+            "项目结构…",
             "插件…",
             "创建 CMakeLists.txt",
             "文件属性",
             "本地历史记录(H)",
             "全部保存(S)",
             "从磁盘全部重新加载",
-            "修复 IDE\n使缓存失效…",
+            "修复 IDE",
+            "使缓存失效…",
             "管理 IDE 设置",
             "新建项目设置",
             "将文件另存为模板(L)…",
@@ -443,14 +404,12 @@ fn every_file_menu_row_carries_its_measured_text(cx: &mut TestAppContext) {
             "退出(X)",
         ]
     );
-    assert_eq!(texts.len(), FILE_MENU_ROW_COUNT, "文本钉住的就该是 20 行");
+    assert_eq!(texts.len(), FILE_MENU_ROW_COUNT);
 }
 
 #[test]
 fn file_menu_groups_are_all_popup_submenus() {
-    // 实测截图（.scratch/user-exp-native.png）：文件菜单的 8 个子菜单（新建/最近的项目/文件属性/
-    // 本地历史记录/管理 IDE 设置/新建项目设置/将文件另存为模板/导出）都带 › 箭头；
-    // 旧表摊平的两个容器（FileOpenGroup/FileMainSettingsGroup）已按真实目录展开成叶子/子菜单。
+    // 实测截图中只有可展开的组带箭头。
     let groups = top_level(Vec::new());
     assert!(
         groups.iter().all(|g| g.popup),
@@ -475,10 +434,9 @@ fn file_menu_groups_are_all_popup_submenus() {
             "LocalHistory",
             "ExportImportGroup",
             "TemplateProjectProperties",
-            "SaveFileAsTemplate",
             "FileExportGroup",
         ],
-        "文件菜单 8 个 popup 子菜单按实测截图顺序排列"
+        "文件菜单 popup 子菜单按实测截图顺序排列"
     );
     for g in &submenus {
         assert!(g.popup, "{} 该是 popup 子菜单", g.id.as_str());

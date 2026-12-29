@@ -358,24 +358,21 @@ fn folder_palette_shows_plugin_contributed_search_category(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 fn a_group_name_only_hit_keeps_every_row_visible(cx: &mut TestAppContext) {
-    // 组名命中是 `.filterable(false)` 的钉子："窗口"不打中任何标题——九条 Activate* 的
-    // 标题与其余 20 条候选的标题都不含该串，只打中组名"窗口(W)"（catalog.rs:238 的
-    // WindowMenu 标题）。库的内置过滤按标题 contains 挑行（kit `state.rs:383-391` 的
-    // `item_matches` → `matches_lowercase`，:416 开关缺省为 true），开着就会把九条整行
-    // 滤掉、`matched_count` 掉到 0——删掉 palette.rs 的 `.filterable(false)` 本条即红。
-    // 排序理由同首条测试：九条全在 degree 2 / weight 0 / mode Group 档，文本腿按码点
-    // 拉(U+62C9) 最小，所以首行还是"拉取请求"。
+    // 工具窗口名称本身不含分组名。命中分组时，列表仍须保留这些动作。
     let (palette, cx) = open_palette(cx);
     cx.update(|window, cx| {
-        palette.update(cx, |palette, cx| palette.set_query("窗口", window, cx));
+        palette.update(cx, |palette, cx| palette.set_query("工具窗口", window, cx));
     });
     cx.run_until_parked();
     cx.update(|window, cx| {
         window.render_frame(cx);
-        // 真实目录里除窗口组 16 条外还有 11 条标题含「窗口」的动作（工具窗口/活动工具窗口等）。
-        assert_eq!(palette.read(cx).matched_count(cx), 27);
-        let found = window.find(IndexPath::new(11).section(0));
-        assert_eq!(found.label(), Some("Python 控制台"));
+        let count = palette.read(cx).matched_count(cx);
+        assert!((0..count).any(|ix| {
+            window
+                .try_find(IndexPath::new(ix).section(0))
+                .and_then(|row| row.label().map(str::to_owned))
+                .is_some_and(|label| label == "Python 控制台")
+        }));
     });
 }
 

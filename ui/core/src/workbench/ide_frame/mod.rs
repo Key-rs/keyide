@@ -34,14 +34,14 @@ use crate::actions::builtin::{
     HighlightUsagesInFileAction, OpenFolderAction, OpenTitleBarDropdown, OpenToolwindowMenu,
     RebuildProjectAction, RenameSymbolAction, ReplaceInPathAction, ResetToolWindowLayoutAction,
     RunActiveConfigAction, RunTestsAction, SaveAllAction, SearchEverywhereAction,
-    ShowLocalHistoryAction, ShowParameterInfoAction, ShowSettingsAction, StopActiveRunAction,
-    ToggleLineBreakpointAction, ToggleMainMenu, ToggleSettingsEntryMenuAction,
+    ShowLocalHistoryAction, ShowParameterInfoAction, ShowPluginsAction, ShowSettingsAction,
+    StopActiveRunAction, ToggleLineBreakpointAction, ToggleMainMenu, ToggleSettingsEntryMenuAction,
     ToggleViewModeAction, UndoWorkspaceEditAction,
 };
 use crate::actions::carrier;
 use crate::actions::expanded_menu::ExpandedMenu;
 use crate::actions::kernel::{ActionContext, ActionId, ActionRegistry, InvokePluginAction};
-use crate::actions::palette::{Palette, SearchEverywhereTab};
+use crate::actions::palette::{Palette, SearchEverywhereTab, SearchInTab};
 use crate::chrome::{rail, status_bar, title_bar};
 use crate::design::{current_ide_theme, current_title_bar_content};
 use crate::dialogs::DialogRuntime;
@@ -1613,6 +1613,9 @@ impl Render for Workspace {
             .on_key_up(cx.listener(Self::on_double_shift_key_up))
             .on_modifiers_changed(cx.listener(Self::on_double_shift_modifiers))
             .on_action(cx.listener(Self::on_search_everywhere))
+            .on_action(cx.listener(|this, action: &SearchInTab, window, cx| {
+                Palette::open_in_tab(&this.palette, action.0, window, cx);
+            }))
             .on_action(cx.listener(Self::on_check_for_updates))
             .on_action(cx.listener(Self::on_focus_tool_window))
             .on_action(cx.listener(Self::on_open_toolwindow_menu))
@@ -1656,6 +1659,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_clean_project))
             .on_action(cx.listener(Self::on_debug_active))
             .on_action(cx.listener(Self::on_show_settings))
+            .on_action(cx.listener(|frame, _: &ShowPluginsAction, window, cx| {
+                home::plugins(frame, window, cx);
+            }))
             .on_action(cx.listener(Self::on_toggle_settings_entry_menu))
             .on_action(cx.listener(Self::on_toggle_breakpoint))
             .on_action(cx.listener(Self::on_debug_continue))

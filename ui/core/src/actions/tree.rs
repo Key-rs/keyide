@@ -31,11 +31,19 @@ pub enum Node {
 
 /// 现算一棵树。
 pub fn tree(place: Place, cx: &App) -> Vec<Node> {
+    build_tree(place, false, cx)
+}
+
+pub(super) fn main_menu(cx: &App) -> Vec<Node> {
+    build_tree(Place::MainMenu, true, cx)
+}
+
+fn build_tree(place: Place, mnemonics: bool, cx: &App) -> Vec<Node> {
     let registry = kernel::ActionRegistry::global(cx);
     let mut nodes: Vec<Node> = registry
         .groups()
         .iter()
-        .flat_map(|group| build_inline(group, place, cx))
+        .flat_map(|group| build_inline(group, place, mnemonics, cx))
         .collect();
     if matches!(
         place,
@@ -82,10 +90,10 @@ fn collect_action_ids(nodes: &[Node], out: &mut HashSet<ActionId>) {
     }
 }
 
-fn build_group(group: &Group, children: Vec<Node>, cx: &App) -> Node {
+fn build_group(group: &Group, children: Vec<Node>, mnemonics: bool, cx: &App) -> Node {
     Node::Submenu {
         id: group.id.clone(),
-        title: localize_action_text(cx, &group.id, &group.title, true),
+        title: localize_action_text(cx, &group.id, &group.title, true, mnemonics),
         icon: group.icon.clone(),
         enabled: rules::group_enabled(group),
         children,
@@ -96,46 +104,50 @@ fn draws_empty_top_slots(place: Place) -> bool {
     matches!(place, Place::MainMenu)
 }
 
-fn build_inline(group: &Group, place: Place, cx: &App) -> Vec<Node> {
+fn build_inline(group: &Group, place: Place, mnemonics: bool, cx: &App) -> Vec<Node> {
     if group.popup {
-        let children = build_members(&group.children, place, cx);
+        let children = build_members(&group.children, place, mnemonics, cx);
         let table_empty_top_slot = group.children.is_empty() && draws_empty_top_slots(place);
         if children.is_empty() && !table_empty_top_slot {
             Vec::new()
         } else {
-            vec![build_group(group, children, cx)]
+            vec![build_group(group, children, mnemonics, cx)]
         }
     } else {
-        build_members(&group.children, place, cx)
+        build_members(&group.children, place, mnemonics, cx)
     }
 }
 
-fn build_members(members: &[Member], place: Place, cx: &App) -> Vec<Node> {
-    let nodes: Vec<Node> = rules::tidy(members)
-        .into_iter()
-        .flat_map(|member| match member {
-            Member::Separator => vec![Node::Separator],
-            Member::Action(entry_id) => {
-                let p = kernel::present(entry_id.clone(), place, cx);
-                if !p.visible {
-                    return Vec::new();
-                }
-                let entry = kernel::ActionRegistry::global(cx).entry(entry_id.clone());
-                let icon = entry.as_ref().and_then(|entry| entry.icon.clone());
-                let shortcut = entry.and_then(|entry| entry.shortcut.clone());
-                vec![Node::Item {
-                    id: entry_id.clone(),
-                    title: localize_action_text(cx, entry_id, &p.text, false),
-                    icon,
-                    shortcut,
-                    enabled: p.enabled,
-                    checked: p.checked,
-                    toggle: p.toggle,
-                }]
-            }
-            Member::Group(child) => build_inline(child, place, cx),
-        })
-        .collect();
+pub(super) fn main_menu_item(id: &str, cx: &App) -> Option<Node> {
+    build_item(&ActionId::new(id), Place::MainMenu, true, cx)
+}
+
+fn build_item(entry_id: &ActionId, place: Place, mnemonics: bool, cx: &App) -> Option<Node> {
+    let p = kernel::present(entry_id.clone(), place, cx);
+    if !p.visible {
+        return None;
+    }
+    let entry = kernel::ActionRegistry::global(cx).entry(entry_id.clone())?;
+    Some(Node::Item {
+        id: entry_id.clone(),
+        title: localize_action_text(cx, entry_id, &p.text, false, mnemonics),
+        icon: entry.icon.clone(),
+        shortcut: entry.shortcut.clone(),
+        enabled: p.enabled,
+        checked: p.checked,
+        toggle: p.toggle,
+    })
+}
+
+fn build_members(members: &[Member], place: Place, mnemonics: bool, cx: &App) -> Vec<Node> {
+    let mut nodes = Vec::new();
+    for member in rules::tidy(members) {
+        match member {
+            Member::Separator => nodes.push(Node::Separator),
+            Member::Action(entry_id) => nodes.extend(build_item(entry_id, place, mnemonics, cx)),
+            Member::Group(child) => nodes.extend(build_inline(child, place, mnemonics, cx)),
+        }
+    }
     tidy_nodes(nodes)
 }
 
@@ -144,6 +156,7 @@ fn localize_action_text(
     id: &ActionId,
     fallback: &SharedString,
     group: bool,
+    mnemonics: bool,
 ) -> SharedString {
     let Some(application) = crate::host::host_application(cx) else {
         return fallback.clone();
@@ -153,6 +166,15 @@ fn localize_action_text(
     } else {
         ["action", "group"]
     };
+    let i18n = application.i18n();
+    if mnemonics {
+        for prefix in prefixes {
+            let key = format!("{prefix}.{}.MainMenu.text", id.as_str());
+            if let Some(text) = i18n.text_in_active_bundle("messages.ActionsBundle", &key) {
+                return text.into();
+            }
+        }
+    }
     for prefix in prefixes {
         let key = format!("{prefix}.{}.text", id.as_str());
         for bundle in [
@@ -162,7 +184,11 @@ fn localize_action_text(
             "messages.IdeBundle",
         ] {
             if let Some(text) = application.i18n().text_in_bundle(Some(bundle), &key) {
-                return strip_mnemonics(&text).into();
+                return if mnemonics {
+                    text.into()
+                } else {
+                    strip_mnemonics(&text).into()
+                };
             }
         }
     }
@@ -171,7 +197,11 @@ fn localize_action_text(
         .i18n()
         .text_in_bundle(Some("messages.KeyideBundle"), &menu_key)
     {
-        return strip_mnemonics(&text).into();
+        return if mnemonics {
+            text.into()
+        } else {
+            strip_mnemonics(&text).into()
+        };
     }
     fallback.clone()
 }

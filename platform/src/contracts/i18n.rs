@@ -485,6 +485,17 @@ impl I18nService {
         self.lookup(bundle, key)
     }
 
+    /// Look up an optional override without falling back to a different language.
+    pub fn text_in_active_bundle(&self, bundle: &str, key: &str) -> Option<String> {
+        let catalog = self.catalog();
+        let bundles = if catalog.active_locale.language() == "en" {
+            &catalog.base_bundles
+        } else {
+            &catalog.localized_bundles
+        };
+        bundles.get(bundle)?.get(key).cloned()
+    }
+
     fn lookup(&self, bundle: Option<&str>, key: &str) -> Option<String> {
         let catalog = self.catalog();
         let bundle_name = bundle.unwrap_or("messages.KeyideBundle");

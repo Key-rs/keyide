@@ -200,10 +200,23 @@ pub struct Presentation {
     pub toggle: CommandToggle,
 }
 
+/// Product-specific presentation of a top-level menu. An empty `sections` list hides
+/// the menu in that context; `None` keeps the registered order and separators.
+#[derive(Clone, Copy, Default)]
+pub struct MainMenuLayout {
+    pub width: Option<f32>,
+    pub sections: Option<&'static [&'static [&'static str]]>,
+    pub show_current_window: bool,
+}
+
 /// 动作目录提供者（产品包实现；目录数据/菜单标题/动作 id 只住产品包）。
 pub trait ActionCatalogProvider: 'static {
     fn entries(&self) -> Vec<(ActionId, Entry)>;
     fn top_level(&self, window_members: Vec<Member>) -> Vec<Group>;
+
+    fn main_menu_layout(&self, _id: &ActionId, _home: bool) -> MainMenuLayout {
+        MainMenuLayout::default()
+    }
 
     fn action_contributions(&self) -> Vec<ActionContribution> {
         self.entries()

@@ -8,8 +8,7 @@ use keyide_platform::commands::CommandToggle;
 
 #[gpui_kit::test]
 fn the_projection_keeps_every_stub_disabled(cx: &mut TestAppContext) {
-    // 返工后文件菜单按 IDEA 实测截图：20 个可见行，其中 8 个是 popup 子菜单、
-    // 12 个是动作行；打开、关闭项目、全部保存、设置可用，其余 8 条未接线。
+    // 未接线的动作留在菜单中但不可用；子菜单仍可以展开。
     cx.update(crate::app::init);
     let menus = cx.read(|cx| to_menus(&tree(Place::MainMenu, cx), cx));
     assert_eq!(menus.len(), 12, "主菜单 12 组");
@@ -33,11 +32,8 @@ fn the_projection_keeps_every_stub_disabled(cx: &mut TestAppContext) {
         .iter()
         .filter(|item| matches!(item, MenuItem::Action { disabled: true, .. }))
         .count();
-    assert_eq!(
-        rows, 12,
-        "文件菜单顶层动作行 12 条（其余 8 条是 popup 子菜单）"
-    );
-    assert_eq!(greyed, 8, "12 条顶层动作行里 4 条 Live、8 条 Stub");
+    assert_eq!(rows, 15);
+    assert_eq!(greyed, 10);
     let submenus: Vec<&Menu> = file
         .items
         .iter()
@@ -58,12 +54,11 @@ fn the_projection_keeps_every_stub_disabled(cx: &mut TestAppContext) {
                     | "本地历史记录(H)"
                     | "管理 IDE 设置"
                     | "新建项目设置"
-                    | "将文件另存为模板(L)…"
                     | "导出"
             )
         })
         .collect();
-    assert_eq!(submenus.len(), 8, "文件菜单 8 个 popup 子菜单");
+    assert_eq!(submenus.len(), 7);
     for menu in &submenus {
         assert!(!menu.disabled, "组不置灰");
     }
@@ -88,8 +83,7 @@ fn the_projection_keeps_every_stub_disabled(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_stub_row_carries_the_undispatchable_placeholder(cx: &mut TestAppContext) {
-    // `real_action` 给 Stub 垫的是 `Unimplemented`，Live 行是各自动作；文件菜单顶层
-    // 12 条动作行里 4 条 Live（打开文件夹 / 关闭项目 / 全部保存 / 设置）与 8 条 Stub。
+    // `real_action` 给 Stub 垫的是 `Unimplemented`，Live 行是各自动作。
     cx.update(crate::app::init);
     let menus = cx.read(|cx| to_menus(&tree(Place::MainMenu, cx), cx));
     let file = menus.iter().find(|m| m.name == "文件(F)").expect("文件组");
@@ -111,15 +105,18 @@ fn a_stub_row_carries_the_undispatchable_placeholder(cx: &mut TestAppContext) {
                         .is::<crate::workspace_actions::SaveAllAction>()
                     || action
                         .as_any()
-                        .is::<crate::settings_actions::ShowSettingsAction>(),
+                        .is::<crate::settings_actions::ShowSettingsAction>()
+                    || action
+                        .as_any()
+                        .is::<keyide_ui::api::actions::builtin::ShowPluginsAction>(),
             )),
             _ => None,
         })
         .collect();
     assert_eq!(
         payloads.len(),
-        12,
-        "文件组该有 12 个顶层动作行（分隔线与子菜单不计），实测 {}",
+        15,
+        "文件组顶层动作行（分隔线与子菜单不计），实测 {}",
         payloads.len()
     );
     let mut live = 0usize;
@@ -133,7 +130,7 @@ fn a_stub_row_carries_the_undispatchable_placeholder(cx: &mut TestAppContext) {
             assert!(
                 matches!(
                     name.as_str(),
-                    "打开(O)…" | "关闭项目(J)" | "全部保存(S)" | "设置(T)…"
+                    "打开(O)…" | "关闭项目(J)" | "全部保存(S)" | "设置(T)…" | "插件…"
                 ),
                 "文件组顶层意外启用：{name}"
             );
@@ -144,7 +141,7 @@ fn a_stub_row_carries_the_undispatchable_placeholder(cx: &mut TestAppContext) {
             );
         }
     }
-    assert_eq!(live, 4, "四条 Live 行");
+    assert_eq!(live, 5, "五条 Live 行");
 }
 
 #[gpui_kit::test]

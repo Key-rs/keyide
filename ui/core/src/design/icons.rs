@@ -1,24 +1,29 @@
 //! 图标注册表/加载/patcher（UIF-2）：`IconRegistry` / `IconLoader` / `IconPathPatcher` /
 //! `SvgColorPatcher` / `AllIcons`。
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::{App, Global};
+use gpui_kit::{App, Global, Image, ImageFormat};
 use keyide_platform::ui::theme::{IconDescriptor, IconSource};
 
 use super::color::UiColor;
 
 struct CurrentIconSnapshot {
     icons: BTreeMap<String, Arc<[u8]>>,
+    images: RefCell<BTreeMap<String, Arc<Image>>>,
 }
 
 impl Global for CurrentIconSnapshot {}
 
 /// 安装当前图标快照（逻辑图标名 → SVG/图片字节），供通用/插件面板读取。
 pub fn install_current_icons(cx: &mut App, icons: BTreeMap<String, Arc<[u8]>>) {
-    cx.set_global(CurrentIconSnapshot { icons });
+    cx.set_global(CurrentIconSnapshot {
+        icons,
+        images: RefCell::default(),
+    });
 }
 
 /// 当前图标快照中某逻辑图标的字节；缺失返回空字节。
@@ -26,6 +31,19 @@ pub fn current_icon(cx: &App, key: &str) -> Arc<[u8]> {
     cx.try_global::<CurrentIconSnapshot>()
         .and_then(|state| state.icons.get(key).cloned())
         .unwrap_or_else(|| Arc::from(&b""[..]))
+}
+
+/// Keep the source paint (including transparent interiors and accent layers) instead of tinting an alpha mask.
+pub(crate) fn current_icon_image(cx: &App, key: &str) -> Option<Arc<Image>> {
+    let state = cx.try_global::<CurrentIconSnapshot>()?;
+    let mut images = state.images.borrow_mut();
+    if let Some(image) = images.get(key) {
+        return Some(image.clone());
+    }
+    let bytes = state.icons.get(key).filter(|bytes| !bytes.is_empty())?;
+    let image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes.to_vec()));
+    images.insert(key.to_owned(), image.clone());
+    Some(image)
 }
 
 /// 文件图标解析回调（产品注入：按路径解析文件类型图标；未安装时回退 `unknown`）。

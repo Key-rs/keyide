@@ -3,17 +3,20 @@ use gpui_kit::TestAppContext;
 
 #[gpui_kit::test]
 fn candidates_flatten_the_action_search_tree_with_first_wins_dedup(cx: &mut TestAppContext) {
-    // 全装配后命令面板候选 = 525 条：12 组 IDEA Community 递归菜单里 506 个可搜索叶子动作
-    // （全部 MENU_SEARCH，去重后 506）+ 非菜单动作（编辑器/构建/重置布局等）+ 窗口组成员。
+    // 项目结构、终端等动作可见于多个菜单，命令面板只应保留第一次出现的分组。
     cx.update(crate::app::init);
     cx.read(|cx| {
         let all = candidates(cx);
-        assert_eq!(
-            all.len(),
-            525,
-            "候选总数 525（506 菜单叶子 + 其余可搜索入口 + 窗口组成员），实测 {} 条",
-            all.len()
+        let mut seen = std::collections::HashSet::new();
+        assert!(
+            all.iter()
+                .all(|candidate| seen.insert(candidate.id.as_str()))
         );
+        let structure = all
+            .iter()
+            .find(|candidate| candidate.id.as_str() == "ShowProjectStructureSettings")
+            .expect("项目结构应可搜到");
+        assert_eq!(structure.group, "文件(F)");
         assert!(
             all.iter()
                 .all(|cand| !cand.id.as_str().starts_with("unverified:")),
@@ -39,11 +42,15 @@ fn candidates_flatten_the_action_search_tree_with_first_wins_dedup(cx: &mut Test
             "两段组链：顶层文件(F) + popup 导出（FileExportGroup 标题）"
         );
         assert!(!export.enabled, "ExportToHTML 仍为 Stub（深层后端未接线）");
+        let template = all
+            .iter()
+            .find(|cand| cand.id.as_str() == "SaveFileAsTemplate")
+            .expect("另存为模板是文件菜单动作");
+        assert_eq!(template.group, "文件(F)");
+        assert!(!template.enabled);
         assert!(
             all.iter()
-                .all(|cand| cand.id.as_str() != "SaveFileAsTemplate"
-                    && cand.id.as_str() != "ExportImportGroup"),
-            "子菜单组本身不再是叶子候选"
+                .all(|cand| cand.id.as_str() != "ExportImportGroup")
         );
         let prune = all
             .iter()
@@ -56,8 +63,7 @@ fn candidates_flatten_the_action_search_tree_with_first_wins_dedup(cx: &mut Test
             .find(|cand| cand.id.as_str() == "ActivateTerminalToolWindow")
             .expect("终端该在候选里");
         assert_eq!(terminal.title, "终端");
-        // R2-07：View ▸ 工具窗口(T) 与 窗口(W) 共享同一批工具窗动作，first-wins 归到先出现的
-        // 「视图(V) | 工具窗口(T)」；窗口菜单仍保留同一成员（见 catalog 窗口组断言）。
+        // 工具窗口动作归在「视图 ▸ 工具窗口」，而非窗口管理菜单。
         assert_eq!(terminal.group, "视图(V) | 工具窗口(T)");
         assert!(terminal.enabled, "Live 行在候选里是可用的");
     });

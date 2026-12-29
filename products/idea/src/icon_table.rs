@@ -24,6 +24,11 @@ pub const ICON_TABLE: &[IconAsset] = &[
         light: Some(include_bytes!("../assets/icons/light/back.svg")),
     },
     IconAsset {
+        key: "breakpoint",
+        dark: include_bytes!("../assets/icons/breakpoint.svg"),
+        light: None,
+    },
+    IconAsset {
         key: "build@20x20",
         dark: include_bytes!("../assets/icons/build@20x20_dark.svg"),
         light: Some(include_bytes!("../assets/icons/light/build@20x20.svg")),
@@ -244,6 +249,11 @@ pub const ICON_TABLE: &[IconAsset] = &[
         light: Some(include_bytes!("../assets/icons/light/json.svg")),
     },
     IconAsset {
+        key: "lineComment",
+        dark: include_bytes!("../assets/icons/lineComment.svg"),
+        light: None,
+    },
+    IconAsset {
         key: "markdown",
         dark: include_bytes!("../assets/icons/markdown_dark.svg"),
         light: Some(include_bytes!("../assets/icons/light/markdown.svg")),
@@ -252,6 +262,23 @@ pub const ICON_TABLE: &[IconAsset] = &[
         key: "maximize",
         dark: include_bytes!("../assets/icons/maximize_dark.svg"),
         light: Some(include_bytes!("../assets/icons/light/maximize.svg")),
+    },
+    IconAsset {
+        key: "menuOpen",
+        dark: include_bytes!("../assets/icons/menuOpen_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/menuOpen.svg")),
+    },
+    IconAsset {
+        key: "menuPlugins",
+        dark: include_bytes!("../assets/icons/menuPlugins_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/menuPlugins.svg")),
+    },
+    IconAsset {
+        key: "menuProjectStructure",
+        dark: include_bytes!("../assets/icons/menuProjectStructure_dark.svg"),
+        light: Some(include_bytes!(
+            "../assets/icons/light/menuProjectStructure.svg"
+        )),
     },
     IconAsset {
         key: "menuSaveAll",
@@ -343,9 +370,19 @@ pub const ICON_TABLE: &[IconAsset] = &[
         light: None,
     },
     IconAsset {
+        key: "rebuild",
+        dark: include_bytes!("../assets/icons/rebuild.svg"),
+        light: None,
+    },
+    IconAsset {
         key: "redo",
         dark: include_bytes!("../assets/icons/redo_dark.svg"),
         light: Some(include_bytes!("../assets/icons/light/redo.svg")),
+    },
+    IconAsset {
+        key: "reformat",
+        dark: include_bytes!("../assets/icons/reformat.svg"),
+        light: None,
     },
     IconAsset {
         key: "refresh",

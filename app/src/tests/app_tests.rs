@@ -111,6 +111,147 @@ fn welcome_start_ignores_saved_project_windows_and_last_folder(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn welcome_file_menu_matches_reference_and_opens_plugins(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+
+    let config = isolated_test_config_dir();
+    cx.update(|cx| launch_in(cx, Startup::Welcome, config.clone(), &[]));
+    let main = cx.open_window(size(px(1384.), px(992.)), |window, cx| {
+        let frame = cx.new(|cx| crate::workspace::Workspace::new_startup(window, cx));
+        gpui_kit::component::Root::new(frame, window, cx)
+    });
+    cx.run_until_parked();
+    cx.update_window(main.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("workspace-home").is_some());
+        window.click("titlebar-menu", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(main.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let file = window.find("keyide-menu-popup").bounds();
+        assert_eq!(file.origin.y, px(40.));
+        assert_eq!(file.size, size(px(289.), px(527.)));
+
+        window.hover("keyide-menu-row-main-16", cx);
+        window.render_frame(cx);
+        let manage = window.find("keyide-menu-submenu-popup").bounds();
+        assert_eq!(manage.origin.x, file.origin.x + file.size.width - px(2.));
+        assert_eq!(manage.origin.y, px(370.));
+
+        window.click("keyide-menu-row-main-18", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("keyide-menu-submenu-popup").is_none());
+        assert!(window.try_find("keyide-menu-popup").is_some());
+
+        window.click("keyide-menu-row-main-6", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let plugins = cx
+        .windows()
+        .into_iter()
+        .find(|handle| *handle != main.into())
+        .expect("文件菜单的插件动作应打开设置窗口");
+    cx.update_window(plugins, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("settings-plugins-page").is_some());
+    })
+    .unwrap();
+    std::fs::remove_dir_all(config).ok();
+}
+
+#[gpui_kit::test]
+fn welcome_menu_sizes_and_keyboard_traversal_follow_native_menu_order(cx: &mut TestAppContext) {
+    use gpui_kit::{VisualTestContext, test::TestWindowExt as _};
+
+    let config = isolated_test_config_dir();
+    cx.update(|cx| launch_in(cx, Startup::Welcome, config.clone(), &[]));
+    let handle = cx.open_window(size(px(1384.), px(992.)), |window, cx| {
+        let frame = cx.new(|cx| crate::workspace::Workspace::new_startup(window, cx));
+        gpui_kit::component::Root::new(frame, window, cx)
+    });
+    let mut visual = VisualTestContext::from_window(handle.into(), cx);
+    visual.update(|window, cx| window.click("titlebar-menu", cx));
+
+    let expected = [
+        (289., 527.),
+        (371., 680.),
+        (257., 339.),
+        (315., 608.),
+        (341., 790.),
+        (269., 122.),
+        (225., 174.),
+        (443., 440.),
+        (255., 197.),
+        (289., 229.),
+        (253., 527.),
+    ];
+    visual.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("keyide-main-menu-title-11").is_none(),
+            "welcome does not show Git"
+        );
+    });
+    for (index, (width, height)) in expected.into_iter().enumerate() {
+        visual.update(|window, cx| {
+            window.render_frame(cx);
+            window.hover(format!("keyide-main-menu-title-{index}"), cx);
+            let rect = window.find("keyide-menu-popup").bounds();
+            assert_eq!(rect.origin.y, px(40.), "menu {index}");
+            assert!(rect.size.width >= px(width), "menu {index}: {rect:?}");
+            assert_eq!(rect.size.height, px(height), "menu {index}");
+        });
+    }
+    visual.simulate_keystrokes("right");
+    visual.update(|window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("keyide-menu-popup").bounds().size,
+            size(px(289.), px(527.))
+        );
+    });
+    visual.simulate_keystrokes("left");
+    visual.update(|window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("keyide-menu-popup").bounds().size.height,
+            px(527.)
+        );
+        assert!(
+            window
+                .find("keyide-menu-row-main-0")
+                .label()
+                .is_some_and(|title| title.contains("操作") || title.contains("Action"))
+        );
+    });
+    visual.update(|window, cx| {
+        window.hover("keyide-main-menu-title-3", cx);
+        window.click("keyide-menu-row-main-5", cx);
+    });
+    visual.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("search-everywhere").is_some(),
+            "Navigate ▸ File should open Search Everywhere"
+        );
+        assert!(
+            window.try_find("keyide-menu-popup").is_none(),
+            "activating File dismisses the menu"
+        );
+        assert!(
+            window
+                .try_find(gpui_kit::component::IndexPath::new(0).section(0))
+                .is_none(),
+            "Files cannot show action hits when there are no recent files"
+        );
+    });
+    std::fs::remove_dir_all(config).ok();
+}
+
+#[gpui_kit::test]
 fn welcome_start_resumes_only_project_with_unsaved_recovery(cx: &mut TestAppContext) {
     let config = isolated_test_config_dir();
     let root = config.join("interrupted-project");

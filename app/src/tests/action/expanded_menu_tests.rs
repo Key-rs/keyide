@@ -154,9 +154,7 @@ fn expanded_menu_overlay_geometry_and_escape_close_restores_toolbar(cx: &mut Tes
 
 #[gpui_kit::test]
 fn expanded_menu_popup_matches_idea_geometry_rows_and_dismisses(cx: &mut TestAppContext) {
-    // 官方中文语言包中的 InvalidateCaches 为单行「使缓存失效…」（行高 26），
-    // 因此弹出菜单高 562；其余行高 26、分隔条 3、上下内边距 5。
-    // 展开态隐藏「新建会话」整组。
+    // 项目窗口保留工程相关条目；修复与清除缓存是独立的 26px 行。
     let (mut cx, menu) = open(cx);
     click(&mut cx, 59., 20.);
     let (popup, open_row, settings_row, export_row, exit_row, new_chat, run_config) =
@@ -173,12 +171,12 @@ fn expanded_menu_popup_matches_idea_geometry_rows_and_dismisses(cx: &mut TestApp
         });
     assert_eq!(f32::from(popup.origin.x), 44.);
     assert_eq!(f32::from(popup.origin.y), 39.);
-    assert_eq!(f32::from(popup.size.width), 257.);
-    assert_eq!(f32::from(popup.size.height), 562.);
+    assert_eq!(f32::from(popup.size.width), 289.);
+    assert_eq!(f32::from(popup.size.height), 608.);
     assert_eq!(f32::from(open_row.origin.y), 71.);
     assert_eq!(f32::from(settings_row.origin.y), 181.);
-    assert_eq!(f32::from(export_row.origin.y), 485.);
-    assert_eq!(f32::from(exit_row.origin.y), 569.);
+    assert_eq!(f32::from(export_row.origin.y), 531.);
+    assert_eq!(f32::from(exit_row.origin.y), 615.);
     assert!(!new_chat, "展开态隐藏新建会话（实测右簇让出菜单条宽度）");
     assert!(run_config, "运行配置下拉在遮罩下保留");
 
@@ -215,8 +213,9 @@ fn expanded_menu_popup_matches_idea_geometry_rows_and_dismisses(cx: &mut TestApp
     });
     cx.update(|window, _| {
         let sub = window.find("keyide-menu-submenu-popup").bounds();
-        assert_eq!(f32::from(sub.origin.y), 485.);
-        assert_eq!(f32::from(sub.size.width), 257.);
+        assert_eq!(f32::from(sub.origin.x), 331.);
+        assert_eq!(f32::from(sub.origin.y), 531.);
+        assert!(sub.size.width >= px(152.));
         assert_eq!(
             window.find("keyide-menu-row-sub-0").label(),
             Some("将文件或选区导出到 HTML(H)…")
@@ -335,10 +334,13 @@ impl ActionCatalogProvider for LongCatalog {
     fn entries(&self) -> Vec<(ActionId, Entry)> {
         (0..40)
             .map(|ix| {
-                (
-                    ActionId::new(format!("LongItem{ix}")),
-                    Entry::stub(format!("长菜单项 {ix}"), MENU_SEARCH),
-                )
+                let title = format!("长菜单项 {ix}");
+                let entry = if ix == 0 || ix == 39 {
+                    Entry::live(title, MENU_SEARCH, || Box::new(SaveAllAction))
+                } else {
+                    Entry::stub(title, MENU_SEARCH)
+                };
+                (ActionId::new(format!("LongItem{ix}")), entry)
             })
             .collect()
     }
@@ -584,8 +586,30 @@ fn long_menu_is_clamped_to_the_viewport_instead_of_overflowing(cx: &mut TestAppC
         cx.update(|window, _| window.try_find("keyide-menu-row-main-39").is_some()),
         "超长菜单 40 行都保留在可滚动弹层里，不截断数据"
     );
-    cx.update(|_, cx| {
-        assert_eq!(menu.read(cx).selected_index(), Some(0));
+    cx.simulate_keystrokes("up");
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let last = window.find("keyide-menu-row-main-39").bounds();
+        assert!(last.origin.y + last.size.height <= popup.origin.y + popup.size.height);
+        assert_eq!(menu.read(cx).hovered_index(), Some(39));
+    });
+    cx.simulate_keystrokes("down");
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("keyide-menu-row-main-0").bounds().origin.y >= popup.origin.y);
+        assert_eq!(menu.read(cx).hovered_index(), Some(0));
+    });
+}
+
+#[gpui_kit::test]
+fn project_still_opens_git_from_the_menu_bar(cx: &mut TestAppContext) {
+    let (mut visual, _) = open(cx);
+    click(&mut visual, 59., 20.);
+    hover_id(&mut visual, "keyide-main-menu-title-9");
+    visual.update(|window, _| {
+        let popup = window.find("keyide-menu-popup");
+        assert!(popup.label().is_some_and(|label| label.starts_with("Git")));
+        assert!(popup.bounds().size.width >= px(225.));
     });
 }
 

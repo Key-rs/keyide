@@ -3,7 +3,7 @@
 //! 出处：`_ref/intellij-community` 的 `PlatformActions.xml` / `LangActions.xml` / `VcsActions.xml` 等
 //! 以及本机 IntelliJ IDEA Community (OSS) 安装包里的 action XML、`vcs-git.jar` 的 `Git.MainMenu` 与
 //! `keymaps/$default.xml`；中文标题取自 IDEA 2026.3 中文语言包（参考数据，不随包分发）。文件菜单按
-//! `.scratch/user-exp-native.png` 实测截图逐行核对（含两行 `修复 IDE\n使缓存失效…`）。
+//! 展开菜单实测截图逐行核对。
 //! 视图与 Git 菜单按 `.scratch/idea-ref/view-menu-idea-vs-keyide.png`、`git-menu-clion.png` 逐行核对；
 //! 只有显式 `popup="true"` 的组才是子菜单，`dynamic = true` 的 `ToolWindowsGroup` 由运行期工具窗注册表填充。
 //!
@@ -46,7 +46,7 @@ pub const MENUS: &[TopMenu] = &[
                 id: "OpenFile",
                 title: "打开(O)…",
                 shortcut: None,
-                icon: Some("folder"),
+                icon: Some("menuOpen"),
             }),
             MenuNode::Submenu {
                 id: "RecentProjectListGroup",
@@ -58,7 +58,7 @@ pub const MENUS: &[TopMenu] = &[
                         id: "OpenFile",
                         title: "打开(O)…",
                         shortcut: None,
-                        icon: Some("folder"),
+                        icon: Some("menuOpen"),
                     }),
                     MenuNode::Separator,
                     MenuNode::Item(MenuItem {
@@ -90,19 +90,23 @@ pub const MENUS: &[TopMenu] = &[
                 icon: Some("menuSettings"),
             }),
             MenuNode::Item(MenuItem {
+                id: "ShowProjectStructureSettings",
+                title: "项目结构…",
+                shortcut: Some("Ctrl+Alt+Shift+S"),
+                icon: Some("menuProjectStructure"),
+            }),
+            MenuNode::Item(MenuItem {
                 id: "ShowPlugins",
                 title: "插件…",
                 shortcut: None,
-                icon: None,
+                icon: Some("menuPlugins"),
             }),
-            MenuNode::Separator,
             MenuNode::Item(MenuItem {
                 id: "CMake.CreateLists",
                 title: "创建 CMakeLists.txt",
                 shortcut: None,
                 icon: Some("CMakeToolWindow@20x20"),
             }),
-            MenuNode::Separator,
             MenuNode::Submenu {
                 id: "FilePropertiesGroup",
                 title: "文件属性",
@@ -209,8 +213,14 @@ pub const MENUS: &[TopMenu] = &[
                 icon: Some("refresh"),
             }),
             MenuNode::Item(MenuItem {
+                id: "CallSaul",
+                title: "修复 IDE",
+                shortcut: None,
+                icon: None,
+            }),
+            MenuNode::Item(MenuItem {
                 id: "InvalidateCaches",
-                title: "修复 IDE\n使缓存失效…",
+                title: "使缓存失效…",
                 shortcut: None,
                 icon: None,
             }),
@@ -258,7 +268,7 @@ pub const MENUS: &[TopMenu] = &[
                         id: "ShowProjectStructureSettings",
                         title: "项目结构…",
                         shortcut: Some("Ctrl+Alt+Shift+S"),
-                        icon: Some("project@20x20"),
+                        icon: Some("menuProjectStructure"),
                     }),
                     MenuNode::Item(MenuItem {
                         id: "DefaultProjectStructure",
@@ -268,27 +278,12 @@ pub const MENUS: &[TopMenu] = &[
                     }),
                 ],
             },
-            MenuNode::Submenu {
+            MenuNode::Item(MenuItem {
                 id: "SaveFileAsTemplate",
                 title: "将文件另存为模板(L)…",
+                shortcut: None,
                 icon: None,
-                dynamic: false,
-                children: &[
-                    MenuNode::Item(MenuItem {
-                        id: "SaveFileAsTemplateAction",
-                        title: "将文件另存为模板…",
-                        shortcut: None,
-                        icon: None,
-                    }),
-                    MenuNode::Separator,
-                    MenuNode::Item(MenuItem {
-                        id: "ManageProjectTemplates",
-                        title: "管理项目模板…",
-                        shortcut: None,
-                        icon: None,
-                    }),
-                ],
-            },
+            }),
             MenuNode::Separator,
             MenuNode::Submenu {
                 id: "FileExportGroup",
@@ -560,6 +555,26 @@ pub const MENUS: &[TopMenu] = &[
                         id: "StructuralSearchPlugin.StructuralReplaceAction",
                         title: "结构化替换(C)…",
                         shortcut: None,
+                        icon: None,
+                    }),
+                ],
+            },
+            MenuNode::Submenu {
+                id: "FindUsagesMenuGroup",
+                title: "查找用法",
+                icon: None,
+                dynamic: false,
+                children: &[
+                    MenuNode::Item(MenuItem {
+                        id: "FindUsages",
+                        title: "查找用法",
+                        shortcut: Some("Alt+F7"),
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "ShowUsages",
+                        title: "显示用法",
+                        shortcut: Some("Ctrl+Alt+F7"),
                         icon: None,
                     }),
                 ],
@@ -1753,7 +1768,7 @@ pub const MENUS: &[TopMenu] = &[
                 id: "CommentByLineComment",
                 title: "使用行注释进行注释(L)",
                 shortcut: Some("Ctrl+/"),
-                icon: None,
+                icon: Some("lineComment"),
             }),
             MenuNode::Item(MenuItem {
                 id: "CommentByBlockComment",
@@ -1765,7 +1780,7 @@ pub const MENUS: &[TopMenu] = &[
                 id: "ReformatCode",
                 title: "重新设置代码格式(R)",
                 shortcut: Some("Ctrl+Alt+L"),
-                icon: None,
+                icon: Some("reformat"),
             }),
             MenuNode::Item(MenuItem {
                 id: "JsonJacksonReformatAction",
@@ -2175,7 +2190,7 @@ pub const MENUS: &[TopMenu] = &[
                 id: "CompileDirty",
                 title: "构建项目(P)",
                 shortcut: Some("Ctrl+F9"),
-                icon: None,
+                icon: Some("build"),
             }),
             MenuNode::Item(MenuItem {
                 id: "MakeModule",
@@ -2200,7 +2215,7 @@ pub const MENUS: &[TopMenu] = &[
                 id: "CompileProject",
                 title: "重新构建项目(R)",
                 shortcut: None,
-                icon: None,
+                icon: Some("rebuild"),
             }),
             MenuNode::Separator,
             MenuNode::Item(MenuItem {
@@ -2219,13 +2234,13 @@ pub const MENUS: &[TopMenu] = &[
                 id: "ChooseRunConfiguration",
                 title: "运行…",
                 shortcut: Some("Alt+Shift+F10"),
-                icon: None,
+                icon: Some("run"),
             }),
             MenuNode::Item(MenuItem {
                 id: "ChooseDebugConfiguration",
                 title: "调试…",
                 shortcut: Some("Alt+Shift+F9"),
-                icon: None,
+                icon: Some("debug"),
             }),
             MenuNode::Item(MenuItem {
                 id: "editRunConfigurations",
@@ -2238,7 +2253,7 @@ pub const MENUS: &[TopMenu] = &[
                 id: "Stop",
                 title: "停止",
                 shortcut: Some("Ctrl+F2"),
-                icon: None,
+                icon: Some("stop"),
             }),
             MenuNode::Item(MenuItem {
                 id: "StopBackgroundProcesses",
@@ -2437,8 +2452,15 @@ pub const MENUS: &[TopMenu] = &[
                 id: "ViewBreakpoints",
                 title: "查看断点(K)…",
                 shortcut: Some("Ctrl+Shift+F8"),
-                icon: None,
+                icon: Some("breakpoint"),
             }),
+            MenuNode::Submenu {
+                id: "TestHistory",
+                title: "测试历史记录",
+                icon: Some("history"),
+                dynamic: true,
+                children: &[],
+            },
         ],
     },
     TopMenu {
@@ -2464,6 +2486,13 @@ pub const MENUS: &[TopMenu] = &[
                 icon: None,
             }),
             MenuNode::Separator,
+            MenuNode::Submenu {
+                id: "ServicesMenu",
+                title: "服务",
+                icon: None,
+                dynamic: true,
+                children: &[],
+            },
             MenuNode::Submenu {
                 id: "KotlinToolsGroup",
                 title: "Kotlin",
@@ -2512,7 +2541,7 @@ pub const MENUS: &[TopMenu] = &[
                 id: "DevKit.Bootstrap",
                 title: "创建 IntelliJ IDEA 插件…",
                 shortcut: None,
-                icon: None,
+                icon: Some("menuPlugins"),
             }),
             MenuNode::Submenu {
                 id: "Markdown.Tools",

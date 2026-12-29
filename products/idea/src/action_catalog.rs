@@ -19,16 +19,22 @@ use keyide_ui::api::actions::builtin::{
     DebugStepOverAction, FindInPathAction, GotoAction, HighlightUsagesInFileAction,
     OpenFolderAction, RebuildProjectAction, RenameSymbolAction, ReplaceInPathAction,
     ResetToolWindowLayoutAction, RunActiveConfigAction, RunTestsAction, SaveAllAction,
-    SearchEverywhereAction, ShowLocalHistoryAction, ShowParameterInfoAction, ShowSettingsAction,
-    StopActiveRunAction, ToggleLineBreakpointAction, ToggleViewModeAction, UndoWorkspaceEditAction,
+    SearchEverywhereAction, ShowLocalHistoryAction, ShowParameterInfoAction, ShowPluginsAction,
+    ShowSettingsAction, StopActiveRunAction, ToggleLineBreakpointAction, ToggleViewModeAction,
+    UndoWorkspaceEditAction,
 };
 pub use keyide_ui::api::actions::builtin::{MENU_ONLY, MENU_SEARCH};
 use keyide_ui::api::actions::kernel::{
-    ActionCatalogProvider, ActionId, Entry, Group, Kind, Member, Place, action_catalog_provider,
-    install_action_catalog_provider,
+    ActionCatalogProvider, ActionId, Entry, Group, Kind, MainMenuLayout, Member, Place,
+    action_catalog_provider, install_action_catalog_provider,
 };
 
+use keyide_ui::api::actions::palette::{SearchEverywhereTab, SearchInTab};
+
 use crate::menu_data::{MENUS, MenuNode};
+
+#[path = "welcome_menu.rs"]
+mod welcome_menu;
 
 /// 平台 `searchable` 默认为真 ⇒ 菜单里看得见的行，命令面板也该看得见。
 pub fn id(name: &str) -> ActionId {
@@ -68,6 +74,22 @@ fn menu_entry(item: &crate::menu_data::MenuItem) -> Entry {
             }
         }));
     }
+    if matches!(
+        item.id,
+        "FileMenu.RemoteDevelopmentActions" | "CMake.CreateLists"
+    ) {
+        entry.availability = Some(Rc::new(|cx, place| {
+            use keyide_platform::commands::CommandAvailability;
+            if place == Place::MainMenu
+                && keyide_ui::api::runtime::workspace::active_handle(cx)
+                    .is_some_and(|handle| handle.is_home())
+            {
+                CommandAvailability::HIDDEN
+            } else {
+                CommandAvailability::ENABLED
+            }
+        }));
+    }
     if let Some(icon) = item.icon {
         entry = entry.with_icon(icon);
     }
@@ -83,6 +105,7 @@ fn live_action(entry_id: &str) -> Option<fn() -> Box<dyn keyide_ui::api::kit::Ac
         "CloseProject" => || Box::new(CloseProjectAction),
         "SaveAll" => || Box::new(SaveAllAction),
         "ShowSettings" => || Box::new(ShowSettingsAction),
+        "ShowPlugins" => || Box::new(ShowPluginsAction),
         "LocalHistory" => || Box::new(ShowLocalHistoryAction),
         "LocalHistory.ShowHistory"
         | "LocalHistory.ShowSelectionHistory"
@@ -90,10 +113,13 @@ fn live_action(entry_id: &str) -> Option<fn() -> Box<dyn keyide_ui::api::kit::Ac
         "CompileDirty" => || Box::new(BuildProjectAction),
         "CompileProject" => || Box::new(RebuildProjectAction),
         "SearchEverywhere" => || Box::new(SearchEverywhereAction),
+        "GotoFile" | "RecentFiles" => || Box::new(SearchInTab(SearchEverywhereTab::Files)),
+        "GotoText" => || Box::new(SearchInTab(SearchEverywhereTab::Text)),
         "CheckForUpdate" => || Box::new(CheckForUpdatesAction),
         "GotoAction" => || Box::new(GotoAction),
         "FindInPath" => || Box::new(FindInPathAction),
         "ReplaceInPath" => || Box::new(ReplaceInPathAction),
+        "RestoreDefaultLayout" => || Box::new(ResetToolWindowLayoutAction),
         "ToggleViewMode" => || Box::new(ToggleViewModeAction),
         _ => return None,
     };
@@ -122,6 +148,11 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
             out.push((entry_id, entry));
         }
     }
+    out.extend(welcome_menu::CONTEXT_COMMANDS.iter().map(|item| {
+        let mut entry = menu_entry(item);
+        entry.places = MENU_ONLY;
+        (id(item.id), entry)
+    }));
     push_extras(&mut out);
     let mut unique = HashSet::new();
     out.retain(|(entry_id, _)| unique.insert(entry_id.as_str().to_string()));
@@ -244,19 +275,14 @@ fn push_extras(out: &mut Vec<(ActionId, Entry)>) {
     let _ = MENU_ONLY;
 }
 
-/// 顶层 12 组。`window_members` 是窗口组的成员，由调用方注入（面板注册表现算）——
-/// 槽位序由 `menu_data::MENUS` 固定，窗口组永远排在第 11 位。
+/// IDE 菜单顺序由 `MENUS` 定义；注册的工具窗口注入 View ▸ Tool Windows。
 pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
     let mut used_group_ids: HashSet<String> = HashSet::new();
     MENUS
         .iter()
         .map(|menu| {
             used_group_ids.insert(menu.id.to_string());
-            let children = if menu.id == "WindowMenu" {
-                window_members.clone()
-            } else {
-                convert_children(menu.children, &mut used_group_ids, &window_members)
-            };
+            let children = convert_children(menu.children, &mut used_group_ids, &window_members);
             Group::new(id(menu.id), menu.title, true, children)
         })
         .collect()
@@ -363,6 +389,10 @@ impl ActionCatalogProvider for IdeaActionCatalog {
 
     fn top_level(&self, window_members: Vec<Member>) -> Vec<Group> {
         top_level(window_members)
+    }
+
+    fn main_menu_layout(&self, id: &ActionId, home: bool) -> MainMenuLayout {
+        welcome_menu::layout(id.as_str(), home)
     }
 }
 

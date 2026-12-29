@@ -88,6 +88,10 @@ pub enum SearchEverywhereTab {
     Text,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, gpui_kit::Action)]
+#[action(namespace = action, no_json)]
+pub struct SearchInTab(pub SearchEverywhereTab);
+
 impl SearchEverywhereTab {
     pub const ALL: [Self; 6] = [
         Self::All,
@@ -435,25 +439,32 @@ impl Palette {
         trimmed.replace('/', "\\")
     }
 
-    fn recent_file_hits(&self, project: &Project, cx: &App) -> Vec<PaletteHit> {
-        let root = project.root().map(Path::to_path_buf);
-        let project_name = Self::project_name(project);
+    fn recent_file_hits(
+        &self,
+        project: Option<&Project>,
+        query: &str,
+        cx: &App,
+    ) -> Vec<PaletteHit> {
+        let root = project.and_then(Project::root);
+        let project_name = project.map(Self::project_name).unwrap_or_default();
+        let query = query.trim().to_lowercase();
         let mut seen = std::collections::HashSet::new();
         let mut hits = Vec::new();
         for path in self.recent_files(cx) {
             if !seen.insert(path.clone()) {
                 continue;
             }
-            if !self.include_non_project
-                && root.as_ref().is_some_and(|root| !path.starts_with(root))
-            {
+            if !self.include_non_project && root.is_some_and(|root| !path.starts_with(root)) {
                 continue;
             }
             let title = path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_else(|| path.to_string_lossy().into_owned());
-            let subtitle = Self::location_for_path(root.as_deref(), &path);
+            if !query.is_empty() && !title.to_lowercase().contains(&query) {
+                continue;
+            }
+            let subtitle = Self::location_for_path(root, &path);
             hits.push(PaletteHit {
                 title: title.into(),
                 subtitle: subtitle.into(),
@@ -569,13 +580,36 @@ impl Palette {
         (hits, state)
     }
 
+    fn fallback_hits(
+        &self,
+        project: Option<&Project>,
+        query: &str,
+        cx: &App,
+    ) -> (Vec<PaletteHit>, Option<SearchState>) {
+        match self.tab {
+            SearchEverywhereTab::All | SearchEverywhereTab::Actions => {
+                (Self::legacy_hits(query, cx), None)
+            }
+            SearchEverywhereTab::Files => {
+                let hits = self.recent_file_hits(project, query, cx);
+                let state = if hits.is_empty() {
+                    SearchState::Empty
+                } else {
+                    SearchState::Results
+                };
+                (hits, Some(state))
+            }
+            _ => (Vec::new(), Some(SearchState::Empty)),
+        }
+    }
+
     fn compute_hits_with_state(
         &self,
         query: &str,
         cx: &App,
     ) -> (Vec<PaletteHit>, Option<SearchState>) {
         let Some(project) = self.project(cx).filter(|project| project.root().is_some()) else {
-            return (Self::legacy_hits(query, cx), None);
+            return self.fallback_hits(None, query, cx);
         };
 
         let command_query = query
@@ -600,7 +634,7 @@ impl Palette {
         if query.trim().is_empty() {
             let hits = match self.tab {
                 SearchEverywhereTab::All | SearchEverywhereTab::Files => {
-                    self.recent_file_hits(&project, cx)
+                    self.recent_file_hits(Some(&project), "", cx)
                 }
                 SearchEverywhereTab::Actions => self.action_legacy_hits("", cx),
                 _ => Vec::new(),
@@ -624,7 +658,7 @@ impl Palette {
         }
 
         let Some(host) = crate::host::action_host(cx) else {
-            return (Self::legacy_hits(query, cx), None);
+            return self.fallback_hits(Some(&project), query, cx);
         };
         let cancel = CancelToken::new();
         let Some(response) = host.search_everywhere_in_tab(
@@ -637,7 +671,7 @@ impl Palette {
             search::LIMIT,
             &cancel,
         ) else {
-            return (Self::legacy_hits(query, cx), None);
+            return self.fallback_hits(Some(&project), query, cx);
         };
         let search_state = response.state();
         let mut hits = Vec::new();
@@ -828,7 +862,11 @@ impl Render for Palette {
             Some(SearchState::Empty | SearchState::Results) => "No matching results",
             None => "No matching actions",
         };
-        let placeholder = if everywhere {
+        let placeholder = if everywhere
+            || !matches!(
+                self.tab,
+                SearchEverywhereTab::All | SearchEverywhereTab::Actions
+            ) {
             self.tab.placeholder()
         } else {
             "Type / to see commands"

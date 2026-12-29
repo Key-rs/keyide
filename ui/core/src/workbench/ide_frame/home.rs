@@ -160,7 +160,7 @@ fn open_folder(frame: &mut Workspace, window: &mut Window, cx: &mut Context<Work
     frame.dispatch_host_action(FrameAction::OpenFolder, window, cx);
 }
 
-fn plugins(_: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+pub(super) fn plugins(_: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     crate::settings::ui::open_at(window, cx, Some("plugins"), None);
 }
 

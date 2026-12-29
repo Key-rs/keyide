@@ -105,6 +105,10 @@ pub struct ShowSettingsAction;
 
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
 #[action(namespace = settings, no_json)]
+pub struct ShowPluginsAction;
+
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = settings, no_json)]
 pub struct ToggleSettingsEntryMenuAction;
 
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
