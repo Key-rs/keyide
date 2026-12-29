@@ -16,9 +16,9 @@ use gpui_kit::TestAppContext;
 
 use crate::application::Application;
 use crate::index::{
-    CacheError, CacheManager, FileIndex, INDEX_CACHE_SCHEMA_VERSION, INDEX_MAX_FILE_BYTES_KEY,
-    IndexEvent, IndexLimits, IndexOrigin, IndexPathTypes, IndexService, IndexStatus, SymbolIndex,
-    TextIndex, TextSearchHit, index_max_file_bytes_key,
+    CacheError, CacheManager, FileIndex, INDEX_CACHE_FILE, INDEX_CACHE_SCHEMA_VERSION,
+    INDEX_MAX_FILE_BYTES_KEY, IndexEvent, IndexLimits, IndexOrigin, IndexPathTypes, IndexService,
+    IndexStatus, SymbolIndex, TextIndex, TextSearchHit, index_max_file_bytes_key,
 };
 use crate::project_model::{ContentRoot, Module, ModuleKind, ProjectModel, ProjectModelSnapshot};
 use crate::readiness::ReadinessTracker;
@@ -396,8 +396,11 @@ fn cache_is_reused_on_restart_and_incompatible_schema_forces_rebuild(cx: &mut Te
     cx.update(|cx| first_project.index().start(&test_rt::runtime(cx)));
     cx.run_until_parked();
     assert_eq!(first_project.index().origin(), Some(IndexOrigin::Disk));
-    assert!(first_project.index().cache().cache_path().is_file());
-    let cache_path = first_project.index().cache().cache_path();
+    let cache_path = config
+        .join("cache")
+        .join(first_project.id().to_string())
+        .join(INDEX_CACHE_FILE);
+    assert!(cache_path.is_file());
     drop(first_project);
     drop(first_app);
 

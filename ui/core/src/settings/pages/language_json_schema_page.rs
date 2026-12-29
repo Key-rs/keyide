@@ -1204,12 +1204,6 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                 state.borrow_mut().syncing = false;
             });
         }
-        let project = self.state.borrow().project.clone();
-        if let (Some(project), Some(handle)) = (project, handle)
-            && let Some(host) = crate::host::settings_host(cx)
-        {
-            host.reload_language(cx, Some(handle), &project);
-        }
         Ok(())
     }
 
@@ -1935,7 +1929,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                         .child(version_label(value));
                     menu_children.push(element.into_any_element());
                 }
-                detail = detail.child(
+                detail = detail.child(controls::choice_popup(
                     div()
                         .id("settings-json-schema-version-menu")
                         .test_support()
@@ -1950,7 +1944,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                         .bg(style.menu_bg)
                         .occlude()
                         .children(menu_children),
-                );
+                ));
             }
             if kind_menu_open {
                 let labels = [
@@ -2008,7 +2002,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                         .child(*label);
                     menu_children.push(element.into_any_element());
                 }
-                detail = detail.child(
+                detail = detail.child(controls::choice_popup(
                     div()
                         .id("settings-json-schema-kind-menu")
                         .test_support()
@@ -2023,7 +2017,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                         .bg(style.menu_bg)
                         .occlude()
                         .children(menu_children),
-                );
+                ));
             }
             detail.into_any_element()
         } else {

@@ -222,7 +222,9 @@ fn title_bar_control_state_matrix_uses_title_bar_tokens(cx: &mut TestAppContext)
 #[gpui_kit::test]
 fn hamburger_controls_dispatch_real_actions_and_new_chat_is_inert(cx: &mut TestAppContext) {
     use gpui_kit::{FocusHandle, InteractiveElement as _, ParentElement as _, Styled as _};
-    use keyide_ui::api::actions::builtin::{BuildProjectAction, GotoAction, OpenToolwindowMenu};
+    use keyide_ui::api::actions::builtin::{
+        BuildProjectAction, OpenToolwindowMenu, SearchEverywhereAction,
+    };
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -247,7 +249,7 @@ fn hamburger_controls_dispatch_real_actions_and_new_chat_is_inert(cx: &mut TestA
                 .on_action(cx.listener(|this, _: &BuildProjectAction, _, cx| {
                     this.log("build", cx);
                 }))
-                .on_action(cx.listener(|this, _: &GotoAction, _, cx| {
+                .on_action(cx.listener(|this, _: &SearchEverywhereAction, _, cx| {
                     this.log("search", cx);
                 }))
                 .on_action(cx.listener(|this, _: &OpenToolwindowMenu, _, cx| {

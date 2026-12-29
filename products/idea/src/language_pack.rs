@@ -6,9 +6,6 @@ use keyide_platform::language::{LanguageDescriptor, LanguageServerConfig};
 
 pub fn file_type_descriptors() -> Vec<FileTypeDescriptor> {
     vec![
-        FileTypeDescriptor::new("rust", "Rust")
-            .with_extension("rs")
-            .with_icon("rust"),
         FileTypeDescriptor::new("c", "C")
             .with_extension("c")
             .with_icon("c"),
@@ -46,9 +43,6 @@ pub fn file_type_descriptors() -> Vec<FileTypeDescriptor> {
 pub fn language_descriptors() -> Vec<LanguageDescriptor> {
     use keyide_platform::vfs::FileType;
     vec![
-        LanguageDescriptor::new("rust", "Rust", [FileType::new("rust")])
-            .with_syntax("rust")
-            .with_server(LanguageServerConfig::new("rust-analyzer")),
         LanguageDescriptor::new("c", "C", [FileType::new("c")])
             .with_syntax("c")
             .with_server(LanguageServerConfig::new("clangd")),
@@ -60,6 +54,7 @@ pub fn language_descriptors() -> Vec<LanguageDescriptor> {
         .with_syntax("cpp")
         .with_server(LanguageServerConfig::new("clangd")),
         LanguageDescriptor::new("json", "JSON", [FileType::new("json")]),
+        LanguageDescriptor::new("yaml", "YAML", [FileType::new("yaml")]),
         LanguageDescriptor::new("toml", "TOML", [FileType::new("toml")]),
         LanguageDescriptor::new("markdown", "Markdown", [FileType::new("markdown")])
             .with_syntax("markdown"),
@@ -78,23 +73,15 @@ mod tests {
         assert!(
             types
                 .iter()
-                .any(|descriptor| descriptor.id.as_str() == "rust")
-        );
-        assert!(
-            types
-                .iter()
                 .any(|descriptor| descriptor.id.as_str() == "cpp")
         );
-        let languages = language_descriptors();
-        let rust = languages
-            .iter()
-            .find(|descriptor| descriptor.id == "rust")
-            .expect("rust 语言描述");
-        assert_eq!(rust.syntax_language.as_deref(), Some("rust"));
-        assert_eq!(
-            rust.server.as_ref().map(|server| server.command.as_str()),
-            Some("rust-analyzer")
+        assert!(
+            !types
+                .iter()
+                .any(|descriptor| descriptor.id.as_str() == "rust"),
+            "Rust 文件类型由内置 Rust 语言包提供"
         );
+        let languages = language_descriptors();
         let cpp = languages
             .iter()
             .find(|descriptor| descriptor.id == "cpp")

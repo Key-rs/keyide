@@ -20,8 +20,10 @@ use crate::execution::{
 };
 use crate::logging::LogLevel;
 use crate::project_model::ProjectModel;
+use crate::project_trust::ProjectTrust;
 use crate::readiness::{ReadinessKind, ReadinessTracker};
 use crate::runtime::Runtime;
+use crate::settings::SettingsSubscription;
 use crate::tasks::{
     ProgressReporter, ProgressSnapshot, TaskError, TaskHandle, TaskOutcome, TaskService,
 };
@@ -91,6 +93,8 @@ pub struct BuildCommand {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub working_directory: Option<PathBuf>,
+    /// 在主动作之前顺序执行的前置命令（如重新构建前清理产物）；任一失败即停止。
+    pub pre_commands: Vec<BuildCommand>,
 }
 
 impl BuildCommand {
@@ -100,6 +104,7 @@ impl BuildCommand {
             args: Vec::new(),
             env: Vec::new(),
             working_directory: None,
+            pre_commands: Vec::new(),
         }
     }
 
@@ -118,7 +123,12 @@ impl BuildCommand {
         self
     }
 
-    pub fn display_line(&self) -> String {
+    pub fn with_pre_command(mut self, command: BuildCommand) -> Self {
+        self.pre_commands.push(command);
+        self
+    }
+
+    fn display_single(&self) -> String {
         let mut parts = vec![self.program.clone()];
         for arg in &self.args {
             if arg.is_empty() || arg.chars().any(char::is_whitespace) {
@@ -128,6 +138,16 @@ impl BuildCommand {
             }
         }
         parts.join(" ")
+    }
+
+    pub fn display_line(&self) -> String {
+        let mut lines: Vec<String> = self
+            .pre_commands
+            .iter()
+            .map(BuildCommand::display_line)
+            .collect();
+        lines.push(self.display_single());
+        lines.join(" && ")
     }
 }
 
@@ -157,6 +177,7 @@ impl std::error::Error for BuildError {}
 /// 启动构建的入口错误（状态机/参数拒绝）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BuildStartError {
+    Restricted,
     NoProjectRoot,
     NoSystem,
     Unsupported,
@@ -168,6 +189,9 @@ pub enum BuildStartError {
 impl fmt::Display for BuildStartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Restricted => {
+                f.write_str("Build is unavailable in Restricted Mode. Trust this workspace first.")
+            }
             Self::NoProjectRoot => f.write_str("当前工程没有根目录，无法构建"),
             Self::NoSystem => f.write_str("当前工程没有可用的外部构建系统"),
             Self::Unsupported => f.write_str("当前构建系统不支持构建动作"),
@@ -246,6 +270,8 @@ struct ActiveBuild {
 struct BuildInner {
     application: Application,
     project_root: Option<PathBuf>,
+    trust: Rc<ProjectTrust>,
+    _trust_subscription: SettingsSubscription,
     tasks: TaskService,
     readiness: ReadinessTracker,
     model: Rc<ProjectModel>,
@@ -271,11 +297,22 @@ impl BuildService {
         readiness: ReadinessTracker,
         model: Rc<ProjectModel>,
         bus: MessageBus,
+        trust: Rc<ProjectTrust>,
     ) -> Self {
-        Self {
-            inner: Rc::new(BuildInner {
+        let inner = Rc::new_cyclic(|inner: &std::rc::Weak<BuildInner>| {
+            let weak = inner.clone();
+            let trust_subscription = trust.subscribe(move || {
+                if let Some(inner) = weak.upgrade()
+                    && !inner.trust.is_trusted()
+                {
+                    Self { inner }.cancel();
+                }
+            });
+            BuildInner {
                 application,
                 project_root,
+                trust,
+                _trust_subscription: trust_subscription,
                 tasks,
                 readiness,
                 model,
@@ -285,8 +322,9 @@ impl BuildService {
                 active: RefCell::new(None),
                 generation: Cell::new(0),
                 streams: RefCell::new(Vec::new()),
-            }),
-        }
+            }
+        });
+        Self { inner }
     }
 
     pub fn project_root(&self) -> Option<&std::path::Path> {
@@ -309,6 +347,9 @@ impl BuildService {
 
     /// 当前工程是否具备可执行构建动作的外部系统。
     pub fn can_build(&self) -> bool {
+        if !self.inner.trust.is_trusted() {
+            return false;
+        }
         let Some(root) = self.inner.project_root.as_deref() else {
             return false;
         };
@@ -333,6 +374,9 @@ impl BuildService {
         action: BuildAction,
         target: Option<String>,
     ) -> Result<u64, BuildStartError> {
+        if !self.inner.trust.is_trusted() {
+            return Err(BuildStartError::Restricted);
+        }
         if self.is_running() {
             return Err(BuildStartError::AlreadyRunning);
         }
@@ -354,8 +398,16 @@ impl BuildService {
             Err(BuildError::NotApplicable) => return Err(BuildStartError::NoSystem),
             Err(error) => return Err(BuildStartError::Command(error)),
         };
+        if !self.inner.trust.is_trusted() {
+            return Err(BuildStartError::Restricted);
+        }
         let command_line = command.display_line();
-        let process_config = process_config_for(&command);
+        let mut process_configs: Vec<ProcessConfig> = command
+            .pre_commands
+            .iter()
+            .map(process_config_for)
+            .collect();
+        process_configs.push(process_config_for(&command));
         let system_id = system.id().to_string();
         let system_name = system.display_name().to_string();
 
@@ -386,7 +438,6 @@ impl BuildService {
                 progress: ProgressSnapshot::default(),
             };
         }
-        self.publish_state();
 
         let guard = self.inner.readiness.begin(ReadinessKind::Building);
         let tasks = self.inner.tasks.clone();
@@ -398,16 +449,40 @@ impl BuildService {
             task_label,
             move |cancel, task_progress| {
                 progress_work.mirror_to(task_progress);
-                let config = process_config.clone();
+                let configs = process_configs.clone();
                 async move {
                     if cancel.is_cancelled() {
                         return Err(TaskError::Cancelled);
                     }
-                    match ProcessService::new().run_capture(&config, &cancel) {
-                        Ok(output) => Ok(output),
-                        Err(ProcessError::Cancelled) => Err(TaskError::Cancelled),
-                        Err(error) => Err(TaskError::Failed(error.to_string())),
+                    let mut stdout = String::new();
+                    let mut stderr = String::new();
+                    let mut last = None;
+                    for config in &configs {
+                        if cancel.is_cancelled() {
+                            return Err(TaskError::Cancelled);
+                        }
+                        let output = match ProcessService::new().run_capture(config, &cancel) {
+                            Ok(output) => output,
+                            Err(ProcessError::Cancelled) => return Err(TaskError::Cancelled),
+                            Err(error) => return Err(TaskError::Failed(error.to_string())),
+                        };
+                        append_captured_output(&mut stdout, &output.stdout);
+                        append_captured_output(&mut stderr, &output.stderr);
+                        let success = output.success();
+                        last = Some(output);
+                        if !success {
+                            break;
+                        }
                     }
+                    let Some(last) = last else {
+                        return Err(TaskError::Failed("构建命令为空".to_string()));
+                    };
+                    Ok(crate::execution::ProcessOutput {
+                        code: last.code,
+                        reason: last.reason,
+                        stdout,
+                        stderr,
+                    })
                 }
             },
             move |_app, result, outcome| {
@@ -427,10 +502,14 @@ impl BuildService {
                 );
             },
         );
+        if self.status() == BuildStatus::Cancelling {
+            handle.cancel();
+        }
         *self.inner.active.borrow_mut() = Some(ActiveBuild {
             generation,
             task: handle,
         });
+        self.publish_state();
         Ok(generation)
     }
 
@@ -605,6 +684,16 @@ impl BuildService {
         let mut streams = self.inner.streams.borrow_mut();
         streams.retain(|sender| sender.unbounded_send(event.clone()).is_ok());
     }
+}
+
+fn append_captured_output(target: &mut String, addition: &str) {
+    if addition.is_empty() {
+        return;
+    }
+    if !target.is_empty() && !target.ends_with('\n') {
+        target.push('\n');
+    }
+    target.push_str(addition);
 }
 
 fn process_config_for(command: &BuildCommand) -> ProcessConfig {

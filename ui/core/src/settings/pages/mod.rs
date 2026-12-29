@@ -21,7 +21,7 @@ mod date_format_page;
 mod default_exclusions_page;
 mod editor_code_editing_page;
 mod editor_code_postfix_page;
-mod editor_code_style_page;
+pub(crate) mod editor_code_style_page;
 mod editor_completion_popup_page;
 mod editor_console_page;
 mod editor_encoding_page;
@@ -37,7 +37,7 @@ mod editor_inlay_hints_page;
 mod editor_inspections_page;
 mod editor_intentions_page;
 mod editor_language_injection_page;
-mod editor_spelling_page;
+pub(crate) mod editor_spelling_page;
 mod editor_templates_page;
 mod external_diff_tools_page;
 mod external_tools_page;
@@ -414,6 +414,20 @@ impl SettingsPagesHost {
             .map(|module| module.build_updates(host, cx))
             .collect();
         let has_module_updates = module_updates.iter().any(|updates| !updates.is_empty());
+        let reload_language = module_updates.iter().flatten().any(|(key, _, _)| {
+            key.starts_with(keyide_platform::product_settings_key_prefix!(
+                "editor.grazi."
+            )) || key.starts_with(keyide_platform::product_settings_key_prefix!(
+                "language.json-schema."
+            )) || [
+                keyide_platform::product_settings_key_prefix!(
+                    "editor.spelling.custom_dictionaries"
+                ),
+                keyide_platform::product_settings_key_prefix!("editor.spelling.project_words"),
+                keyide_platform::product_settings_key_prefix!("editor.spelling.application_words"),
+            ]
+            .contains(&key.as_str())
+        });
 
         if !leaf_updates.is_empty() || has_module_updates {
             use crate::api::settings::schema;
@@ -469,6 +483,13 @@ impl SettingsPagesHost {
             }
         }
         *self.modules.borrow_mut() = modules;
+        if reload_language && let Some(host) = crate::host::settings_host(cx) {
+            host.reload_language(
+                cx,
+                Some(context.parent_window.unwrap_or(context.window)),
+                &project,
+            );
+        }
         if module_updates
             .iter()
             .flatten()

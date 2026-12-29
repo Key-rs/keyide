@@ -2,16 +2,16 @@
 //!
 //! 校验引擎使用 `jsonschema`（Draft 4/6/7/2019-09/2020-12，含 `format` 断言、本地/远程
 //! `$ref`、`/json-text` 之外的完整关键字实现）。服务读取项目设置中的
-//! `language.json-schema.mappings` 值，按 File / Pattern / Directory 匹配当前 `.json`
+//! `language.json-schema.mappings` 值，按 File / Pattern / Directory 匹配当前 JSON / YAML
 //! 文档，并读取本地或 `http(s)` 远程 `schema_path` 校验。
 //!
-//! Schema 解析优先级：用户映射 > 常用文件名隐式 Schema > SchemaStore 目录自动匹配。
+//! Schema 解析优先级：用户映射 > YAML 文件头声明 > 常用文件名隐式 Schema > SchemaStore。
 //! 后两者仅当 `remote_activity_enabled` 为真时使用，分别受 `implicit_schemas_enabled` 与
 //! `catalog_enabled` 门控；`prefer_remote_schemas` 为真时在服务重装后强制刷新远程内容。
 //!
 //! 远程 Schema 与 SchemaStore 目录通过受限 `ureq` 下载：拒绝带用户信息的 URL、限制大小与
 //! 超时、进程内缓存 5 分钟；下载失败不产生伪造诊断。`$ref` 通过自定义 retriever 复用同一套
-//! 缓存/下载规则。JSON 语法错误始终报告；Schema 违规仅在有匹配 Schema 时报告。
+//! 缓存/下载规则。JSON 语法错误始终报告；YAML 语法错误和 Schema 违规仅在有匹配时报告。
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -31,6 +31,8 @@ use super::types::{
     Diagnostic, DiagnosticSeverity, DocumentSnapshot, LanguageCapabilities, LanguageFuture,
     LanguageService, LineColumn, TextDocumentSyncKind, TextRange,
 };
+
+mod yaml;
 
 pub const JSON_SCHEMA_DIAGNOSTIC_SOURCE: &str = "JSON Schema";
 const MAX_REMOTE_SCHEMA_BYTES: u64 = 2 * 1024 * 1024;
@@ -189,7 +191,7 @@ impl JsonSchemaLanguageService {
         }
     }
 
-    /// 直接对一段 JSON 文本做映射匹配与校验（测试/诊断入口，不写文档缓存）。
+    /// 直接对一段 JSON 或 YAML 文本做映射匹配与校验（不写文档缓存）。
     pub fn validate_document(&self, path: &Path, text: &str) -> Vec<Diagnostic> {
         self.inner.validate_document(path, text)
     }
@@ -260,7 +262,7 @@ impl JsonSchemaServiceInner {
     }
 
     fn compute_diagnostics(&self, path: &Path) -> Vec<Diagnostic> {
-        if !is_json_path(path) {
+        if !is_json_path(path) && !is_yaml_path(path) {
             return Vec::new();
         }
         let text = self
@@ -282,31 +284,41 @@ impl JsonSchemaServiceInner {
     }
 
     fn validate_document(&self, path: &Path, text: &str) -> Vec<Diagnostic> {
-        let value = match serde_json::from_str::<Value>(text) {
-            Ok(value) => value,
-            Err(error) => return vec![syntax_diagnostic(&error)],
-        };
-        let Some(schema_path) = self.schema_path_for(path) else {
-            return Vec::new();
-        };
-        let Some(schema) = self.load_schema(&schema_path) else {
-            return Vec::new();
-        };
-        let Some(validator) = self.validator_for(&schema_path, schema.as_ref()) else {
-            return Vec::new();
-        };
-        let spans = SpanTree::parse(text).unwrap_or(SpanTree {
-            span: 0..text.len(),
-            kind: SpanKind::Scalar,
-        });
-        let mut diagnostics: Vec<Diagnostic> = validator
-            .iter_errors(&value)
-            .map(|error| {
-                let pointer = error.instance_path().as_str();
-                let span = spans.resolve_pointer(pointer);
-                error_to_diagnostic(text, span, &error)
-            })
-            .collect();
+        let mut diagnostics = Vec::new();
+        if is_yaml_path(path) {
+            let Some(schema_path) = self.schema_path_for(path, Some(text)) else {
+                return diagnostics;
+            };
+            let mut validator = None;
+            for document in yaml::documents(text) {
+                match document {
+                    Ok((value, spans)) => {
+                        if let Some(validator) =
+                            validator.get_or_insert_with(|| self.load_validator(&schema_path))
+                        {
+                            append_schema_errors(&mut diagnostics, validator, text, &value, &spans);
+                        }
+                    }
+                    Err(error) => diagnostics.push(error.diagnostic(text)),
+                }
+            }
+        } else {
+            let value = match serde_json::from_str::<Value>(text) {
+                Ok(value) => value,
+                Err(error) => return vec![syntax_diagnostic(&error)],
+            };
+            let Some(validator) = self
+                .schema_path_for(path, None)
+                .and_then(|schema_path| self.load_validator(&schema_path))
+            else {
+                return diagnostics;
+            };
+            let spans = SpanTree::parse(text).unwrap_or(SpanTree {
+                span: 0..text.len(),
+                kind: SpanKind::Scalar,
+            });
+            append_schema_errors(&mut diagnostics, &validator, text, &value, &spans);
+        }
         diagnostics.sort_by(|left, right| {
             (
                 left.range.start.line,
@@ -327,9 +339,22 @@ impl JsonSchemaServiceInner {
         diagnostics
     }
 
-    fn schema_path_for(&self, path: &Path) -> Option<String> {
+    fn load_validator(&self, schema_path: &str) -> Option<Arc<Validator>> {
+        let schema = self.load_schema(schema_path)?;
+        self.validator_for(schema_path, &schema)
+    }
+
+    fn schema_path_for(&self, path: &Path, yaml_text: Option<&str>) -> Option<String> {
         if let Some(mapping) = self.matching_mapping(path) {
             return Some(mapping.schema_path.clone());
+        }
+        if let Some(schema) = yaml_text.and_then(yaml::schema_directive) {
+            if is_remote_path(schema) {
+                return Some(schema.to_string());
+            }
+            if let Some(local) = self.yaml_directive_path(path, schema) {
+                return Some(local.to_string_lossy().into_owned());
+            }
         }
         if !self.remote.remote_activity_enabled {
             return None;
@@ -350,6 +375,24 @@ impl JsonSchemaServiceInner {
             return self.matching_catalog_entry(relative.as_deref(), file_name);
         }
         None
+    }
+
+    fn yaml_directive_path(&self, document: &Path, schema: &str) -> Option<PathBuf> {
+        let schema_path = Path::new(schema);
+        if schema_path.is_absolute() {
+            return Some(schema_path.to_path_buf());
+        }
+        if url::Url::parse(schema).is_ok() {
+            return file_uri_to_path(schema);
+        }
+        let document = if document.is_absolute() {
+            document.to_path_buf()
+        } else if let Some(root) = &self.root {
+            root.join(document)
+        } else {
+            document.to_path_buf()
+        };
+        std::path::absolute(document.parent()?.join(schema_path)).ok()
     }
 
     fn matching_catalog_entry(&self, relative: Option<&str>, file_name: &str) -> Option<String> {
@@ -473,6 +516,7 @@ impl JsonSchemaServiceInner {
         let retriever = CachedSchemaRetriever {
             root: self.root.clone(),
             schemas: Arc::clone(&self.schemas),
+            remote_enabled: self.remote.remote_activity_enabled,
             prefer_remote: self.remote.prefer_remote_schemas,
         };
         let base_uri = if is_remote_path(schema_path) {
@@ -486,7 +530,8 @@ impl JsonSchemaServiceInner {
             };
             super::lsp::path_to_file_uri(&resolved)
         };
-        if let Some(base_uri) = base_uri.as_deref()
+        if self.remote.remote_activity_enabled
+            && let Some(base_uri) = base_uri.as_deref()
             && let Ok(base) = url::Url::parse(base_uri)
         {
             prefetch_remote_refs(
@@ -525,6 +570,7 @@ fn cache_identity(schema: &Value) -> u64 {
 struct CachedSchemaRetriever {
     root: Option<PathBuf>,
     schemas: Arc<RwLock<BTreeMap<String, CachedSchema>>>,
+    remote_enabled: bool,
     prefer_remote: bool,
 }
 
@@ -535,8 +581,11 @@ impl Retrieve for CachedSchemaRetriever {
     ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
         let raw = uri.as_str();
         if is_remote_path(raw) {
-            // 远程 `$ref` 不可达时按宽松 schema 跳过该分支，不阻断其它字段的诊断。
-            return Ok(cached_remote_schema(raw, self.prefer_remote, &self.schemas)
+            // 和远程引用不可达时一样，禁用远程活动时仅跳过该分支。
+            return Ok(self
+                .remote_enabled
+                .then(|| cached_remote_schema(raw, self.prefer_remote, &self.schemas))
+                .flatten()
                 .map_or(Value::Bool(true), |schema| (*schema).clone()));
         }
         let path = file_uri_to_path(raw).or_else(|| {
@@ -682,6 +731,14 @@ fn is_json_path(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+}
+
+fn is_yaml_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("yaml") || extension.eq_ignore_ascii_case("yml")
+        })
 }
 
 fn parse_mappings(value: &Value) -> Vec<MappingRule> {
@@ -869,6 +926,19 @@ fn syntax_diagnostic(error: &serde_json::Error) -> Diagnostic {
     }
 }
 
+fn append_schema_errors(
+    diagnostics: &mut Vec<Diagnostic>,
+    validator: &Validator,
+    text: &str,
+    value: &Value,
+    spans: &SpanTree,
+) {
+    diagnostics.extend(validator.iter_errors(value).map(|error| {
+        let span = spans.resolve_pointer(error.instance_path().as_str());
+        error_to_diagnostic(text, span, &error)
+    }));
+}
+
 fn error_to_diagnostic(
     text: &str,
     span: Range<usize>,
@@ -896,7 +966,7 @@ fn error_to_diagnostic(
 }
 
 // ---------------------------------------------------------------------------
-// Span tracking for JSON documents
+// Instance source spans
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug)]
@@ -926,43 +996,35 @@ impl SpanTree {
     }
 
     fn resolve_pointer(&self, pointer: &str) -> Range<usize> {
-        if pointer.is_empty() || pointer == "/" {
+        let Some(pointer) = pointer.strip_prefix('/') else {
             return self.span.clone();
-        }
+        };
         let mut current = self;
-        for token in pointer.trim_start_matches('/').split('/') {
-            let token = token.replace("~1", "/").replace("~0", "~");
-            if let Ok(index) = token.parse::<usize>() {
-                match current.child(index) {
-                    Some(next) => current = next,
-                    None => break,
+        for token in pointer.split('/') {
+            let next = match &current.kind {
+                SpanKind::Scalar => None,
+                SpanKind::Array(items) => token.parse::<usize>().ok().and_then(|i| items.get(i)),
+                SpanKind::Object(entries) => {
+                    let decoded;
+                    let name = if token.contains('~') {
+                        decoded = token.replace("~1", "/").replace("~0", "~");
+                        decoded.as_str()
+                    } else {
+                        token
+                    };
+                    entries
+                        .iter()
+                        .rev()
+                        .find(|(key, _)| key == name)
+                        .map(|(_, value)| value)
                 }
-            } else {
-                match current.property(&token) {
-                    Some(next) => current = next,
-                    None => break,
-                }
-            }
+            };
+            let Some(next) = next else {
+                break;
+            };
+            current = next;
         }
         current.span.clone()
-    }
-
-    fn child(&self, index: usize) -> Option<&Self> {
-        match &self.kind {
-            SpanKind::Array(items) => items.get(index),
-            _ => None,
-        }
-    }
-
-    fn property(&self, name: &str) -> Option<&Self> {
-        match &self.kind {
-            SpanKind::Object(entries) => entries
-                .iter()
-                .rev()
-                .find(|(key, _)| key == name)
-                .map(|(_, value)| value),
-            _ => None,
-        }
     }
 }
 
@@ -1114,7 +1176,9 @@ mod tests {
             "schema_version": "SCHEMA_7",
             "patterns": [
                 {"path": "data/user.json", "kind": "File"},
+                {"path": "data/user.yml", "kind": "File"},
                 {"path": "*.config.json", "kind": "Pattern"},
+                {"path": "*.config.yaml", "kind": "Pattern"},
                 {"path": "config", "kind": "Directory"}
             ]
         }]);
@@ -1204,6 +1268,157 @@ mod tests {
         }
         let unmapped = temp.root.join("other.json");
         assert!(service.validate_document(&unmapped, "[1]").is_empty());
+    }
+
+    #[test]
+    fn yaml_mappings_and_pull_diagnostics_use_exact_utf16_ranges() {
+        let temp = TempDir::new("yaml-mapped");
+        let service = service_with_schema(
+            &temp,
+            r#"{
+                "properties": {"jobs": {"items": {"properties": {
+                    "0": {"properties": {"key/~": {"type": "integer"}}}
+                }}}}
+            }"#,
+        );
+        let line = r#"  - {emoji: "🦀", "0": {"key/~": "bad"}}"#;
+        let text = format!("jobs:\r\n{line}\r\n");
+        let path = temp.root.join("data/user.yml");
+        service.open_document(DocumentSnapshot::new(
+            path.clone(),
+            "yaml",
+            1,
+            text.as_str(),
+        ));
+        let diagnostics = block_on(service.pull_diagnostics(&path)).expect("YAML diagnostics");
+        let start = line.split_once("\"bad\"").unwrap().0.encode_utf16().count() as u32;
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].code.as_deref(), Some("type"));
+        assert_eq!(
+            diagnostics[0].range,
+            TextRange::new(LineColumn::new(1, start), LineColumn::new(1, start + 5))
+        );
+        for relative in ["nested/app.config.yaml", "config/settings.YAML"] {
+            let errors = service.validate_document(&temp.root.join(relative), &text);
+            assert_eq!(errors, diagnostics, "{relative}");
+        }
+        assert!(
+            service
+                .validate_document(&temp.root.join("unmapped.yaml"), &text)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn yaml_core_values_aliases_merges_and_block_scalars_validate_as_data() {
+        let temp = TempDir::new("yaml-values");
+        let service = service_with_schema(
+            &temp,
+            r#"{"type":"object","required":["app"],"properties":{"app":{
+                "type":"object","required":["mode","enabled","port","title","alias","empty"],
+                "properties":{
+                    "mode":{"const":"on"},"enabled":{"const":true},"port":{"const":16},
+                    "title":{"const":"First line second line"},"alias":{"const":16},
+                    "empty":{"type":"null"}
+                }
+            }}}"#,
+        );
+        let text = "\u{feff}defaults: &defaults {mode: on, enabled: TRUE}\n\
+                    app:\n  <<: *defaults\n  port: &port 0x10\n  alias: *port\n  empty: null\n  \
+                    title: >-\n    First line\n    second line\n";
+        let path = temp.root.join("data/user.yml");
+        let errors = service.validate_document(&path, text);
+        assert!(errors.is_empty(), "{errors:?}");
+
+        let errors = service.validate_document(&path, &text.replace("0x10", "0x11"));
+        assert_eq!(errors.len(), 2, "{errors:?}");
+        assert!(
+            errors
+                .iter()
+                .all(|error| error.code.as_deref() == Some("const"))
+        );
+        assert_eq!(errors[0].range.start, LineColumn::new(3, 14));
+        assert_eq!(errors[1].range.start, LineColumn::new(4, 9));
+    }
+
+    #[test]
+    fn yaml_streams_validate_each_document_including_null() {
+        let temp = TempDir::new("yaml-stream");
+        let service = service_with_schema(
+            &temp,
+            r#"{"type":"object","properties":{"port":{"type":"integer"}}}"#,
+        );
+        let text = "port: 1\n---\nnull\n---\nport: wrong\n...\n---\nport: 2\n";
+        let errors = service.validate_document(&temp.root.join("data/user.yml"), text);
+        assert_eq!(errors.len(), 2, "{errors:?}");
+        assert_eq!(errors[0].code.as_deref(), Some("type"));
+        assert_eq!(
+            errors[0].range,
+            TextRange::new(LineColumn::new(2, 0), LineColumn::new(2, 4))
+        );
+        assert_eq!(
+            errors[1].range,
+            TextRange::new(LineColumn::new(4, 6), LineColumn::new(4, 11))
+        );
+    }
+
+    #[test]
+    fn mapped_yaml_reports_syntax_and_non_json_values_without_schema_noise() {
+        let temp = TempDir::new("yaml-errors");
+        let service = service_with_schema(&temp, r#"{"type":"object","required":["name"]}"#);
+        let mapped = temp.root.join("data/user.yml");
+        let broken = "name: Ada\nother: @invalid\n";
+        let errors = service.validate_document(&mapped, broken);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code.as_deref(), Some("syntax"));
+        assert_eq!(errors[0].range.start, LineColumn::new(1, 7));
+        assert!(
+            service
+                .validate_document(&temp.root.join("other.yml"), broken)
+                .is_empty()
+        );
+
+        for text in ["1: one\n", "number: .inf\n", "bytes: !!binary YQ==\n"] {
+            let errors = service.validate_document(&mapped, text);
+            assert_eq!(errors.len(), 1, "{text}: {errors:?}");
+            assert_eq!(errors[0].code.as_deref(), Some("yaml-value"), "{text}");
+        }
+    }
+
+    #[test]
+    fn yaml_header_schema_is_document_relative_and_explicit_mapping_wins() {
+        let temp = TempDir::new("yaml-header");
+        let schemas = temp.root.join("data/schemas");
+        std::fs::create_dir_all(&schemas).expect("schema dir");
+        std::fs::write(schemas.join("app.json"), r#"{"$ref":"types.json"}"#)
+            .expect("directive schema");
+        std::fs::write(
+            schemas.join("types.json"),
+            r#"{"properties":{"enabled":{"type":"boolean"}}}"#,
+        )
+        .expect("referenced schema");
+
+        let path = temp.root.join("data/user.yml");
+        let text = "# yaml-language-server: $schema=./schemas/app.json\nenabled: 1\n";
+        let service = JsonSchemaLanguageService::new(Some(temp.root.clone()), &json!([]))
+            .with_remote_enabled(false);
+        let errors = service.validate_document(&path, text);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code.as_deref(), Some("type"));
+        assert_eq!(errors[0].range.start, LineColumn::new(1, 9));
+
+        let explicitly_mapped = service_with_schema(&temp, r#"{"required":["owner"]}"#);
+        let errors = explicitly_mapped.validate_document(&path, text);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].message.contains("owner"), "{errors:?}");
+        assert!(
+            service
+                .validate_document(
+                    &path,
+                    "script: |\n  # yaml-language-server: $schema=schemas/app.json\nenabled: 1\n",
+                )
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1486,6 +1701,60 @@ mod tests {
                 .validate_document(&package, r#"{"name": 1}"#)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn yaml_schema_store_and_implicit_schemas_reuse_remote_refs_and_policy() {
+        let temp = TempDir::new("yaml-catalog");
+        let (listener, base) = bind_test_http();
+        let schema_url = format!("{base}/workflow.json");
+        let catalog = json!({
+            "schemas": [{
+                "fileMatch": ["**/.github/workflows/*.yml"],
+                "url": schema_url,
+            }]
+        })
+        .to_string();
+        let server = spawn_test_http(
+            listener,
+            vec![
+                catalog.clone(),
+                r#"{"$ref":"workflow-types.json"}"#.to_string(),
+                r#"{"properties":{"enabled":{"type":"boolean"}}}"#.to_string(),
+            ],
+        );
+        let path = temp.root.join(".github/workflows/build.yml");
+        let workflow = "enabled: 1\n";
+        let schema_store = JsonSchemaLanguageService::new(Some(temp.root.clone()), &json!([]))
+            .with_catalog_url(format!("{base}/catalog.json"))
+            .with_remote_settings(remote_settings(true, false, false));
+        let errors = schema_store.validate_document(&path, workflow);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code.as_deref(), Some("type"));
+        let _ = server.join();
+
+        let implicit = JsonSchemaLanguageService::new(Some(temp.root.clone()), &json!([]))
+            .with_remote_settings(remote_settings(false, true, false))
+            .with_implicit_schemas_json(&catalog);
+        assert_eq!(implicit.validate_document(&path, workflow), errors);
+
+        let directive = format!("# yaml-language-server: $schema={schema_url}\n{workflow}");
+        let remote_on = JsonSchemaLanguageService::new(Some(temp.root.clone()), &json!([]));
+        let directive_errors = remote_on.validate_document(&path, &directive);
+        assert_eq!(directive_errors.len(), 1, "{directive_errors:?}");
+        assert_eq!(directive_errors[0].range.start, LineColumn::new(1, 9));
+        let remote_off = implicit.with_remote_enabled(false);
+        assert!(remote_off.validate_document(&path, workflow).is_empty());
+        assert!(remote_off.validate_document(&path, &directive).is_empty());
+
+        let local_ref = format!(
+            r#"{{"allOf":[{{"$ref":"{base}/workflow-types.json"}}],"properties":{{"name":{{"type":"string"}}}}}}"#
+        );
+        let local = service_with_schema(&temp, &local_ref).with_remote_enabled(false);
+        let diagnostics =
+            local.validate_document(&temp.root.join("data/user.yml"), "enabled: 1\nname: true\n");
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].range.start, LineColumn::new(1, 6));
     }
 
     #[test]

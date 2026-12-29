@@ -5,6 +5,7 @@
 //! - 本模块属于产品适配层，但只读写平台中性 DTO；不出现 `lsp_types`/GPUI 类型；
 //! - 补全/hover/签名/格式化/code action/语义诊断仅 LSP；大纲/折叠/高亮/语法诊断即时走 PSI/内置；
 //! - 定义/引用/重命名/文档高亮 LSP 优先，LSP 未运行、未声明能力、失败、超时或空结果回退 PSI；
+//!   无法完整应用的 LSP 重命名编辑直接拒绝，不回退。
 //! - 工作区符号 PSI stub 优先并可合并 LSP 覆盖层（IndexService 既有合并在其上层完成）；
 //! - 诊断合并：LSP 优先，PSI 语法诊断即时可见，按范围/消息去重且保留来源字段。
 
@@ -209,7 +210,7 @@ pub struct RouteDecision {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LspAttemptError {
     TimedOut,
-    Failed(String),
+    Failed(LanguageError),
 }
 
 impl std::fmt::Display for LspAttemptError {
@@ -233,9 +234,7 @@ where
     futures::pin_mut!(request);
     futures::pin_mut!(timeout);
     match future::select(request, timeout).await {
-        Either::Left((result, _)) => {
-            result.map_err(|error| LspAttemptError::Failed(error.to_string()))
-        }
+        Either::Left((result, _)) => result.map_err(LspAttemptError::Failed),
         Either::Right(((), _)) => Err(LspAttemptError::TimedOut),
     }
 }
@@ -706,7 +705,7 @@ impl LanguageFeatureRouter {
         }
     }
 
-    /// 重命名执行：LSP 优先，失败/超时回退 PSI 跨文件重命名计划并转 `WorkspaceEdit`。
+    /// 重命名执行：LSP 优先；普通失败/超时回退 PSI，无法完整应用的编辑直接拒绝。
     #[allow(clippy::too_many_arguments)]
     pub async fn rename<Timer: Future<Output = ()>>(
         &self,
@@ -732,6 +731,17 @@ impl LanguageFeatureRouter {
                         meta: self.meta(feature, FeatureSource::Lsp, None, document_version),
                     };
                 }
+                Err(LspAttemptError::Failed(error @ LanguageError::WorkspaceEditRejected(_))) => {
+                    return Routed {
+                        value: None,
+                        meta: self.meta(
+                            feature,
+                            FeatureSource::Lsp,
+                            Some(error.to_string()),
+                            document_version,
+                        ),
+                    };
+                }
                 Err(error) => degraded = Some(format!("LSP 重命名降级: {error}")),
             }
         }
@@ -739,25 +749,12 @@ impl LanguageFeatureRouter {
             && let Some(psi) = &self.psi
         {
             match psi.rename_at(path, &self.language_id, text, offset, new_name, cancel) {
-                Ok(Some(plan)) => match psi_rename_plan_to_workspace_edit(psi, &plan, path, text) {
-                    Ok(edit) => {
-                        return Routed {
-                            value: Some(edit),
-                            meta: self.meta(
-                                feature,
-                                FeatureSource::Psi,
-                                degraded,
-                                document_version,
-                            ),
-                        };
-                    }
-                    Err(error) => {
-                        degraded = Some(merge_reasons(
-                            degraded,
-                            format!("PSI 重命名转换失败: {error}"),
-                        ));
-                    }
-                },
+                Ok(Some(plan)) => {
+                    return Routed {
+                        value: Some(psi_rename_plan_to_workspace_edit(plan)),
+                        meta: self.meta(feature, FeatureSource::Psi, degraded, document_version),
+                    };
+                }
                 Ok(None) => degraded = Some(merge_reasons(degraded, "PSI 未找到可重命名的符号")),
                 Err(error) => {
                     degraded = Some(merge_reasons(degraded, format!("PSI 重命名失败: {error}")));
@@ -902,43 +899,23 @@ fn psi_reference_locations(
     locations
 }
 
-fn psi_rename_plan_to_workspace_edit(
-    psi: &PsiService,
-    plan: &crate::language::PsiRenamePlan,
-    current_path: &Path,
-    current_text: &str,
-) -> Result<WorkspaceEdit, String> {
-    use std::collections::BTreeMap;
-
-    let mut grouped: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
-    let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
-    for edit in &plan.edits {
-        let text = if edit.path == current_path {
-            current_text.to_string()
-        } else if let Some(cached) = texts.get(&edit.path) {
-            cached.clone()
-        } else {
-            let text = psi
-                .source_text(&edit.path)
-                .ok_or_else(|| format!("无法读取 {}", edit.path.display()))?;
-            texts.insert(edit.path.clone(), text.clone());
-            text
-        };
-        let range = byte_range_to_text_range(&text, edit.range);
-        grouped
-            .entry(edit.path.clone())
-            .or_default()
-            .push(TextEdit {
-                range,
-                new_text: edit.new_text.clone(),
-            });
+fn psi_rename_plan_to_workspace_edit(mut plan: crate::language::PsiRenamePlan) -> WorkspaceEdit {
+    let mut grouped = std::collections::BTreeMap::new();
+    for edit in plan.edits {
+        let file = grouped.entry(edit.path).or_insert_with_key(|path| {
+            let mut file = FileEdit::new(path.clone(), Vec::new());
+            file.expected_text = plan.expected_text.remove(path);
+            file
+        });
+        let text = file.expected_text.as_deref().expect("validated PSI text");
+        file.edits.push(TextEdit {
+            range: byte_range_to_text_range(text, edit.range),
+            new_text: edit.new_text,
+        });
     }
-    Ok(WorkspaceEdit {
-        changes: grouped
-            .into_iter()
-            .map(|(path, edits)| FileEdit { path, edits })
-            .collect(),
-    })
+    WorkspaceEdit {
+        changes: grouped.into_values().collect(),
+    }
 }
 
 /// 把 PSI 语法诊断转换为平台中性诊断（来源 `keyide.psi`，保持即时可见）。
@@ -1056,6 +1033,7 @@ mod tests {
         references: Vec<Location>,
         highlights: Vec<DocumentHighlight>,
         rename: Option<WorkspaceEdit>,
+        rename_error: Option<LanguageError>,
         calls: Arc<Mutex<Vec<&'static str>>>,
     }
 
@@ -1112,8 +1090,11 @@ mod tests {
             _position: LineColumn,
             _new_name: &str,
         ) -> crate::language::LanguageFuture<WorkspaceEdit> {
-            let edit = self.rename.clone().unwrap_or_default();
-            Box::pin(async move { Ok(edit) })
+            let result = match &self.rename_error {
+                Some(error) => Err(error.clone()),
+                None => Ok(self.rename.clone().unwrap_or_default()),
+            };
+            Box::pin(async move { result })
         }
     }
 
@@ -1422,6 +1403,42 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn rejected_workspace_edit_is_not_replaced_with_a_psi_rename(
+        _cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let service = Arc::new(StubService {
+            capabilities: LanguageCapabilities {
+                rename: true,
+                ..Default::default()
+            },
+            rename_error: Some(LanguageError::WorkspaceEditRejected(
+                "resource operation".into(),
+            )),
+            ..Default::default()
+        });
+        let router = LanguageFeatureRouter::new(Some(service), Some(fake_psi_service()), "mini");
+        let path = Path::new("src/main.mini");
+        let rename = futures::executor::block_on(router.rename(
+            path,
+            "fn target() {}\n",
+            3,
+            "renamed",
+            1,
+            std::future::pending::<()>(),
+            &CancelToken::new(),
+        ));
+        assert_eq!(rename.source(), FeatureSource::Lsp);
+        assert!(rename.value.is_none());
+        assert!(
+            rename
+                .meta
+                .degraded_reason
+                .unwrap()
+                .contains("resource operation")
+        );
+    }
+
+    #[gpui_kit::test]
     fn references_rename_prepare_and_highlights_route_lsp_priority_and_psi_fallback(
         cx: &mut gpui_kit::TestAppContext,
     ) {
@@ -1433,13 +1450,13 @@ mod tests {
         let lsp_path = PathBuf::from("src/lsp.mini");
         let lsp_range = TextRange::new(LineColumn::new(0, 0), LineColumn::new(0, 2));
         let lsp_edit = WorkspaceEdit {
-            changes: vec![FileEdit {
-                path: lsp_path.clone(),
-                edits: vec![TextEdit {
+            changes: vec![FileEdit::new(
+                lsp_path.clone(),
+                vec![TextEdit {
                     range: lsp_range,
                     new_text: "lsp_name".into(),
                 }],
-            }],
+            )],
         };
         let lsp_service: Arc<dyn LanguageService> = Arc::new(StubService {
             capabilities: LanguageCapabilities {
@@ -1624,6 +1641,7 @@ mod tests {
         ));
         assert_eq!(renamed.source(), FeatureSource::Psi);
         let edit = renamed.value.expect("PSI 重命名编辑");
+        assert_eq!(edit.changes[0].expected_text.as_deref(), Some(text));
         let edits = edit.edits_for(path);
         assert_eq!(edits.len(), 1);
         assert_eq!(edits[0].new_text, "renamed");

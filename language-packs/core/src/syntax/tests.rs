@@ -14,6 +14,9 @@ fn find_span<'a>(snapshot: &'a SyntaxSnapshot, pattern: &str) -> Option<&'a Synt
 fn rust_code_gets_highlights_folds_and_outline() {
     install_builtin_grammars();
     let source = r#"// demo module
+const DEFAULT_COORDINATE: i32 = 1;
+static AXIS_COUNT: i32 = 2;
+
 pub struct Point {
     x: i32,
     y: i32,
@@ -81,6 +84,18 @@ fn main() {
         .collect();
     assert!(names.contains(&"Point"), "大纲缺 struct Point: {names:?}");
     assert!(names.contains(&"main"), "大纲缺 fn main: {names:?}");
+    assert!(
+        snapshot
+            .outline
+            .iter()
+            .any(|s| s.name == "DEFAULT_COORDINATE" && s.kind == OutlineKind::Constant)
+    );
+    assert!(
+        snapshot
+            .outline
+            .iter()
+            .any(|s| s.name == "AXIS_COUNT" && s.kind == OutlineKind::Variable)
+    );
     let point = snapshot.outline.iter().find(|s| s.name == "Point").unwrap();
     assert_eq!(point.kind, OutlineKind::Struct);
     let main = snapshot.outline.iter().find(|s| s.name == "main").unwrap();

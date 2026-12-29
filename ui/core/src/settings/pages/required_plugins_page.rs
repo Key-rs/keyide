@@ -1232,7 +1232,7 @@ impl OwnedPageState for RequiredPluginsUiState {
                 )
                 .child(dialog_panel);
             if let Some(dropdown) = dropdown {
-                layer = layer.child(dropdown);
+                layer = layer.child(controls::choice_popup(dropdown));
             }
             layer.into_any_element()
         });

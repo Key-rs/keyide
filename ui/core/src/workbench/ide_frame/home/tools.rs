@@ -255,6 +255,25 @@ pub(crate) fn open_file(frame: &mut Workspace, window: &mut Window, cx: &mut Con
     .detach();
 }
 
+pub(in crate::workbench::ide_frame) fn restore_standalone_drafts(
+    frame: &mut Workspace,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    if frame.home.is_none() {
+        return;
+    }
+    let Some(runtime) = window_runtime::runtime_for_window::<WorkspaceRuntime>(cx, window)
+        .filter(|runtime| runtime.read(cx).handle.is_home())
+    else {
+        return;
+    };
+    let paths = runtime.read(cx).project().documents().recovery_paths();
+    for path in paths {
+        open_path(frame, &path, &runtime, window, cx);
+    }
+}
+
 fn open_path(
     frame: &mut Workspace,
     path: &Path,
@@ -321,7 +340,7 @@ pub(crate) fn toggle_terminal(
         // The terminal's session root is just its initial working directory, not an IDE project.
         let terminal = runtime.read(cx).session.terminal();
         terminal.update(cx, |terminal, cx| {
-            terminal.open_project(Some(directory), cx);
+            terminal.open_global(directory, cx);
         });
         tools.terminal = Some(HomePane {
             view: cx.new(|cx| TerminalPanel::new(TERMINAL, Some(terminal), window, cx)),

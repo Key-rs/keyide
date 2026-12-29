@@ -178,7 +178,7 @@ impl DiagnosticBundle {
         ];
         let logs = application.logs();
         let notifications = application.notifications();
-        let crashes = recent_crashes(&application.config_dir().join("crashes"), 5);
+        let crashes = recent_crashes(&application.crash_reports_dir(), 5);
         Self::collect(&logs, &notifications, metadata, state).with_crashes(crashes)
     }
 

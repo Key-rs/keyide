@@ -63,14 +63,14 @@ fn temp_base(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
     let project = base.join("project");
     let config = base.join("config");
     std::fs::create_dir_all(&project).expect("建工程目录");
-    std::fs::create_dir_all(config.join("extensions")).expect("建扩展目录");
+    std::fs::create_dir_all(config.join("plugins")).expect("建扩展目录");
     std::fs::write(project.join("notes.txt"), "hello\n").expect("写测试文件");
     (base, project, config)
 }
 
 fn write_manifest_json(config: &Path, file: &str, manifest: Value) {
     std::fs::write(
-        config.join("extensions").join(file),
+        config.join("plugins").join(file),
         serde_json::to_string_pretty(&manifest).expect("序列化清单"),
     )
     .expect("写清单");
@@ -871,11 +871,37 @@ fn v2_startup_workspace_and_language_triggers_activate_real_hosts_with_backoff_r
 
     cx.update(|cx| {
         cx.set_reduce_motion(true);
-        crate::app::init_with_folder_in(cx, &project, config.clone(), &[]).expect("装配产品工程");
+        crate::app::launch_in(
+            cx,
+            crate::app::Startup::Restore {
+                cli_folder: Some(project.clone()),
+                env_folder: None,
+            },
+            config,
+            &[],
+        );
     });
+    pump_until(cx, "应用级 Startup 宿主运行", |cx| {
+        host_status(cx, "fixture.v2.startup") == Some(HostStatus::Running)
+    });
+    let opened = cx.update(|cx| {
+        let opened = crate::workspace_runtime::active_project(cx).expect("当前工程");
+        crate::extension_host_runtime::activate_for_language(cx, Some(&opened), "text");
+        opened
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        host_status(cx, "fixture.v2.workspace"),
+        Some(HostStatus::Inactive)
+    );
+    assert_eq!(
+        host_status(cx, "fixture.v2.language"),
+        Some(HostStatus::Inactive)
+    );
+    cx.update(|_| opened.set_trusted(true).unwrap());
     pump_until(
         cx,
-        "onStartup 与工作区 glob 触发的 v2 宿主运行",
+        "授权后工作区 glob 触发的 v2 宿主运行",
         |cx| {
             host_status(cx, "fixture.v2.startup") == Some(HostStatus::Running)
                 && host_status(cx, "fixture.v2.workspace") == Some(HostStatus::Running)
@@ -951,7 +977,7 @@ fn v2_startup_workspace_and_language_triggers_activate_real_hosts_with_backoff_r
         host_status(cx, "fixture.v2.language") == Some(HostStatus::Failed)
     });
     cx.update(|cx| {
-        crate::extension_host_runtime::activate_for_language(cx, "text");
+        crate::extension_host_runtime::activate_for_language(cx, Some(&opened), "text");
     });
     cx.run_until_parked();
     cx.update(|cx| {
@@ -974,6 +1000,20 @@ fn v2_startup_workspace_and_language_triggers_activate_real_hosts_with_backoff_r
     pump_until(cx, "手动重试绕过退避恢复 Running", |cx| {
         host_status(cx, "fixture.v2.language") == Some(HostStatus::Running)
     });
+    cx.update(|_| opened.set_trusted(false).unwrap());
+    cx.run_until_parked();
+    assert_eq!(
+        host_status(cx, "fixture.v2.workspace"),
+        Some(HostStatus::Stopped)
+    );
+    assert_eq!(
+        host_status(cx, "fixture.v2.language"),
+        Some(HostStatus::Stopped)
+    );
+    assert_eq!(
+        host_status(cx, "fixture.v2.startup"),
+        Some(HostStatus::Running)
+    );
 
     cx.update(crate::extension_host_runtime::shutdown_all);
     std::fs::remove_dir_all(&base).ok();

@@ -594,6 +594,7 @@ impl PsiService {
             text,
             &analysis,
             include_declaration,
+            None,
             cancel,
         )
     }
@@ -661,6 +662,7 @@ impl PsiService {
             }
             ReferenceOrigin::None => return Ok(None),
         };
+        let mut expected_text = BTreeMap::new();
         let matches = self.collect_references(
             &provider,
             &document.file,
@@ -668,23 +670,38 @@ impl PsiService {
             text,
             &analysis,
             true,
+            Some(&mut expected_text),
             cancel,
         )?;
         if matches.is_empty() {
             return Ok(None);
         }
+        if matches.iter().any(|reference| reference.path == path) {
+            expected_text.insert(path.to_path_buf(), text.to_string());
+        }
         let is_local_only = matches!(analysis.origin, ReferenceOrigin::Local { .. });
-        let edits = matches
-            .into_iter()
-            .map(|reference| PsiTextEdit {
+        let mut edits = Vec::with_capacity(matches.len());
+        for reference in matches {
+            if expected_text
+                .get(&reference.path)
+                .and_then(|text| reference.range.slice(text))
+                != Some(old_name)
+            {
+                return Err(PsiError::Parse(format!(
+                    "重命名目标或索引已过期: {}",
+                    reference.path.display()
+                )));
+            }
+            edits.push(PsiTextEdit {
                 path: reference.path,
                 range: reference.range,
                 new_text: new_name.to_string(),
-            })
-            .collect();
+            });
+        }
         Ok(Some(PsiRenamePlan {
             target,
             edits,
+            expected_text,
             is_local_only,
         }))
     }
@@ -784,6 +801,9 @@ impl PsiService {
         }
         let _ = provider;
         for entry in self.lookup_stubs(name, &current_file.language_id) {
+            if entry.path == current_file.path {
+                continue;
+            }
             let target = PsiTarget {
                 path: entry.path.clone(),
                 range: entry.stub.range,
@@ -813,6 +833,7 @@ impl PsiService {
         current_text: &str,
         analysis: &AnalyzedReference,
         include_declaration: bool,
+        mut expected_text: Option<&mut BTreeMap<PathBuf, String>>,
         cancel: &CancelToken,
     ) -> Result<Vec<PsiReferenceMatch>, PsiError> {
         match &analysis.origin {
@@ -896,6 +917,9 @@ impl PsiService {
                     candidates.insert(path);
                 }
                 const MAX_REFERENCE_CANDIDATE_FILES: usize = 256;
+                if expected_text.is_some() {
+                    verify_rename_declarations(current_file, targets, name)?;
+                }
                 for candidate in candidates.into_iter().take(MAX_REFERENCE_CANDIDATE_FILES) {
                     if cancel.is_cancelled() {
                         return Err(PsiError::Cancelled);
@@ -934,6 +958,7 @@ impl PsiService {
                     ) else {
                         continue;
                     };
+                    let before = out.len();
                     collect_occurrences_in_file(
                         provider,
                         &document.file,
@@ -945,6 +970,12 @@ impl PsiService {
                         &mut out,
                         cancel,
                     )?;
+                    if let Some(expected_text) = expected_text.as_deref_mut()
+                        && (verify_rename_declarations(&document.file, targets, name)?
+                            || out.len() != before)
+                    {
+                        expected_text.insert(candidate, candidate_text);
+                    }
                 }
                 Ok(out.into_values().collect())
             }
@@ -1156,6 +1187,29 @@ fn resolve_local_definition(
             .map(|(index, _)| index);
     }
     None
+}
+
+/// Stub declarations are index candidates, not authoritative byte ranges for rename.
+fn verify_rename_declarations(
+    file: &PsiFile,
+    targets: &[PsiTarget],
+    name: &str,
+) -> Result<bool, PsiError> {
+    let mut contains_target = false;
+    for target in targets.iter().filter(|target| target.path == file.path) {
+        contains_target = true;
+        if !file
+            .symbols
+            .iter()
+            .any(|symbol| symbol.name == name && symbol.selection_range == target.selection_range)
+        {
+            return Err(PsiError::Parse(format!(
+                "重命名声明的索引已过期: {}",
+                file.path.display()
+            )));
+        }
+    }
+    Ok(contains_target)
 }
 
 #[allow(clippy::too_many_arguments)]

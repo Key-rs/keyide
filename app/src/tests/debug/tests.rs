@@ -107,8 +107,9 @@ fn debug_panel_renders_status_frames_variables_and_output(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn stopping_a_missing_adapter_reports_failure_and_no_session(cx: &mut TestAppContext) {
-    let root = temp_root("missing");
-    let app = Application::new(root.join("config"));
+    let fixture = keyide_platform::test_support::TempProject::new("debug-missing");
+    let root = fixture.root().to_path_buf();
+    let app = Application::new(fixture.config_dir());
     let project = app.open_folder(&root).expect("打开工程");
     project
         .settings()
@@ -125,6 +126,18 @@ fn stopping_a_missing_adapter_reports_failure_and_no_session(cx: &mut TestAppCon
     });
     let config =
         RunConfiguration::new("debug", "调试 demo", "missing-program.exe").with_args(["arg1"]);
+    cx.update(|cx| {
+        runtime.update(cx, |debug, cx| {
+            assert!(debug.start_debug(&config, cx).is_err());
+            assert!(
+                debug
+                    .start_attach(DebugAttachConfig::process(42), cx)
+                    .is_err()
+            );
+            assert_eq!(debug.status(), &DebugStatus::Idle);
+        });
+    });
+    project.set_trusted(true).unwrap();
     let result = cx.update(|cx| runtime.update(cx, |runtime, cx| runtime.start_debug(&config, cx)));
     assert!(result.is_err());
     cx.read(|cx| {
@@ -144,7 +157,6 @@ fn stopping_a_missing_adapter_reports_failure_and_no_session(cx: &mut TestAppCon
         })
     });
     assert!(attach.is_err(), "缺失适配器时附加调试应失败");
-    std::fs::remove_dir_all(&root).ok();
 }
 
 #[gpui_kit::test]

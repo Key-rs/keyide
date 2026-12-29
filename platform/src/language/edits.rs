@@ -1,13 +1,17 @@
 //! 多文件 `WorkspaceEdit` 的纯文本应用：UTF-16 `LineColumn` 范围 → UTF-8 字节区间，
-//! 校验后从后向前替换并映射光标偏移。
+//! 按范围顺序校验并一次性组装文本，同时映射光标偏移。
 
 use std::ops::Range;
 
 use crate::language::{LineColumn, TextEdit};
 
-struct ResolvedEdit {
+struct ResolvedEdit<'a> {
     range: Range<usize>,
-    new_text: String,
+    new_text: &'a str,
+}
+
+fn order(position: LineColumn) -> (u32, u32) {
+    (position.line, position.character)
 }
 
 /// 把一组 `TextEdit` 应用到文本；范围不可重叠，`caret`（UTF-8 字节偏移）随编辑映射。
@@ -17,40 +21,46 @@ pub fn apply_text_edits(
     edits: &[TextEdit],
     caret: Option<usize>,
 ) -> Result<(String, Option<usize>), String> {
+    let mut sorted: Vec<_> = edits.iter().collect();
+    sorted.sort_by_key(|edit| (order(edit.range.start), order(edit.range.end)));
+    let mut cursor = TextCursor::default();
     let mut resolved = Vec::with_capacity(edits.len());
-    for edit in edits {
-        let start = position_to_offset(text, edit.range.start)?;
-        let end = position_to_offset(text, edit.range.end)?;
-        if start > end {
+    let mut bytes = text.len();
+    for edit in sorted {
+        let range = edit.range;
+        if order(range.start) > order(range.end) {
             return Err(format!(
                 "编辑范围起点晚于终点：{}:{} → {}:{}",
-                edit.range.start.line,
-                edit.range.start.character,
-                edit.range.end.line,
-                edit.range.end.character
+                range.start.line, range.start.character, range.end.line, range.end.character
             ));
         }
-        resolved.push(ResolvedEdit {
-            range: start..end,
-            new_text: edit.new_text.clone(),
-        });
-    }
-    resolved.sort_by_key(|edit| (edit.range.start, edit.range.end));
-    for pair in resolved.windows(2) {
-        if pair[0].range.end > pair[1].range.start {
+        if order(range.start) < order(cursor.position) {
             return Err("文本编辑范围重叠".to_string());
         }
+        let start = cursor.offset(text, range.start)?;
+        let end = cursor.offset(text, range.end)?;
+        bytes = (bytes - (end - start))
+            .checked_add(edit.new_text.len())
+            .ok_or("编辑结果过大")?;
+        resolved.push(ResolvedEdit {
+            range: start..end,
+            new_text: &edit.new_text,
+        });
     }
 
     let new_caret = caret.map(|original| map_caret(original, &resolved));
-    let mut result = text.to_string();
-    for edit in resolved.into_iter().rev() {
-        result.replace_range(edit.range, &edit.new_text);
+    let mut result = String::with_capacity(bytes);
+    let mut start = 0;
+    for edit in resolved {
+        result.push_str(&text[start..edit.range.start]);
+        result.push_str(edit.new_text);
+        start = edit.range.end;
     }
+    result.push_str(&text[start..]);
     Ok((result, new_caret))
 }
 
-fn map_caret(original: usize, edits: &[ResolvedEdit]) -> usize {
+fn map_caret(original: usize, edits: &[ResolvedEdit<'_>]) -> usize {
     let mut delta: isize = 0;
     for edit in edits {
         let start = edit.range.start;
@@ -66,51 +76,45 @@ fn map_caret(original: usize, edits: &[ResolvedEdit]) -> usize {
     (original as isize + delta).max(0) as usize
 }
 
-fn position_to_offset(text: &str, position: LineColumn) -> Result<usize, String> {
-    let mut line_start = 0usize;
-    let mut line_index = 0u32;
-    for segment in text.split_inclusive('\n') {
-        if line_index == position.line {
-            let line = segment.strip_suffix('\n').unwrap_or(segment);
-            let line = line.strip_suffix('\r').unwrap_or(line);
-            return offset_in_line(line_start, line, position);
-        }
-        line_start += segment.len();
-        line_index += 1;
-    }
-    if line_index == position.line {
-        if position.character == 0 {
-            return Ok(line_start);
-        }
-        return Err(format!(
-            "位置列越界：{}:{}",
-            position.line, position.character
-        ));
-    }
-    Err(format!("位置行越界：{}", position.line))
+#[derive(Default)]
+struct TextCursor {
+    position: LineColumn,
+    bytes: usize,
 }
 
-fn offset_in_line(line_start: usize, line: &str, position: LineColumn) -> Result<usize, String> {
-    let mut utf16 = 0u32;
-    for (byte_index, ch) in line.char_indices() {
-        if utf16 == position.character {
-            return Ok(line_start + byte_index);
+impl TextCursor {
+    // Non-overlapping edits arrive in range order. No per-edit rescan or line table.
+    fn offset(&mut self, text: &str, target: LineColumn) -> Result<usize, String> {
+        while self.position.line < target.line {
+            let remaining = &text[self.bytes..];
+            let end = remaining
+                .find(['\r', '\n'])
+                .ok_or_else(|| format!("位置行越界：{}:{}", target.line, target.character))?;
+            let crlf = remaining.as_bytes()[end] == b'\r'
+                && remaining.as_bytes().get(end + 1) == Some(&b'\n');
+            self.bytes += end + 1 + usize::from(crlf);
+            self.position = LineColumn::new(self.position.line + 1, 0);
         }
-        utf16 += ch.len_utf16() as u32;
-        if utf16 > position.character {
-            return Err(format!(
-                "位置列落在 UTF-16 代理对中间：{}:{}",
-                position.line, position.character
-            ));
+        for ch in text[self.bytes..].chars() {
+            if self.position.character == target.character {
+                break;
+            }
+            if ch == '\r' || ch == '\n' {
+                break;
+            }
+            self.position.character += ch.len_utf16() as u32;
+            self.bytes += ch.len_utf8();
+            if self.position.character > target.character {
+                return Err(format!(
+                    "位置列落在 UTF-16 代理对中间：{}:{}",
+                    target.line, target.character
+                ));
+            }
         }
-    }
-    if utf16 == position.character {
-        Ok(line_start + line.len())
-    } else {
-        Err(format!(
-            "位置列越界：{}:{}",
-            position.line, position.character
-        ))
+        if self.position.character != target.character {
+            return Err(format!("位置列越界：{}:{}", target.line, target.character));
+        }
+        Ok(self.bytes)
     }
 }
 
@@ -154,7 +158,22 @@ mod tests {
         let edits = vec![edit((0, 7), (0, 8), "β")];
         let (updated, _) = apply_text_edits(text, &edits, None).expect("emoji 后替换");
         assert_eq!(updated, "let a😀β = 1;\n");
-        assert!(position_to_offset(text, LineColumn::new(0, 6)).is_err());
+        assert!(apply_text_edits(text, &[edit((0, 6), (0, 7), "x")], None).is_err());
+    }
+
+    #[test]
+    fn ranges_follow_mixed_newlines_and_preserve_order_of_equal_insertions() {
+        let text = "aa\rb😀\r\ncc";
+        let edits = [
+            edit((2, 0), (2, 0), "A"),
+            edit((1, 1), (1, 3), "x"),
+            edit((2, 0), (2, 0), "B"),
+        ];
+        assert_eq!(
+            apply_text_edits(text, &edits, None).unwrap().0,
+            "aa\rbx\r\nABcc"
+        );
+        assert!(apply_text_edits(text, &[edit((3, 0), (3, 0), "x")], None).is_err());
     }
 
     #[test]

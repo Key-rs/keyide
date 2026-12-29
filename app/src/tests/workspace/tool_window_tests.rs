@@ -471,3 +471,67 @@ fn revealing_a_hidden_tool_window_repaints_in_the_same_frame(cx: &mut TestAppCon
     .unwrap();
     std::fs::remove_dir_all(&base).ok();
 }
+
+#[gpui_kit::test]
+fn find_and_replace_in_files_actions_reveal_the_search_panel_and_render_results(
+    cx: &mut TestAppContext,
+) {
+    use keyide_ui::api::actions::builtin::{FindInPathAction, ReplaceInPathAction};
+
+    use crate::plugin::PanelName;
+
+    let (handle, _view, base) = open_fresh_workspace(cx, "search-in-files-actions");
+    let project = base.join("project");
+    std::fs::write(project.join("note.txt"), "old value\n").unwrap();
+    let host_window = cx.update(|cx| {
+        crate::workspace_runtime::active_runtime(cx)
+            .map(|runtime| crate::workspace_runtime::layout_window_id(&runtime.read(cx).handle))
+            .expect("测试需要已装配的窗口运行时")
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_action(Box::new(FindInPathAction), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            super::tests::panel_visible(cx, PanelName("search")),
+            "FindInPath 应把搜索面板写进布局"
+        );
+        assert!(
+            window.try_find("search-in-files-query").is_some(),
+            "FindInPath 应展开搜索面板"
+        );
+        assert!(
+            window.try_find("search-in-files-replace").is_none(),
+            "查找模式默认不展开替换栏"
+        );
+        let controller = keyide_ui::api::runtime::workspace::search_controller(cx, host_window)
+            .expect("搜索控制器应随窗口运行时装配");
+        controller.update(cx, |controller, cx| {
+            controller.open_with_query(true, Some("old"), window, cx);
+        });
+        window.render_frame(cx);
+        assert!(window.try_find("search-in-files-replace").is_some());
+        assert!(window.try_find("search-replace-all").is_some());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find(("search-result-file", 0usize)).is_some(),
+            "搜索完成后应渲染按文件分组的结果"
+        );
+        window.dispatch_action(Box::new(ReplaceInPathAction), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("search-in-files-replace").is_some());
+    })
+    .unwrap();
+    std::fs::remove_dir_all(&base).ok();
+}

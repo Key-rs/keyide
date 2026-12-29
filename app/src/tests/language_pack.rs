@@ -43,12 +43,16 @@ pub fn install(application: &Application) {
 
 /// 语言包默认文件类型数据由 `keyide-product-idea::language_pack` 提供。
 pub fn file_type_descriptors() -> Vec<FileTypeDescriptor> {
-    keyide_product_idea::language_pack::file_type_descriptors()
+    let mut descriptors = keyide_product_idea::language_pack::file_type_descriptors();
+    descriptors.extend(keyide_language_pack_rust::file_type_descriptors());
+    descriptors
 }
 
 /// 语言包默认语言描述数据由 `keyide-product-idea::language_pack` 提供。
 pub fn language_descriptors() -> Vec<LanguageDescriptor> {
-    keyide_product_idea::language_pack::language_descriptors()
+    let mut descriptors = keyide_product_idea::language_pack::language_descriptors();
+    descriptors.extend(keyide_language_pack_rust::language_descriptors());
+    descriptors
 }
 
 #[cfg(test)]

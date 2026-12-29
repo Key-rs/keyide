@@ -11,8 +11,8 @@ use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div,
-    px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    deferred, div, px,
 };
 
 use crate::design::Settings;
@@ -312,6 +312,12 @@ pub fn radio_button(
         .when(enabled, |this| this.cursor_pointer().on_click(on_click))
         .child(circle)
         .into_any_element()
+}
+
+/// 保留菜单在控件旁的布局位置，但在普通页面内容和点击遮罩之后绘制。
+/// 绝对定位和 `occlude` 本身都不会改变绘制顺序。
+pub(crate) fn choice_popup(menu: impl IntoElement) -> AnyElement {
+    deferred(menu).with_priority(2).into_any_element()
 }
 
 /// 28px 下拉框（闭合态）：`label` + 可选弱化后缀 + 右侧下拉箭头。

@@ -73,7 +73,7 @@ fn temp_base(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
 }
 
 fn write_fixture_manifest(config: &Path) {
-    let dir = config.join("extensions");
+    let dir = config.join("plugins");
     std::fs::create_dir_all(&dir).expect("建扩展目录");
     let manifest = json!({
         "id": "fixture.host",
@@ -259,39 +259,88 @@ fn operations_services_manage_credentials_telemetry_updater_crash_and_remote_bou
     });
     let updates_dir = config.join("updates");
     std::fs::create_dir_all(&updates_dir).expect("建更新源目录");
-    std::fs::write(
-        updates_dir.join("feed.json"),
-        serde_json::to_string_pretty(&json!({
-            "entries": [{
-                "version": "9.9.9",
-                "channel": "beta",
-                "notes": "运维测试更新"
-            }]
-        }))
-        .unwrap(),
-    )
-    .expect("写更新源");
+    let installer_999 = updates_dir.join("KeyIDE-9.9.9-Setup.exe");
+    std::fs::write(&installer_999, b"test").expect("写 9.9.9 安装包");
+    let installer_9910 = updates_dir.join("KeyIDE-9.9.10-Setup.exe");
+    std::fs::write(&installer_9910, b"next").expect("写 9.9.10 安装包");
+    let file_url =
+        |path: &std::path::Path| format!("file:///{}", path.to_string_lossy().replace('\\', "/"));
+    let write_feed = |version: &str, installer: &std::path::Path, size: u64, sha256: &str| {
+        std::fs::write(
+            updates_dir.join("feed.json"),
+            serde_json::to_string_pretty(&json!({
+                "schemaVersion": 1,
+                "platform": "windows-x64",
+                "release": {
+                    "version": version,
+                    "channel": "beta",
+                    "publishedAt": "2026-12-29T00:00:00Z",
+                    "notes": "运维测试更新",
+                    "installer": {
+                        "urls": [file_url(installer)],
+                        "size": size,
+                        "sha256": sha256
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .expect("写更新源");
+    };
+    write_feed(
+        "9.9.9",
+        &installer_999,
+        4,
+        "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    );
     cx.update(|cx| {
         let application = keyide_ui::api::host::current_application(cx).expect("Application");
-        crate::operations::check_for_updates(&application);
+        application
+            .updater()
+            .set_feed_path(updates_dir.join("feed.json"));
+        let state = crate::operations::check_for_updates(&application);
+        assert!(
+            matches!(
+                state,
+                keyide_platform::updater::UpdateState::ReadyToInstall { .. }
+            ),
+            "{state:?}"
+        );
         assert!(
             application
                 .notifications()
                 .active()
                 .iter()
                 .all(|notice| notice.title != "发现更新"),
-            "静默更新不应向用户弹通知"
+            "静默更新不应弹“发现更新”提示"
         );
         let telemetry = application.telemetry().snapshot();
+        assert_eq!(telemetry.by_name.get("updater.update_ready"), Some(&1));
         assert_eq!(
             telemetry.by_name.get("updater.update_staged_silent"),
             Some(&1)
         );
     });
+    write_feed(
+        "9.9.10",
+        &installer_9910,
+        4,
+        "c6c1c9a9c8543f1e4cd980064cf1625eeb61a90703b2464fff039f21682508b3",
+    );
     cx.update(|cx| {
         let application = keyide_ui::api::host::current_application(cx).expect("Application");
+        application
+            .updater()
+            .set_feed_path(updates_dir.join("feed.json"));
         crate::operations::set_silent_updates(&application, false).expect("关闭静默更新");
-        crate::operations::check_for_updates(&application);
+        let state = crate::operations::check_for_updates(&application);
+        assert!(
+            matches!(
+                state,
+                keyide_platform::updater::UpdateState::Available { .. }
+            ),
+            "{state:?}"
+        );
         assert!(
             application
                 .notifications()
@@ -314,7 +363,7 @@ fn operations_services_manage_credentials_telemetry_updater_crash_and_remote_bou
             .expect("Application")
             .clone();
         let reporter = CrashReporter::new(
-            application.config_dir().join("crashes"),
+            application.crash_reports_dir(),
             &application.logs(),
             &application.notifications(),
             "keyide",
@@ -580,7 +629,7 @@ fn telemetry_switch_controls_real_extension_host_events(cx: &mut TestAppContext)
             "停止旧宿主应记录 extension_host.stopped: {telemetry:?}"
         );
         let reporter = CrashReporter::new(
-            application.config_dir().join("crashes"),
+            application.crash_reports_dir(),
             &application.logs(),
             &application.notifications(),
             "keyide",

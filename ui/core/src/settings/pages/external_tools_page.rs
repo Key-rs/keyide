@@ -2359,7 +2359,7 @@ impl ExternalToolsUiState {
             )
             .child(panel);
         if let Some(dropdown) = dropdown {
-            layer = layer.child(dropdown);
+            layer = layer.child(controls::choice_popup(dropdown));
         }
         Some(layer.into_any_element())
     }

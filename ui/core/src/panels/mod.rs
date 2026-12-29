@@ -13,6 +13,7 @@ pub mod factories;
 pub mod notifications;
 pub mod placeholder;
 pub mod problems;
+pub mod search;
 pub mod structure;
 pub mod targets_service;
 pub mod terminal;

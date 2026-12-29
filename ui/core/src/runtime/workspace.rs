@@ -3,10 +3,13 @@
 //! 窗口句柄与注册表真源在 [`crate::runtime::window`]；本模块持有每窗口一套会话实体，
 //! 产品约定（语言包/调试默认适配器）经 [`WorkspaceRuntimeOptions`] 注入。
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use gpui_kit::{App, AppContext as _, Context, Entity, Global};
+use futures::StreamExt as _;
+use futures::channel::mpsc;
+use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task};
 use keyide_platform::application::{Application, Project};
 use keyide_platform::debugger::DebugAdapterConfig;
 use keyide_platform::ui::host::HostWindowId;
@@ -79,12 +82,8 @@ impl WorkspaceSession {
 
     pub fn bind_project(&self, root: Option<&Path>, project: &Project, cx: &mut App) {
         self.services.bind_project(root, project, cx);
-        let background = cx.background_executor().clone();
-        keyide_platform::execution::startup_tasks::launch(
-            project,
-            &crate::runtime::runtime(cx),
-            move || crate::runtime::dedicated_runtime(&background),
-        );
+        launch_startup_tasks(project, cx);
+        crate::runtime::extension_host::workspace_trust_changed(cx, project);
     }
 
     pub fn install_panel_services(&self, cx: &mut App) {
@@ -151,6 +150,17 @@ pub struct WorkspaceRuntime {
     pub lsp_enabled: bool,
     /// 启动恢复时对应的已保存窗口会话（沿用逻辑窗口 id 与几何）。
     pub restored_session: Option<WindowSession>,
+    trusted: bool,
+    _trust_task: Task<()>,
+}
+
+fn launch_startup_tasks(project: &Project, cx: &mut App) {
+    let background = cx.background_executor().clone();
+    keyide_platform::execution::startup_tasks::launch(
+        project,
+        &crate::runtime::runtime(cx),
+        move || crate::runtime::dedicated_runtime(&background),
+    );
 }
 
 impl WorkspaceRuntime {
@@ -160,6 +170,10 @@ impl WorkspaceRuntime {
 
     pub fn application(&self) -> Application {
         self.handle.application()
+    }
+
+    pub(crate) fn trusted_for_display(&self) -> bool {
+        self.trusted
     }
 
     /// 切换窗口绑定的工程：保存并清空旧编辑器会话，原地更新共享上下文并让所有会话实体打开新工程。
@@ -180,7 +194,78 @@ impl WorkspaceRuntime {
         });
         self.handle.replace_project(project.clone());
         editor.update(cx, |editor, cx| editor.rebind_project(&project, cx));
+        self.trusted = project.is_trusted();
+        self._trust_task = Self::watch_project_trust(&project, self.trusted, cx);
         self.session.bind_project(root.as_deref(), &project, cx);
+        cx.notify();
+    }
+
+    fn watch_project_trust(project: &Project, trusted: bool, cx: &mut Context<Self>) -> Task<()> {
+        let (sender, mut changes) = mpsc::unbounded();
+        let last_trust = Cell::new(trusted);
+        let subscription = project.subscribe_trust_changes(move |project| {
+            let trusted = project.is_trusted();
+            if last_trust.replace(trusted) != trusted {
+                if !trusted {
+                    project
+                        .application()
+                        .extension_hosts()
+                        .discard_pending_project_commands(project.id());
+                }
+                let _ = sender.unbounded_send(trusted);
+            }
+        });
+        let project_id = project.id();
+        cx.spawn(async move |weak, cx| {
+            let _subscription = subscription;
+            while let Some(trusted) = changes.next().await {
+                if weak
+                    .update(cx, |runtime, cx| {
+                        let project = runtime.project();
+                        if project.id() == project_id
+                            && !project.is_disposed()
+                            && (!trusted || project.is_trusted())
+                        {
+                            runtime.apply_project_trust(&project, trusted, cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+    }
+
+    fn apply_project_trust(&mut self, project: &Project, trusted: bool, cx: &mut Context<Self>) {
+        self.trusted = trusted;
+        self.session
+            .import()
+            .update(cx, |import, cx| import.trust_changed(project, trusted, cx));
+        self.session.language().update(cx, |language, cx| {
+            language.trust_changed(project, trusted, cx)
+        });
+        self.session
+            .editor()
+            .update(cx, |editor, cx| editor.refresh_project_trust(cx));
+        if trusted {
+            launch_startup_tasks(project, cx);
+        } else {
+            self.session.run().update(cx, |run, cx| run.stop(cx));
+            self.session
+                .debug()
+                .update(cx, |debug, cx| debug.restrict(cx));
+            self.session
+                .terminal()
+                .update(cx, |terminal, cx| terminal.stop(cx));
+        }
+        self.session
+            .vcs()
+            .update(cx, |vcs, cx| vcs.trust_changed(cx));
+        self.session
+            .tests()
+            .update(cx, |tests, cx| tests.trust_changed(cx));
+        crate::runtime::extension_host::workspace_trust_changed(cx, project);
         cx.notify();
     }
 }
@@ -255,6 +340,8 @@ pub fn create_runtime(
         session.register_window_service(terminal);
         session.register_panel_service(task_status);
         session.register_panel_service(notifications);
+        let trusted = project.is_trusted();
+        let trust_task = WorkspaceRuntime::watch_project_trust(&project, trusted, cx);
         if let Some(root) = root_to_scan.as_deref() {
             session.bind_project(Some(root), &project, cx);
         }
@@ -263,6 +350,8 @@ pub fn create_runtime(
             session,
             lsp_enabled,
             restored_session,
+            trusted,
+            _trust_task: trust_task,
         }
     })
 }
@@ -350,13 +439,36 @@ fn runtime_options(cx: &App) -> WorkspaceRuntimeOptions {
     }
 }
 
+/// Install the per-window Search in Files controller once. Later installs (for example
+/// when a window regains focus) must not discard existing search results.
+pub fn install_search_services(cx: &mut App, session: &WorkspaceSession, project: &Project) {
+    if session
+        .get::<Entity<crate::panels::search::SearchController>>()
+        .is_some()
+    {
+        return;
+    }
+    let controller =
+        cx.new(|cx| crate::panels::search::SearchController::new(session.editor(), cx));
+    controller.update(cx, |controller, cx| {
+        crate::runtime::window_services::WindowService::open_project(
+            controller,
+            project.root().map(std::path::Path::to_path_buf),
+            project,
+            cx,
+        );
+    });
+    session.register_window_service(controller);
+}
+
 /// 装配当前窗口会话的面板运行时服务（含产品注入钩子）。
-pub fn install_services(cx: &mut App, session: &WorkspaceSession) {
+pub fn install_services(cx: &mut App, session: &WorkspaceSession, project: &Project) {
     session.install_panel_services(cx);
     crate::panels::targets_service::install(cx, session.import(), session.build());
     crate::panels::console_service::install(cx, session.run(), session.build());
     crate::panels::editor_services::install(cx, session.editor());
     crate::panels::debug_service::install(cx, session.debug(), session.editor());
+    install_search_services(cx, session, project);
     if let Some(hooks) = crate::host::product_hooks(cx) {
         (hooks.install_panel_services)(cx, session);
     }
@@ -381,14 +493,20 @@ pub fn create_runtime_for_product(
         restored_session,
         options,
     );
-    let session = runtime.read(cx).session.clone();
-    install_services(cx, &session);
+    let (session, project) = {
+        let runtime = runtime.read(cx);
+        (runtime.session.clone(), runtime.project())
+    };
+    install_services(cx, &session, &project);
     runtime
 }
 
 fn install_active_services(cx: &mut App, runtime: &Entity<WorkspaceRuntime>) {
-    let session = runtime.read(cx).session.clone();
-    install_services(cx, &session);
+    let (session, project) = {
+        let runtime = runtime.read(cx);
+        (runtime.session.clone(), runtime.project())
+    };
+    install_services(cx, &session, &project);
 }
 
 /// 启动装配：重置显式窗口运行时注册表，写入主运行时与待开窗口队列。
@@ -458,6 +576,19 @@ pub fn runtime_for_host_window_id(
 ) -> Option<Entity<WorkspaceRuntime>> {
     registry::runtime_for_host_window_id::<WorkspaceRuntime>(cx, window)
         .or_else(|| registry::active_runtime::<WorkspaceRuntime>(cx))
+}
+
+/// Search controller belonging to the runtime mapped to `window`.
+pub fn search_controller(
+    cx: &App,
+    window: HostWindowId,
+) -> Option<Entity<crate::panels::search::SearchController>> {
+    runtime_for_host_window_id(cx, window).and_then(|runtime| {
+        runtime
+            .read(cx)
+            .session
+            .get::<Entity<crate::panels::search::SearchController>>()
+    })
 }
 
 /// 当前窗口对应运行时的共享上下文句柄。

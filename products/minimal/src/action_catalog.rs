@@ -3,7 +3,8 @@
 use std::rc::Rc;
 
 use keyide_ui::api::actions::builtin::{
-    GotoAction, MENU_SEARCH, OpenFolderAction, SaveAllAction, ShowSettingsAction,
+    FindInPathAction, GotoAction, MENU_SEARCH, OpenFolderAction, ReplaceInPathAction,
+    SaveAllAction, ShowSettingsAction, UndoWorkspaceEditAction,
 };
 use keyide_ui::api::actions::kernel::{
     ActionCatalogProvider, ActionId, Entry, Group, Member, action_catalog_provider,
@@ -24,6 +25,26 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
         (
             id("SaveAll"),
             Entry::live("全部保存(S)", MENU_SEARCH, || Box::new(SaveAllAction)),
+        ),
+        (
+            id("UndoWorkspaceEdit"),
+            Entry::live(
+                "撤销工作区修改",
+                &[keyide_platform::commands::CommandPlace::ActionSearch],
+                || Box::new(UndoWorkspaceEditAction),
+            ),
+        ),
+        (
+            id("FindInPath"),
+            Entry::live("在文件中查找", MENU_SEARCH, || {
+                Box::new(FindInPathAction)
+            }),
+        ),
+        (
+            id("ReplaceInPath"),
+            Entry::live("在文件中替换", MENU_SEARCH, || {
+                Box::new(ReplaceInPathAction)
+            }),
         ),
         (
             id("ShowSettings"),

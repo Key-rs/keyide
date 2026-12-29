@@ -102,6 +102,13 @@ mod ui_adapter_tests {
 
         cx.update(crate::app::init);
         let dark = cx.read(|cx| {
+            use gpui_kit::component::ActiveTheme as _;
+            let syntax = &cx.theme().highlight_theme.style.syntax;
+            assert_eq!(
+                syntax.style("comment.doc").unwrap().font_style,
+                Some(gpui_kit::FontStyle::Italic),
+            );
+            assert_eq!(syntax.style("comment").unwrap().font_style, None);
             assert_eq!(
                 keyide_ui::api::design::current_ui_font(cx),
                 "Microsoft YaHei UI"

@@ -946,7 +946,7 @@ fn combo_dropdown(
                 .child(label),
         );
     }
-    menu.into_any_element()
+    controls::choice_popup(menu)
 }
 
 const SPEAKER_SVG: &[u8] = br##"<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 6.2h2.3L7.4 3.8v8.4L4.8 9.8H2.5V6.2Z" fill="#000000"/><path d="M9.6 5.6c.8.7 1.2 1.5 1.2 2.4s-.4 1.7-1.2 2.4" stroke="#000000" stroke-width="1.2" stroke-linecap="round"/><path d="M11.4 3.8c1.3 1.1 2 2.5 2 4.2s-.7 3.1-2 4.2" stroke="#000000" stroke-width="1.2" stroke-linecap="round"/></svg>"##;

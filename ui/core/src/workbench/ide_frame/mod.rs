@@ -6,19 +6,20 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::base::TestSupportExt as _;
-use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dock::{DockArea, DockAreaState, DockEvent, DockSkin};
 use gpui_kit::component::menu::{AppMenuBar, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Icon, IconName, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, DismissEvent, Entity, FocusHandle,
-    Focusable as _, Global, Image, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Pixels, Point, ReadGlobal as _, Render, Size, Styled as _,
-    StyledImage as _, Subscription, Task, Window, anchored, deferred, div, img, px,
+    Focusable as _, Global, Image, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ModifiersChangedEvent, ObjectFit, ParentElement as _, Pixels, Point, ReadGlobal as _, Render,
+    Size, Styled as _, StyledImage as _, Subscription, Task, Window, anchored, deferred, div, img,
+    px,
 };
 use keyide_platform::commands::CommandPlace as Place;
 use keyide_platform::settings::SettingsStore;
@@ -27,19 +28,20 @@ use keyide_platform::window_sessions::WindowId;
 
 use crate::actions::ShowDiffAction;
 use crate::actions::builtin::{
-    BuildProjectAction, CleanProjectAction, CloseProjectAction, DebugActiveAction,
-    DebugContinueAction, DebugStepInAction, DebugStepOutAction, DebugStepOverAction,
-    FocusToolWindow, GotoAction, HideToolWindow, HighlightUsagesInFileAction, OpenFolderAction,
-    OpenTitleBarDropdown, OpenToolwindowMenu, RebuildProjectAction, RenameSymbolAction,
-    ResetToolWindowLayoutAction, RunActiveConfigAction, RunTestsAction, SaveAllAction,
+    BuildProjectAction, CheckForUpdatesAction, CleanProjectAction, CloseProjectAction,
+    DebugActiveAction, DebugContinueAction, DebugStepInAction, DebugStepOutAction,
+    DebugStepOverAction, FindInPathAction, FocusToolWindow, GotoAction, HideToolWindow,
+    HighlightUsagesInFileAction, OpenFolderAction, OpenTitleBarDropdown, OpenToolwindowMenu,
+    RebuildProjectAction, RenameSymbolAction, ReplaceInPathAction, ResetToolWindowLayoutAction,
+    RunActiveConfigAction, RunTestsAction, SaveAllAction, SearchEverywhereAction,
     ShowLocalHistoryAction, ShowParameterInfoAction, ShowSettingsAction, StopActiveRunAction,
     ToggleLineBreakpointAction, ToggleMainMenu, ToggleSettingsEntryMenuAction,
-    ToggleViewModeAction,
+    ToggleViewModeAction, UndoWorkspaceEditAction,
 };
 use crate::actions::carrier;
 use crate::actions::expanded_menu::ExpandedMenu;
 use crate::actions::kernel::{ActionContext, ActionId, ActionRegistry, InvokePluginAction};
-use crate::actions::palette::Palette;
+use crate::actions::palette::{Palette, SearchEverywhereTab};
 use crate::chrome::{rail, status_bar, title_bar};
 use crate::design::{current_ide_theme, current_title_bar_content};
 use crate::dialogs::DialogRuntime;
@@ -114,10 +116,17 @@ pub struct FrameHome {
     pub recent_project: Option<PathBuf>,
 }
 
+#[derive(Clone, Copy)]
+pub struct FrameProjectTrust {
+    pub trusted: bool,
+    pub chinese: bool,
+}
+
 /// 需要交还组合根处理的产品领域动作。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameAction {
     RenameSymbol,
+    UndoWorkspaceEdit,
     ShowParameterInfo,
     HighlightUsages,
     OpenFolder,
@@ -153,6 +162,17 @@ pub trait FrameHost: 'static {
         _cx: &mut Context<Workspace>,
         _window: &Window,
         _host_window: HostWindowId,
+    ) {
+    }
+    fn project_trust(&self, _cx: &App, _host_window: HostWindowId) -> Option<FrameProjectTrust> {
+        None
+    }
+    fn request_project_trust(
+        &self,
+        _cx: &mut App,
+        _window: &mut Window,
+        _host_window: HostWindowId,
+        _trusted: bool,
     ) {
     }
     fn project_name(&self, cx: &App, host_window: HostWindowId) -> Option<String> {
@@ -345,8 +365,18 @@ pub struct ActionPopup {
     pub _dismiss: Subscription,
 }
 
+const DOUBLE_SHIFT_INTERVAL: Duration = Duration::from_millis(500);
+
+#[derive(Default)]
+struct DoubleShiftState {
+    shift_down: bool,
+    shift_clean: bool,
+    last_shift_tap: Option<Instant>,
+}
+
 pub struct Workspace {
     focus_handle: FocusHandle,
+    double_shift: DoubleShiftState,
     home: Option<home::HomeView>,
     project_operation: Option<keyide_platform::tasks::CancelToken>,
     /// 主停靠区（公开给宿主与组合根的布局持久化/恢复使用）。
@@ -404,6 +434,100 @@ impl Workspace {
             .unwrap_or_default()
     }
 
+    fn trust_button(&self, id: &'static str, label: &'static str, trusted: bool) -> Button {
+        let host = self.host.clone();
+        let host_window = self.host_window;
+        Button::new(id)
+            .label(label)
+            .accessibility_label(label)
+            .on_click(move |_, window, cx| {
+                host.request_project_trust(cx, window, host_window, trusted);
+            })
+    }
+
+    fn restricted_banner(&self, chinese: bool, cx: &App) -> impl IntoElement {
+        let (heading, detail, action) = if chinese {
+            (
+                "受限模式",
+                "运行、构建及其他执行项目代码的功能已禁用。",
+                "信任此项目…",
+            )
+        } else {
+            (
+                "Restricted Mode",
+                "Running, building, and other features that execute project code are disabled.",
+                "Trust This Project…",
+            )
+        };
+        div()
+            .id("workspace-restricted-mode-banner")
+            .test_support()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(10.))
+            .px(px(12.))
+            .py(px(5.))
+            .bg(cx.theme().warning.opacity(0.14))
+            .text_color(cx.theme().foreground)
+            .border_b_1()
+            .border_color(cx.theme().warning.opacity(0.6))
+            .child(
+                Icon::new(IconName::CircleAlert)
+                    .size(px(16.))
+                    .text_color(cx.theme().warning),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(12.))
+                    .child(
+                        div()
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .child(heading),
+                    )
+                    .child(detail),
+            )
+            .child(
+                self.trust_button("workspace-trust-project", action, true)
+                    .flex_none(),
+            )
+    }
+
+    fn project_status_bar(
+        &self,
+        trust: Option<FrameProjectTrust>,
+        cx: &App,
+        chrome: &crate::design::Chrome,
+    ) -> gpui_kit::AnyElement {
+        let status_bar = status_bar::status_bar(cx, self.host_window);
+        let Some(trust) = trust.filter(|trust| trust.trusted) else {
+            return status_bar;
+        };
+        let label = if trust.chinese {
+            "撤销项目的信任"
+        } else {
+            "Revoke Project Trust"
+        };
+        div()
+            .flex()
+            .flex_none()
+            .h(chrome.status_bar_height)
+            .bg(chrome.status_bar_background)
+            .child(div().flex_1().min_w_0().overflow_hidden().child(status_bar))
+            .child(
+                self.trust_button("workspace-revoke-project-trust", label, false)
+                    .ghost()
+                    .rounded(px(0.))
+                    .h_full()
+                    .text_size(px(12.))
+                    .border_t(chrome.status_bar_top_border_width)
+                    .border_color(cx.theme().status_bar_border),
+            )
+            .into_any_element()
+    }
+
     fn remembered_gradient(
         &mut self,
         params: crate::design::TitleBarGradientParams,
@@ -423,6 +547,15 @@ impl Workspace {
     }
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_inner(window, cx, true)
+    }
+
+    /// 启动/新窗口入口：窗口选项已经决定居中和最大化，不再用旧会话尺寸覆盖窗口边界。
+    pub fn new_startup(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_inner(window, cx, false)
+    }
+
+    fn new_inner(window: &mut Window, cx: &mut Context<Self>, restore_window_size: bool) -> Self {
         let focus_handle = cx.focus_handle();
         let host_window = window_id(window);
         let host = frame_host(cx).unwrap_or_else(|| Rc::new(DefaultFrameHost));
@@ -585,9 +718,18 @@ impl Workspace {
         let home = init
             .home
             .map(|state| home::HomeView::new(state, window, cx));
+        if home.is_some() {
+            let frame = cx.weak_entity();
+            window.defer(cx, move |window, cx| {
+                let _ = frame.update(cx, |frame, cx| {
+                    home::restore_standalone_drafts(frame, window, cx);
+                });
+            });
+        }
 
         Self {
             focus_handle,
+            double_shift: DoubleShiftState::default(),
             home,
             project_operation: None,
             dock_area,
@@ -1019,8 +1161,124 @@ impl Workspace {
         }
     }
 
-    pub fn on_goto_action(&mut self, _: &GotoAction, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn on_search_everywhere(
+        &mut self,
+        _: &SearchEverywhereAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         Palette::open(&self.palette, window, cx);
+    }
+
+    pub fn on_goto_action(&mut self, _: &GotoAction, window: &mut Window, cx: &mut Context<Self>) {
+        Palette::open_in_tab(&self.palette, SearchEverywhereTab::Actions, window, cx);
+    }
+
+    pub fn on_check_for_updates(
+        &mut self,
+        _: &CheckForUpdatesAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(application) = crate::host::current_application(cx) {
+            crate::api::settings::ui::operations::check_for_updates_in_background(cx, &application);
+        }
+        crate::settings::ui::open_at(window, cx, Some("system-settings.updates"), None);
+    }
+
+    fn open_search_everywhere(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        Palette::open(&self.palette, window, cx);
+    }
+
+    fn note_shift_press(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) {
+        if self.double_shift.shift_down {
+            return;
+        }
+        self.double_shift.shift_down = true;
+        self.double_shift.shift_clean = true;
+        if let Some(last) = self.double_shift.last_shift_tap.take()
+            && now.duration_since(last) <= DOUBLE_SHIFT_INTERVAL
+        {
+            // The open dialog steals focus before the second Shift release
+            // arrives, so clear the tap state before opening.
+            self.double_shift.shift_down = false;
+            self.double_shift.shift_clean = false;
+            self.open_search_everywhere(window, cx);
+        }
+    }
+
+    fn note_shift_release(&mut self, now: Instant) {
+        if !self.double_shift.shift_down {
+            return;
+        }
+        self.double_shift.shift_down = false;
+        self.double_shift.last_shift_tap = self.double_shift.shift_clean.then_some(now);
+        self.double_shift.shift_clean = false;
+    }
+
+    fn reset_double_shift(&mut self) {
+        self.double_shift.shift_down = false;
+        self.double_shift.shift_clean = false;
+        self.double_shift.last_shift_tap = None;
+    }
+
+    fn plain_shift(modifiers: gpui_kit::Modifiers) -> bool {
+        modifiers.shift
+            && !modifiers.control
+            && !modifiers.alt
+            && !modifiers.platform
+            && !modifiers.function
+    }
+
+    /// Double Shift: two clean Shift taps within `DOUBLE_SHIFT_INTERVAL` open Search Everywhere.
+    fn on_double_shift_modifiers(
+        &mut self,
+        event: &ModifiersChangedEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let now = cx.background_executor().now();
+        let modifiers = event.modifiers;
+        if Self::plain_shift(modifiers) {
+            self.note_shift_press(now, window, cx);
+        } else if !modifiers.modified() {
+            self.note_shift_release(now);
+        } else {
+            self.reset_double_shift();
+        }
+    }
+
+    fn on_double_shift_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.keystroke.key == "shift" {
+            let modifiers = event.keystroke.modifiers;
+            if !modifiers.control && !modifiers.alt && !modifiers.platform && !modifiers.function {
+                let now = cx.background_executor().now();
+                self.note_shift_press(now, window, cx);
+            } else {
+                self.reset_double_shift();
+            }
+            return;
+        }
+        // Any other keystroke breaks the double-Shift gesture.
+        self.double_shift.shift_clean = false;
+        self.double_shift.last_shift_tap = None;
+    }
+
+    fn on_double_shift_key_up(
+        &mut self,
+        event: &gpui_kit::KeyUpEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.keystroke.key == "shift" {
+            let now = cx.background_executor().now();
+            self.note_shift_release(now);
+        }
     }
 
     pub fn on_rename_symbol(
@@ -1030,6 +1288,55 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.dispatch_host_action(FrameAction::RenameSymbol, window, cx);
+    }
+
+    fn on_undo_workspace_edit(
+        &mut self,
+        _: &UndoWorkspaceEditAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::UndoWorkspaceEdit, window, cx);
+    }
+
+    fn open_search_in_files(
+        &mut self,
+        replacement: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let panel = PanelName("search");
+        self.dock_area.update(cx, |area, cx| {
+            locator::reveal(area, panel, window, cx);
+        });
+        if let Some(controller) = crate::runtime::workspace::search_controller(cx, self.host_window)
+        {
+            controller.update(cx, |controller, cx| {
+                controller.open(replacement, window, cx);
+            });
+        }
+        let dock_area = self.dock_area.clone();
+        self.schedule_save(&dock_area, window, cx);
+        crate::actions::state::bump(cx);
+        cx.notify();
+    }
+
+    pub fn on_find_in_path(
+        &mut self,
+        _: &FindInPathAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_search_in_files(false, window, cx);
+    }
+
+    pub fn on_replace_in_path(
+        &mut self,
+        _: &ReplaceInPathAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_search_in_files(true, window, cx);
     }
 
     pub fn on_show_parameter_info(
@@ -1244,6 +1551,17 @@ impl Render for Workspace {
             crate::design::open_gradient_params(&bar, bar.gradient_height)
         };
         let gradient = self.remembered_gradient(params, cx);
+        let trust = if self.home.is_none() {
+            self.host.project_trust(cx, self.host_window)
+        } else {
+            None
+        };
+        let mut title_bar_disabled = self.host.title_bar_disabled(cx, self.host_window);
+        if trust.is_some_and(|trust| !trust.trusted) {
+            title_bar_disabled = title_bar_disabled
+                .with(title_bar::TitleBarControl::Run)
+                .with(title_bar::TitleBarControl::Debug);
+        }
         let body = if let Some(home) = &self.home {
             home::render(home, &theme, cx)
         } else {
@@ -1252,6 +1570,9 @@ impl Render for Workspace {
                 .min_h_0()
                 .flex()
                 .flex_col()
+                .when_some(trust.filter(|trust| !trust.trusted), |this, trust| {
+                    this.child(self.restricted_banner(trust.chinese, cx))
+                })
                 .child(
                     div()
                         .flex_1()
@@ -1283,17 +1604,25 @@ impl Render for Workspace {
                                 )),
                         ),
                 )
-                .child(status_bar::status_bar(cx, self.host_window))
+                .child(self.project_status_bar(trust, cx, &theme.active.chrome))
                 .into_any_element()
         };
         div()
             .track_focus(&self.focus_handle)
+            .capture_key_down(cx.listener(Self::on_double_shift_key_down))
+            .on_key_up(cx.listener(Self::on_double_shift_key_up))
+            .on_modifiers_changed(cx.listener(Self::on_double_shift_modifiers))
+            .on_action(cx.listener(Self::on_search_everywhere))
+            .on_action(cx.listener(Self::on_check_for_updates))
             .on_action(cx.listener(Self::on_focus_tool_window))
             .on_action(cx.listener(Self::on_open_toolwindow_menu))
             .on_action(cx.listener(Self::on_hide_tool_window))
             .on_action(cx.listener(Self::on_reset_tool_window_layout))
             .on_action(cx.listener(Self::on_goto_action))
             .on_action(cx.listener(Self::on_rename_symbol))
+            .on_action(cx.listener(Self::on_undo_workspace_edit))
+            .on_action(cx.listener(Self::on_find_in_path))
+            .on_action(cx.listener(Self::on_replace_in_path))
             .on_action(cx.listener(Self::on_show_parameter_info))
             .on_action(cx.listener(Self::on_highlight_usages))
             .on_action(cx.listener(Self::on_open_folder))
@@ -1369,7 +1698,7 @@ impl Render for Workspace {
                     maximized: window.is_maximized(),
                     running,
                     focus: Some(&self.titlebar_focus),
-                    disabled: self.host.title_bar_disabled(cx, self.host_window),
+                    disabled: title_bar_disabled,
                 },
                 run_configuration.is_some(),
                 cx,

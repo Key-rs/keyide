@@ -150,10 +150,7 @@ fn mermaid_page_schema_validation_and_invalid_saved_value_fallback(cx: &mut Test
     // 模拟旧版本/损坏配置中的非法中文值：读取校验失败时回退默认 Follow IDE。
     h.update_window(cx, |_, cx, _| {
         let application = host_application(cx).expect("应用");
-        let path = application
-            .config_dir()
-            .join("settings")
-            .join(format!("{KEY}.json"));
+        let path = application.settings().root().join(format!("{KEY}.json"));
         std::fs::create_dir_all(path.parent().expect("设置目录")).unwrap();
         std::fs::write(
             &path,

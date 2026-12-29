@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use crate::application::Application;
 use crate::logging::LogService;
+use crate::project_trust::ProjectTrust;
 use crate::settings::{SettingScope, SettingsService};
 use crate::tasks::CancelToken;
 
@@ -22,6 +23,7 @@ use super::runner::{
 struct RunManagerInner {
     application: Application,
     project_root: Option<PathBuf>,
+    trust: ProjectTrust,
     project_name: String,
     settings: SettingsService,
     state: RefCell<RunConfigurationList>,
@@ -40,10 +42,12 @@ impl RunManager {
         project_name: impl Into<String>,
         settings: SettingsService,
     ) -> Self {
+        let trust = ProjectTrust::new(&application, project_root.as_deref());
         let manager = Self {
             inner: Rc::new(RunManagerInner {
                 application,
                 project_root,
+                trust,
                 project_name: project_name.into(),
                 settings,
                 state: RefCell::new(RunConfigurationList::default()),
@@ -255,6 +259,11 @@ impl RunManager {
         configuration_id: Option<&str>,
         cancel: &CancelToken,
     ) -> Result<RunPlan, RunError> {
+        if !self.inner.trust.is_trusted() {
+            return Err(RunError::Invalid(
+                "工作区处于受限模式，不能运行项目配置".to_owned(),
+            ));
+        }
         let configuration = match configuration_id {
             Some(id) => self
                 .find(id)

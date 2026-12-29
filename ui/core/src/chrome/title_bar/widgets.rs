@@ -24,8 +24,9 @@ use super::{
     ToggleMainMenu,
 };
 use crate::actions::builtin::{
-    BuildProjectAction, DebugActiveAction, GotoAction, OpenTitleBarDropdown, OpenToolwindowMenu,
-    RunActiveConfigAction, StopActiveRunAction, ToggleSettingsEntryMenuAction,
+    BuildProjectAction, DebugActiveAction, OpenTitleBarDropdown, OpenToolwindowMenu,
+    RunActiveConfigAction, SearchEverywhereAction, StopActiveRunAction,
+    ToggleSettingsEntryMenuAction,
 };
 use crate::panels::PanelName;
 
@@ -339,7 +340,7 @@ pub(super) fn run_config_combo(ctx: WidgetCtx<'_>, name: &str) -> impl IntoEleme
 }
 
 pub(super) fn search_button(ctx: WidgetCtx<'_>) -> impl IntoElement {
-    pressable_action(ctx, TitleBarControl::Search, GotoAction)
+    pressable_action(ctx, TitleBarControl::Search, SearchEverywhereAction)
         .w(ctx.bar.button_size)
         .child(icon(
             &current_icon(ctx.cx, ctx.content.icons.search),

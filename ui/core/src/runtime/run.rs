@@ -9,9 +9,10 @@ use gpui_kit::{Context, Task};
 use keyide_platform::application::Project;
 use keyide_platform::execution::{
     ConsoleBuffer, OutputStream, ProcessEvent, ProcessEventStream, ProcessExitReason,
-    ProcessHandle, ProcessService, RunConfiguration, RunConfigurationList, RunExecutor, RunManager,
+    ProcessHandle, ProcessService, RunConfiguration, RunConfigurationList,
 };
-use keyide_platform::tasks::CancelToken;
+use keyide_platform::settings::SettingsSubscription;
+use keyide_platform::tasks::{CancelToken, TaskGroup, TaskService};
 use keyide_platform::test_runner::TestRunSummary;
 
 pub(crate) mod widget;
@@ -20,6 +21,49 @@ use widget::{RunWidget, RunWidgetProcess, RunWidgetProcessKind};
 
 #[allow(unused_imports)]
 pub use keyide_platform::execution::RUN_CONFIGURATIONS_KEY;
+
+pub(crate) fn restricted_execution(project: &Project) -> Option<&'static str> {
+    (!project.is_trusted()).then(|| {
+        if project.application().i18n().active_locale().language() == "zh" {
+            "受限模式下无法执行此操作。请先信任此工作区。"
+        } else {
+            "This action is unavailable in Restricted Mode. Trust this workspace first."
+        }
+    })
+}
+
+/// Background execution has its own task group so revocation stops just that work
+/// synchronously, without cancelling indexing or waiting for the GPUI lifecycle update.
+pub(crate) struct ProjectExecutionTasks {
+    group: TaskGroup,
+    _trust_subscription: SettingsSubscription,
+}
+
+impl ProjectExecutionTasks {
+    pub(crate) fn new(project: &Project, label: &str) -> Self {
+        let group = project.task_group().child(label, Default::default());
+        let group_for_trust = group.clone();
+        let subscription = project.subscribe_trust_changes(move |project| {
+            if !project.is_trusted() {
+                group_for_trust.cancel_all();
+            }
+        });
+        Self {
+            group,
+            _trust_subscription: subscription,
+        }
+    }
+
+    pub(crate) fn service(&self) -> TaskService {
+        self.group.service()
+    }
+}
+
+impl Drop for ProjectExecutionTasks {
+    fn drop(&mut self) {
+        self.group.dispose();
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum RunStatus {
@@ -44,7 +88,7 @@ pub enum RunStatus {
 
 pub struct RunRuntime {
     root: Option<PathBuf>,
-    manager: Option<RunManager>,
+    project: Option<Project>,
     configurations: RunConfigurationList,
     status: RunStatus,
     widget: RunWidget,
@@ -58,7 +102,7 @@ impl RunRuntime {
     pub fn new(_cx: &mut Context<Self>) -> Self {
         Self {
             root: None,
-            manager: None,
+            project: None,
             configurations: RunConfigurationList::default(),
             status: RunStatus::Idle,
             widget: RunWidget::default(),
@@ -107,6 +151,7 @@ impl RunRuntime {
         self._events_task = None;
         self.stop_requested = false;
         self.root = root;
+        self.project = Some(project.clone());
         self.status = RunStatus::Idle;
         self.console.clear();
         let manager = project.run_manager();
@@ -119,7 +164,6 @@ impl RunRuntime {
                 manager.configurations()
             }
         };
-        self.manager = Some(manager);
         self.widget = RunWidget::bind(project, &self.configurations, cx);
         cx.notify();
     }
@@ -136,7 +180,7 @@ impl RunRuntime {
         manager
             .save(list.clone())
             .map_err(|error| error.to_string())?;
-        self.manager = Some(manager);
+        self.project = Some(project.clone());
         self.install_configurations(list);
         cx.notify();
         Ok(())
@@ -150,7 +194,7 @@ impl RunRuntime {
     ) -> Result<(), String> {
         let manager = project.run_manager();
         let list = manager.reload().map_err(|error| error.to_string())?;
-        self.manager = Some(manager);
+        self.project = Some(project.clone());
         self.install_configurations(list);
         cx.notify();
         Ok(())
@@ -167,7 +211,7 @@ impl RunRuntime {
         let manager = project.run_manager();
         manager.set_active(id).map_err(|error| error.to_string())?;
         self.configurations = manager.configurations();
-        self.manager = Some(manager);
+        self.project = Some(project.clone());
         self.widget.selection_changed(&self.configurations, true);
         cx.notify();
         Ok(())
@@ -252,6 +296,9 @@ impl RunRuntime {
         from_widget: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        if let Some(message) = self.project.as_ref().and_then(restricted_execution) {
+            return Err(message.to_string());
+        }
         if self.is_running() {
             return Err("已有运行中的配置，请先停止".to_string());
         }
@@ -260,7 +307,7 @@ impl RunRuntime {
         } else {
             self.active_configuration()
         };
-        let Some(config) = config.cloned() else {
+        let (Some(config), Some(project)) = (config.cloned(), self.project.as_ref()) else {
             self.widget.clear_process(RunWidgetProcessKind::Run);
             let message = "当前工程没有运行配置".to_string();
             self.status = RunStatus::Failed {
@@ -273,15 +320,10 @@ impl RunRuntime {
             return Err(message);
         };
         self.console.clear();
-        let cancel = CancelToken::new();
-        let plan = match &self.manager {
-            Some(manager) => manager.prepare(Some(&config.id), &cancel),
-            None => {
-                let root = self.root.clone().unwrap_or_default();
-                RunExecutor::default().prepare(&root, "keyide", &config, &cancel)
-            }
-        };
-        let plan = match plan {
+        let plan = match project
+            .run_manager()
+            .prepare(Some(&config.id), &CancelToken::new())
+        {
             Ok(plan) => plan,
             Err(error) => {
                 self.widget.clear_process(RunWidgetProcessKind::Run);
@@ -296,6 +338,9 @@ impl RunRuntime {
                 return Err(message);
             }
         };
+        if let Some(message) = restricted_execution(project) {
+            return Err(message.to_string());
+        }
         for line in &plan.before_run_output {
             self.console.push_line(line.stream, line.text.clone());
         }
@@ -399,6 +444,9 @@ impl RunRuntime {
         label: &str,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        if let Some(message) = self.project.as_ref().and_then(restricted_execution) {
+            return Err(message.to_string());
+        }
         if self.is_running() {
             return Err("已有运行中的配置，请先停止".to_string());
         }

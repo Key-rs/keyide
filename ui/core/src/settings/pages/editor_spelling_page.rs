@@ -1,9 +1,8 @@
 //! 设置窗口「拼写」页（`editor.spelling`，IDEA Community bundled Grazie）。
 //!
 //! 依据 `.scratch/specs/editor-spelling.md`：Project 作用域保存字典/自定义字典/项目词，
-//! Application 作用域项目词；真实单复选框 + 保存层 combo、自定义字典表（默认 2 内置行 +
-//! 自定义路径）、接受的单词列表、检查设置链接；无拼写引擎/原生文件选择器，弹层为真实
-//! 应用内输入并校验 .dic/.txt/无扩展名。
+//! Application 作用域应用词；自定义字典和接受的单词由拼写检查消费。
+//! 文件路径暂用应用内输入弹层，支持 .dic/.txt/无扩展名。
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -18,7 +17,7 @@ use crate::api::kit::{
     TestSupportExt as _, Window, div, px,
 };
 use keyide_platform::serde_json::{Value, json};
-use keyide_platform::settings::{SettingScope, SettingsService};
+use keyide_platform::settings::{SettingScope, SettingsError, SettingsService};
 
 use super::SettingsPagesHost;
 use super::raw_keys::RawKeySet;
@@ -72,6 +71,15 @@ fn keys() -> RawKeySet {
             json!([]),
             validate_string_array,
         )
+}
+
+pub(crate) fn register_settings(settings: &SettingsService) -> Result<(), SettingsError> {
+    keys()
+        .register(Some(settings))
+        .map_err(|message| SettingsError::Validation {
+            key: PREFIX.to_string(),
+            message,
+        })
 }
 
 fn strings_from(value: &Value) -> Vec<String> {
@@ -604,11 +612,7 @@ impl SettingsPageModule<SettingsPagesHost> for EditorSpellingPageModule {
                     .text_size(px(13.))
                     .line_height(px(16.))
                     .text_color(widgets::hsla(SUFFIX_GRAY))
-                    .child(if *built_in {
-                        "[内置]"
-                    } else {
-                        "[单词列表]"
-                    })
+                    .child(if *built_in { "[内置]" } else { "[自定义]" })
                     .into_any_element(),
             ];
             if index == 0 && selected_dict == Some(0) {

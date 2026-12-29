@@ -33,7 +33,7 @@ pub const SUPPORTED_EXTENSION_HOST_SCHEMA_VERSIONS: &[u32] = &[
     EXTENSION_HOST_SCHEMA_VERSION_V2,
 ];
 /// 配置目录下存放运行时插件清单的子目录。
-pub const EXTENSIONS_DIR: &str = "extensions";
+pub const EXTENSIONS_DIR: &str = "plugins";
 const MAX_ID_LEN: usize = 128;
 const V2_MANIFEST_FIELDS: &[&str] = &[
     "id",
@@ -1303,7 +1303,7 @@ pub struct ManifestLoadReport {
     pub updates: Vec<RuntimePluginUpdate>,
 }
 
-/// 扫描目录下 `*.json` 清单（按文件名排序；目录不存在视为空，不报错）。
+/// 扫描 `<插件 ID>/plugin.json` 或随旧版布局迁移的根目录 `*.json` 清单。
 pub fn load_manifest_dir(dir: &Path) -> ManifestLoadReport {
     let mut report = ManifestLoadReport::default();
     let entries = match std::fs::read_dir(dir) {
@@ -1320,10 +1320,16 @@ pub fn load_manifest_dir(dir: &Path) -> ManifestLoadReport {
     let mut files: Vec<PathBuf> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        .filter_map(|path| {
+            if path.is_dir() {
+                let manifest = path.join("plugin.json");
+                manifest.is_file().then_some(manifest)
+            } else {
+                path.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+                    .then_some(path)
+            }
         })
         .collect();
     files.sort();

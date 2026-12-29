@@ -12,7 +12,7 @@ use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled,
-    TestSupportExt as _, WeakEntity, Window, deferred, div, px,
+    TestSupportExt as _, WeakEntity, Window, div, px,
 };
 use crate::settings::ui::{SettingsView, controls};
 use keyide_platform::serde_json::Value;
@@ -503,9 +503,7 @@ impl CodeEditingPage {
                             cx.notify();
                         }),
                     ))
-                    .when_some(menu, |this, menu| {
-                        this.child(deferred(menu).with_priority(1))
-                    }),
+                    .when_some(menu, |this, menu| this.child(menu)),
             )
             .into_any_element()
     }

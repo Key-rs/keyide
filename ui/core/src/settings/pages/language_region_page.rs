@@ -607,7 +607,7 @@ fn language_region_menu(
             );
         }
     }
-    menu_el.into_any_element()
+    controls::choice_popup(menu_el)
 }
 
 impl SettingsPagesHost {

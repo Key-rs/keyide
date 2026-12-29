@@ -25,9 +25,8 @@ fn empty_query_lists_every_candidate_with_the_first_hit_on_top(cx: &mut TestAppC
     let (palette, cx) = open_palette(cx);
     cx.update(|window, cx| {
         window.render_frame(cx);
-        let state = palette.read(cx).state.clone();
         assert_eq!(
-            state.read(cx).matched_count(),
+            palette.read(cx).matched_count(cx),
             crate::action::search::LIMIT,
             "空查询命中全部候选但面板上限 {} 条",
             crate::action::search::LIMIT
@@ -47,14 +46,12 @@ fn a_stub_candidate_comes_in_disabled(cx: &mut TestAppContext) {
     // `src/action/catalog.rs` 的 `("Exit", "退出(X)", MENU_SEARCH)`；Stub 行整行禁用。
     let (palette, cx) = open_palette(cx);
     cx.update(|window, cx| {
-        let state = palette.read(cx).state.clone();
-        state.update(cx, |state, cx| state.set_query("退出", window, cx));
+        palette.update(cx, |palette, cx| palette.set_query("退出", window, cx));
     });
     cx.run_until_parked();
     cx.update(|window, cx| {
         window.render_frame(cx);
-        let state = palette.read(cx).state.clone();
-        assert_eq!(state.read(cx).matched_count(), 1);
+        assert_eq!(palette.read(cx).matched_count(cx), 1);
         let first = window.find(IndexPath::new(0).section(0));
         assert_eq!(first.label(), Some("退出(X)"));
         assert_eq!(first.disabled(), Some(true), "Stub 候选整行禁用");
@@ -85,32 +82,34 @@ fn action_for_hands_out_live_actions_only(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_query_change_rerenders_the_rows(cx: &mut TestAppContext) {
     // 查询只该改行集："终端"恰好命中一条——`src/plugins/terminal.rs:18` 的 title 逐字
-    // 就叫"终端"，其余 28 条的标题与组名都不含该串；"/" 是命令前缀（裁定 R3），
-    // 内核直接交空集。
+    // 就叫"终端"，其余 28 条的标题与组名都不含该串；"/" 走 IDEA 命令模式，
+    // 空命令查询列出全部可用动作（单 contributor 上限 30）。
     let (palette, cx) = open_palette(cx);
     cx.update(|window, cx| {
-        let state = palette.read(cx).state.clone();
-        state.update(cx, |state, cx| state.set_query("终端", window, cx));
+        palette.update(cx, |palette, cx| palette.set_query("终端", window, cx));
     });
     cx.run_until_parked();
     cx.update(|window, cx| {
         window.render_frame(cx);
-        let state = palette.read(cx).state.clone();
-        assert_eq!(state.read(cx).matched_count(), 1);
+        assert_eq!(palette.read(cx).matched_count(cx), 1);
         let first = window.find(IndexPath::new(0).section(0));
         assert_eq!(first.label(), Some("终端"));
         // None 即未禁用（kit 快照只记 accesskit 的 Disabled 位，见上一条测试）。
         assert_eq!(first.disabled(), None);
     });
     cx.update(|window, cx| {
-        let state = palette.read(cx).state.clone();
-        state.update(cx, |state, cx| state.set_query("/", window, cx));
+        palette.update(cx, |palette, cx| palette.set_query("/", window, cx));
     });
     cx.run_until_parked();
     cx.update(|window, cx| {
         window.render_frame(cx);
-        let state = palette.read(cx).state.clone();
-        assert_eq!(state.read(cx).matched_count(), 0, "R3：/ 前缀交空集");
+        assert_eq!(
+            palette.read(cx).matched_count(cx),
+            crate::action::search::LIMIT,
+            "/ 进入命令模式，列出动作"
+        );
+        let first = window.find(IndexPath::new(0).section(0));
+        assert_eq!(first.label(), Some("Python 控制台"));
     });
 }
 
@@ -153,17 +152,17 @@ fn folder_palette_aggregates_contributors_and_opens_text_symbol_file_and_setting
 
     // 文本命中 → OpenFile(line) 打开文件并跳到命中行。
     cx.update(|window, cx| {
-        let state = palette.read(cx).state.clone();
-        state.update(cx, |state, cx| state.set_query("secret_word", window, cx));
+        palette.update(cx, |palette, cx| {
+            palette.set_query("secret_word", window, cx)
+        });
     });
     cx.run_until_parked();
     cx.update(|window, cx| {
         window.render_frame(cx);
-        let state = palette.read(cx).state.clone();
         let hits = palette.read(cx).hits("secret_word", cx);
         assert!(!hits.is_empty(), "全文搜索应命中 secret_word");
         assert_eq!(
-            state.read(cx).matched_count(),
+            palette.read(cx).matched_count(cx),
             hits.len(),
             "面板行数等于统一搜索结果数"
         );
@@ -344,14 +343,12 @@ fn folder_palette_shows_plugin_contributed_search_category(cx: &mut TestAppConte
     let (palette, cx) = cx.add_window_view(Palette::new);
     cx.update(|window, cx| {
         window.render_frame(cx);
-        let state = palette.read(cx).state.clone();
-        state.update(cx, |state, cx| state.set_query("frob", window, cx));
+        palette.update(cx, |palette, cx| palette.set_query("frob", window, cx));
     });
     cx.run_until_parked();
     cx.update(|window, cx| {
         window.render_frame(cx);
-        let state = palette.read(cx).state.clone();
-        assert_eq!(state.read(cx).matched_count(), 1);
+        assert_eq!(palette.read(cx).matched_count(cx), 1);
         let first = window.find(IndexPath::new(0).section(0));
         assert_eq!(first.label(), Some("Frobnicate 插件项"));
         assert_eq!(first.disabled(), None);
@@ -370,16 +367,268 @@ fn a_group_name_only_hit_keeps_every_row_visible(cx: &mut TestAppContext) {
     // 拉(U+62C9) 最小，所以首行还是"拉取请求"。
     let (palette, cx) = open_palette(cx);
     cx.update(|window, cx| {
-        let state = palette.read(cx).state.clone();
-        state.update(cx, |state, cx| state.set_query("窗口", window, cx));
+        palette.update(cx, |palette, cx| palette.set_query("窗口", window, cx));
     });
     cx.run_until_parked();
     cx.update(|window, cx| {
         window.render_frame(cx);
-        let state = palette.read(cx).state.clone();
         // 真实目录里除窗口组 16 条外还有 11 条标题含「窗口」的动作（工具窗口/活动工具窗口等）。
-        assert_eq!(state.read(cx).matched_count(), 27);
+        assert_eq!(palette.read(cx).matched_count(cx), 27);
         let found = window.find(IndexPath::new(11).section(0));
         assert_eq!(found.label(), Some("Python 控制台"));
     });
+}
+
+#[gpui_kit::test]
+fn search_everywhere_tabs_filter_like_idea(cx: &mut TestAppContext) {
+    let base = temp_project("idea-tabs");
+    let root = base.join("project");
+    let config = base.join("config");
+    std::fs::write(
+        root.join("src/widget.rs"),
+        "struct Widget {}\nfn helper() {}\n",
+    )
+    .unwrap();
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入文件夹工程");
+    });
+    cx.run_until_parked();
+    let (palette, cx) = cx.add_window_view(Palette::new);
+
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        palette.update(cx, |palette, cx| palette.set_query("Widget", window, cx));
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let hits = palette.read(cx).hits("Widget", cx);
+        assert!(
+            hits.iter()
+                .any(|hit| hit.title == "Widget" && hit.kind == PaletteHitKind::Class),
+            "All tab should include class-like symbols: {hits:?}"
+        );
+        assert!(
+            hits.iter()
+                .any(|hit| hit.title == "widget.rs" && hit.kind == PaletteHitKind::File),
+            "All tab should include files: {hits:?}"
+        );
+        window.click("search-everywhere-tab-classes", cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert_eq!(palette.read(cx).tab(), SearchEverywhereTab::Classes);
+        let hits = palette.read(cx).hits("Widget", cx);
+        assert_eq!(
+            hits.iter()
+                .map(|hit| (hit.title.as_ref(), hit.kind))
+                .collect::<Vec<_>>(),
+            vec![("Widget", PaletteHitKind::Class)],
+            "Classes tab keeps only class-like symbols"
+        );
+        palette.update(cx, |palette, cx| palette.set_query("main", window, cx));
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            palette.read(cx).matched_count(cx),
+            0,
+            "function symbols are not in Classes"
+        );
+        window.click("search-everywhere-tab-symbols", cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let hits = palette.read(cx).hits("main", cx);
+        assert!(
+            hits.iter()
+                .any(|hit| hit.title == "main" && hit.kind == PaletteHitKind::Symbol),
+            "Symbols tab includes functions: {hits:?}"
+        );
+        assert!(hits.iter().all(|hit| hit.kind == PaletteHitKind::Symbol));
+        window.click("search-everywhere-tab-files", cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let hits = palette.read(cx).hits("main", cx);
+        assert!(
+            hits.iter()
+                .any(|hit| hit.title == "main.rs" && hit.kind == PaletteHitKind::File),
+            "Files tab includes files: {hits:?}"
+        );
+        assert!(hits.iter().all(|hit| hit.kind == PaletteHitKind::File));
+        window.click("search-everywhere-tab-actions", cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        palette.update(cx, |palette, cx| palette.set_query("终端", window, cx));
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let hits = palette.read(cx).hits("终端", cx);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].title.as_ref(), "终端");
+        assert_eq!(hits[0].kind, PaletteHitKind::Action);
+        window.click("search-everywhere-tab-text", cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        palette.update(cx, |palette, cx| {
+            palette.set_query("secret_word", window, cx)
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let hits = palette.read(cx).hits("secret_word", cx);
+        assert!(
+            hits.iter().all(|hit| hit.kind == PaletteHitKind::Text),
+            "Text tab keeps only text hits: {hits:?}"
+        );
+        assert!(!hits.is_empty(), "text index should find secret_word");
+        window.click("search-everywhere-tab-all", cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert_eq!(palette.read(cx).tab(), SearchEverywhereTab::All);
+        palette.update(cx, |palette, cx| palette.set_query("/终端", window, cx));
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let hits = palette.read(cx).hits("/终端", cx);
+        assert_eq!(hits.len(), 1, "slash enters command mode: {hits:?}");
+        assert_eq!(hits[0].kind, PaletteHitKind::Action);
+        assert_eq!(hits[0].title.as_ref(), "终端");
+        let plain = palette.read(cx).hits("终端", cx);
+        assert!(
+            plain.iter().all(|hit| hit.kind != PaletteHitKind::Action),
+            "plain All query must search files/symbols/text/settings, not commands: {plain:?}"
+        );
+    });
+    std::fs::remove_dir_all(&base).ok();
+}
+
+#[gpui_kit::test]
+fn search_everywhere_empty_query_shows_recent_files_and_tab_cycles(cx: &mut TestAppContext) {
+    let base = temp_project("idea-recent");
+    let root = base.join("project");
+    let config = base.join("config");
+    let alpha = root.join("alpha.txt");
+    let beta = root.join("beta.txt");
+    std::fs::write(&alpha, "alpha\n").unwrap();
+    std::fs::write(&beta, "beta\n").unwrap();
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入文件夹工程");
+    });
+    cx.run_until_parked();
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
+    let vfs = project.vfs().clone();
+    let editor = cx.update(|cx| crate::workspace_session::editor(cx).expect("编辑器会话"));
+    let (palette, cx) = cx.add_window_view(Palette::new);
+    cx.update(|window, cx| {
+        editor.update(cx, |session, cx| {
+            session
+                .open_file(&beta, &vfs, window, cx)
+                .expect("open beta");
+            session
+                .open_file(&alpha, &vfs, window, cx)
+                .expect("open alpha");
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let hits = palette.read(cx).hits("", cx);
+        assert_eq!(
+            hits.iter()
+                .map(|hit| hit.title.as_ref())
+                .collect::<Vec<_>>(),
+            vec!["alpha.txt", "beta.txt"],
+            "empty All tab lists recent files newest first"
+        );
+        assert!(hits.iter().all(|hit| hit.kind == PaletteHitKind::File));
+        assert_eq!(hits[0].subtitle.as_ref(), ".");
+        let first = window.find(IndexPath::new(0).section(0));
+        assert_eq!(first.label(), Some("alpha.txt"));
+        palette.update(cx, |palette, cx| palette.focus(window, cx));
+        window.render_frame(cx);
+    });
+    cx.simulate_keystrokes("tab");
+    assert_eq!(
+        cx.update(|_, cx| palette.read(cx).tab()),
+        SearchEverywhereTab::Classes
+    );
+    cx.simulate_keystrokes("shift-tab");
+    assert_eq!(
+        cx.update(|_, cx| palette.read(cx).tab()),
+        SearchEverywhereTab::All
+    );
+    std::fs::remove_dir_all(&base).ok();
+}
+
+#[gpui_kit::test]
+fn search_everywhere_include_non_project_finds_open_external_documents(cx: &mut TestAppContext) {
+    let base = temp_project("idea-non-project");
+    let root = base.join("project");
+    let config = base.join("config");
+    let external = base.join("outside_special.rs");
+    std::fs::write(&external, "fn outside_special() {}\n").unwrap();
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入文件夹工程");
+    });
+    cx.run_until_parked();
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
+    project.documents().open(&external).expect("打开外部文档");
+    let (palette, cx) = cx.add_window_view(Palette::new);
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        palette.update(cx, |palette, cx| {
+            palette.set_query("outside_special", window, cx)
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(
+            palette
+                .read(cx)
+                .hits("outside_special", cx)
+                .iter()
+                .all(|hit| hit.title != "outside_special.rs"),
+            "external open document must be hidden while non-project is off"
+        );
+        window.click("search-everywhere-include-non-project", cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(palette.read(cx).include_non_project());
+        let hits = palette.read(cx).hits("outside_special", cx);
+        assert!(
+            hits.iter().any(|hit| hit.title == "outside_special.rs"
+                && matches!(
+                    &hit.action,
+                    PaletteAction::Search(SearchAction::OpenFile { path, .. }) if path == &external
+                )),
+            "include non-project should surface the external open document: {hits:?}"
+        );
+    });
+    std::fs::remove_dir_all(&base).ok();
 }

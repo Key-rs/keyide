@@ -1,9 +1,9 @@
 //! 边缘竖条（工具窗口按钮条 / stripe）：左侧上组为左侧工具窗（主组+split），
 //! 下组为底部主组；右侧上组为右侧工具窗，下组为底部 split 组。
 
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
-use gpui_kit::base::{A11yDisabledExt as _, TestSupportExt as _};
+use gpui_kit::base::{A11yDisabledExt as _, ElementExt as _, TestSupportExt as _};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::Selectable as _;
@@ -12,7 +12,7 @@ use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as
 use gpui_kit::component::dock::{DockArea, DockPlacement};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Div, ElementId, Entity, Global, Hsla,
+    AnyElement, App, AppContext as _, Bounds, ClickEvent, Div, ElementId, Entity, Global, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, ReadGlobal as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point, px,
 };
@@ -126,14 +126,7 @@ pub fn left_rail(
     window: &Window,
     cx: &App,
 ) -> impl IntoElement {
-    column(
-        area,
-        DockPlacement::Left,
-        Some((DockPlacement::Bottom, false)),
-        more,
-        window,
-        cx,
-    )
+    column(area, DockPlacement::Left, more, window, cx)
 }
 
 /// 右竖条：上组是右侧工具窗口（主组 + split 上下），下组是底部工具窗口 split 组。
@@ -143,14 +136,7 @@ pub fn right_rail(
     window: &Window,
     cx: &App,
 ) -> impl IntoElement {
-    column(
-        area,
-        DockPlacement::Right,
-        Some((DockPlacement::Bottom, true)),
-        more,
-        window,
-        cx,
-    )
+    column(area, DockPlacement::Right, more, window, cx)
 }
 
 pub const RAIL_LEFT_ID: &str = "keyide-rail-left";
@@ -158,8 +144,7 @@ pub const RAIL_RIGHT_ID: &str = "keyide-rail-right";
 
 fn column(
     area: &Entity<DockArea>,
-    top: DockPlacement,
-    bottom: Option<(DockPlacement, bool)>,
+    side: DockPlacement,
     more: &Entity<RailMoreMenu>,
     window: &Window,
     cx: &App,
@@ -170,62 +155,111 @@ fn column(
     let rail = &theme.active.stripe;
     let drag = &theme.active.drag;
     let state = area.read(cx);
-    let strip = div().h_full().flex().flex_col();
     let host_window = window_id(window);
+    let bottom_split = side == DockPlacement::Right;
     let content_height = (window.viewport_size().height
         - theme.active.chrome.title_bar_height
         - theme.active.chrome.status_bar_height)
         .max(px(0.));
-    let bottom_slots =
-        bottom.map(|(placement, fixed)| slots_in_group(host_window, cx, placement, fixed));
-    let bottom_height = bottom_slots
-        .as_ref()
-        .map_or(px(0.), |slots| slots_height(slots, rail));
-    let top_budget = (content_height - bottom_height).max(px(0.));
-    let (top_visible, top_hidden) =
-        layout_slots(slots_in(host_window, cx, top), Some(top_budget), rail);
-
-    let top_section = section(
-        area,
-        top,
-        None,
-        top_visible,
-        top_hidden,
-        more,
+    let bottom_slots = slots_in_group(host_window, cx, DockPlacement::Bottom, bottom_split);
+    let (top_visible, top_hidden) = layout_slots(
+        slots_in(host_window, cx, side),
+        Some((content_height - slots_height(&bottom_slots, rail)).max(px(0.))),
         rail,
-        drag,
-        state,
-        window,
-        cx,
-    )
-    .flex_1();
-    let strip = match bottom {
-        Some((bottom, fixed_split)) => {
-            let (bottom_visible, bottom_hidden) =
-                layout_slots(bottom_slots.unwrap_or_default(), Some(content_height), rail);
-            strip.child(top_section).child(section(
-                area,
-                bottom,
-                Some(fixed_split),
-                bottom_visible,
-                bottom_hidden,
+    );
+    let (bottom_visible, bottom_hidden) = layout_slots(bottom_slots, Some(content_height), rail);
+    let active_target = dnd::feedback(cx).map(|(target, _)| target);
+    let preview_in_primary =
+        active_target.is_some_and(|target| target.anchor == side && !target.is_split);
+    let preview_in_bottom = active_target.is_some_and(|target| {
+        target.anchor == DockPlacement::Bottom && target.is_split == bottom_split
+    });
+    let layout = drop::RailDropLayout::new(
+        side,
+        &top_visible,
+        bottom_visible.len(),
+        u8::from(!bottom_hidden.is_empty()) + u8::from(preview_in_bottom),
+        rail,
+        theme.active.chrome.island_gap,
+        preview_in_primary,
+    );
+
+    let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
+    let measured = bounds.clone();
+    let move_area = area.clone();
+    let drop_area = area.clone();
+    div()
+        .h_full()
+        .w(rail.width)
+        .flex()
+        .flex_col()
+        .id(if bottom_split {
+            RAIL_RIGHT_ID
+        } else {
+            RAIL_LEFT_ID
+        })
+        .test_support()
+        .child(
+            section(
+                side,
+                None,
+                top_visible,
+                top_hidden,
                 more,
                 rail,
                 drag,
                 state,
                 window,
                 cx,
-            ))
-        }
-        None => strip.child(top_section),
-    };
-    strip
-        .id(match top {
-            DockPlacement::Left => RAIL_LEFT_ID,
-            DockPlacement::Right => RAIL_RIGHT_ID,
-            DockPlacement::Bottom | DockPlacement::Center => RAIL_LEFT_ID,
+            )
+            .flex_1(),
+        )
+        .child(section(
+            DockPlacement::Bottom,
+            Some(bottom_split),
+            bottom_visible,
+            bottom_hidden,
+            more,
+            rail,
+            drag,
+            state,
+            window,
+            cx,
+        ))
+        .on_drag_move::<ToolWindowDrag>(move |drag, _, cx| {
+            let position = drag.event.position;
+            if let Some((target, preview)) =
+                layout.target(drag.bounds, position, move_area.read(cx))
+            {
+                dnd::set_rail_feedback(target, position, preview, cx);
+            }
         })
-        .test_support()
+        .on_drop::<ToolWindowDrag>(move |drag, window, cx| {
+            let position = window.mouse_position();
+            let Some(bounds) = bounds.get().filter(|bounds| bounds.contains(&position)) else {
+                return;
+            };
+            // The last move's preview may have inserted a row before mouse-up.
+            let target = dnd::feedback(cx)
+                .filter(|(target, at)| {
+                    *at == position
+                        && (target.anchor == side
+                            || (target.anchor == DockPlacement::Bottom
+                                && target.is_split == bottom_split))
+                })
+                .map(|(target, _)| target)
+                .or_else(|| {
+                    layout
+                        .target(bounds, position, drop_area.read(cx))
+                        .map(|(target, _)| target)
+                });
+            let Some(mut target) = target else {
+                return;
+            };
+            target.order = rail_insert_order(window_id(window), cx, drag.name, target);
+            dnd::commit_move(&drop_area, drag.name, target, window, cx);
+        })
+        .on_prepaint(move |bounds, _, _| measured.set(Some(bounds)))
         .into_any_element()
 }
 
@@ -276,9 +310,35 @@ pub fn slots_in_group_from(
         .collect()
 }
 
+/// Convert the visible gap (including the source button) to a layout index
+/// after removing the dragged tool window. Iconless entries don't use rail rows.
+fn rail_insert_order(
+    window: HostWindowId,
+    cx: &App,
+    source: PanelName,
+    target: dnd::DropTarget,
+) -> u32 {
+    let entries = tool_windows::group_entries_for(window, cx, target.anchor, target.is_split);
+    let registry = Registry::global(cx);
+    let mut row = 0;
+    let mut order = 0;
+    for entry in entries {
+        if registry
+            .find(entry.name)
+            .is_some_and(|descriptor| descriptor.icon.is_some())
+        {
+            if row == target.order {
+                break;
+            }
+            row += 1;
+        }
+        order += u32::from(entry.name != source);
+    }
+    order
+}
+
 #[allow(clippy::too_many_arguments)]
 fn section(
-    area: &Entity<DockArea>,
     anchor: DockPlacement,
     fixed_split: Option<bool>,
     slots: Vec<Slot>,
@@ -337,39 +397,7 @@ fn section(
             .collect();
         section = section.child(more_cell(anchor, rail, more, items, cx));
     }
-    let drop_area = area.clone();
     section
-        .on_drag_move::<ToolWindowDrag>(move |drag, window, cx| {
-            let id = crate::tool_windows::dock::window_id(window);
-            dnd::update_rail_section_feedback(
-                id,
-                cx,
-                anchor,
-                fixed_split,
-                drag.bounds,
-                drag.event.position,
-            );
-        })
-        .on_drop::<ToolWindowDrag>(move |drag, window, cx| {
-            let target = dnd::feedback(cx)
-                .map(|(target, _)| target)
-                .filter(|target| matches_target(*target))
-                .unwrap_or_else(|| {
-                    let is_split = fixed_split.unwrap_or(false);
-                    let order = if fixed_split.is_some() {
-                        let id = crate::tool_windows::dock::window_id(window);
-                        tool_windows::group_entries_for(id, cx, anchor, is_split).len() as u32
-                    } else {
-                        0
-                    };
-                    dnd::DropTarget {
-                        anchor,
-                        is_split,
-                        order,
-                    }
-                });
-            dnd::commit_move(&drop_area, drag.name, target, window, cx);
-        })
 }
 
 fn more_cell(

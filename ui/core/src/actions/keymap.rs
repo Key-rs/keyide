@@ -64,6 +64,14 @@ pub const fn bindings() -> &'static [Binding] {
             keystrokes: "ctrl-s",
             action: "SaveAll",
         },
+        Binding {
+            keystrokes: "ctrl-shift-f",
+            action: "FindInPath",
+        },
+        Binding {
+            keystrokes: "ctrl-shift-r",
+            action: "ReplaceInPath",
+        },
         // 转到定义（P3）：gpui-kit 编辑器动作，提供者由 LSP 接线。
         Binding {
             keystrokes: "f12",

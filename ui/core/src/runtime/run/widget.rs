@@ -131,8 +131,7 @@ impl RunWidget {
                         };
                         // Project stores share a change bus; only read the bound store.
                         if configurations_changed {
-                            if let Some(manager) = &run.manager
-                                && let Ok(list) = manager.reload()
+                            if let Ok(list) = project.run_manager().reload()
                                 && list != run.configurations
                             {
                                 run.install_configurations(list);

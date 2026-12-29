@@ -18,10 +18,19 @@ pub type LanguageFuture<T> =
 /// 语言服务失败分类（含未配置/未就绪/协议/IO）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LanguageError {
-    Unsupported { feature: &'static str },
-    Unavailable { language: String, reason: String },
-    NotReady { language: String },
+    Unsupported {
+        feature: &'static str,
+    },
+    Unavailable {
+        language: String,
+        reason: String,
+    },
+    NotReady {
+        language: String,
+    },
     Protocol(String),
+    /// The server supplied an edit this client cannot apply in full.
+    WorkspaceEditRejected(String),
     Io(String),
 }
 
@@ -34,6 +43,7 @@ impl fmt::Display for LanguageError {
             }
             Self::NotReady { language } => write!(f, "语言服务尚未就绪 [{language}]"),
             Self::Protocol(message) => write!(f, "语言服务协议错误: {message}"),
+            Self::WorkspaceEditRejected(reason) => write!(f, "拒绝工作区编辑: {reason}"),
             Self::Io(message) => write!(f, "语言服务 IO 错误: {message}"),
         }
     }
@@ -194,6 +204,27 @@ pub struct SemanticToken {
 pub struct FileEdit {
     pub path: PathBuf,
     pub edits: Vec<TextEdit>,
+    /// The target document version used to calculate these ranges, if known.
+    pub version: Option<i64>,
+    /// The exact target text used to calculate these ranges, if available.
+    pub expected_text: Option<String>,
+    /// The provider explicitly based these ranges on the on-disk document.
+    pub disk_base: bool,
+    /// Logical-content fingerprint captured when these ranges were computed (e.g. search).
+    pub base_fingerprint: Option<u128>,
+}
+
+impl FileEdit {
+    pub fn new(path: impl Into<PathBuf>, edits: Vec<TextEdit>) -> Self {
+        Self {
+            path: path.into(),
+            edits,
+            version: None,
+            expected_text: None,
+            disk_base: false,
+            base_fingerprint: None,
+        }
+    }
 }
 
 /// 跨文件工作区编辑（rename/code action 等）：按文件分组的有序文本编辑。
@@ -282,7 +313,8 @@ pub struct TextEdit {
 pub struct CodeAction {
     pub title: String,
     pub kind: Option<String>,
-    pub edits: Vec<TextEdit>,
+    pub workspace_edit: Option<WorkspaceEdit>,
+    pub disabled_reason: Option<String>,
     pub is_preferred: bool,
     /// Opaque JSON payload for host-side side effects (e.g. Grazi exception quick fix).
     pub data: Option<String>,
@@ -333,7 +365,7 @@ impl WorkspaceFolder {
     }
 }
 
-/// 文档全文快照；版本号只在同一文档的连续编辑中递增。
+/// 全文同步使用平台文档的原始版本号。相同版本对应相同文本；关闭后重新打开才可重置版本号。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocumentSnapshot {
     pub path: PathBuf,

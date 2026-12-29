@@ -146,6 +146,24 @@ pub trait ActionHost: 'static {
         limit: usize,
         cancel: &CancelToken,
     ) -> Option<SearchResponse>;
+
+    /// Search Everywhere restricted to one IDEA-style tab; hosts without tab
+    /// support fall back to the flat query.
+    #[allow(clippy::too_many_arguments)]
+    fn search_everywhere_in_tab(
+        &self,
+        cx: &App,
+        application: Application,
+        project: Project,
+        query: &str,
+        tab: Option<&str>,
+        include_non_project: bool,
+        limit: usize,
+        cancel: &CancelToken,
+    ) -> Option<SearchResponse> {
+        let _ = (tab, include_non_project);
+        self.search_everywhere(cx, application, project, query, limit, cancel)
+    }
     fn notify_warning(&self, window: &mut Window, cx: &mut App, message: &str);
     fn invoke_handler(&self, id: &str, window: &mut Window, cx: &mut App) -> bool {
         let _ = (id, window, cx);

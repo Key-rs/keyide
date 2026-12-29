@@ -192,6 +192,7 @@ fn the_separator_takes_a_slot_of_its_own() {
         [
             Slot::Panel(PanelName("project")),
             Slot::Panel(PanelName("commit")),
+            Slot::Panel(PanelName("search")),
             Slot::Panel(PanelName("pull-requests")),
             Slot::Separator,
             Slot::Panel(PanelName("structure")),
@@ -372,7 +373,14 @@ fn a_plugin_contribution_takes_a_rail_slot_without_touching_the_core() {
         .collect::<Vec<_>>();
     assert_eq!(
         names,
-        ["project", "commit", "pull-requests", "fake", "structure"],
+        [
+            "project",
+            "commit",
+            "search",
+            "pull-requests",
+            "fake",
+            "structure",
+        ],
         "非 split 组按 order 排在前面，split 组在分隔线之后"
     );
     // 默认布局是框架自己的定表（平台的 defaultToolWindowlayoutProvider），
@@ -400,6 +408,10 @@ fn rail_overflow_moves_tail_panels_into_more_menu_and_selection_reveals_panel(
         assert!(window.try_find("rail-cell-project").is_some());
         assert!(window.try_find("rail-cell-commit").is_some());
         assert!(
+            window.try_find("rail-cell-search").is_none(),
+            "溢出的搜索按钮不直接绘制在竖条上"
+        );
+        assert!(
             window.try_find("rail-cell-pull-requests").is_none(),
             "溢出的 PR 按钮不直接绘制在竖条上"
         );
@@ -419,15 +431,17 @@ fn rail_overflow_moves_tail_panels_into_more_menu_and_selection_reveals_panel(
         assert!(more.read(cx).is_open(), "点击更多按钮打开溢出菜单");
         assert_eq!(more.read(cx).placement(), Some(DockPlacement::Left));
         let ids: Vec<_> = more.read(cx).items().iter().map(|i| i.name.0).collect();
-        assert_eq!(ids, vec!["pull-requests", "structure"]);
+        assert_eq!(ids, vec!["search", "pull-requests", "structure"]);
         let menu = window.find("rail-more-menu").bounds();
         assert_eq!(f32::from(menu.size.width), 220.0);
         assert!(
             window.try_find("rail-more-item-pull-requests").is_some(),
             "溢出菜单列出被收入的面板"
         );
+        assert!(window.try_find("rail-more-item-search").is_some());
         assert!(window.try_find("rail-more-item-structure").is_some());
-        // 键盘 Down + Enter 选择第二项（structure）→ 展开左栏并聚焦。
+        // 键盘 Down + Down + Enter 选择第三项（structure）→ 展开左栏并聚焦。
+        window.press("down", cx);
         window.press("down", cx);
         window.press("enter", cx);
     })

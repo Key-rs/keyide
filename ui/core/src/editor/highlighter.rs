@@ -76,7 +76,13 @@ impl InputHighlighter for PlatformHighlighter {
             if start > cursor {
                 runs.push((cursor..start, HighlightStyle::default()));
             }
-            let style = resolver.style(&span.capture).unwrap_or_default();
+            // Tree-sitter's documentation capture has a different spelling
+            // from the editor theme's dedicated documentation style.
+            let name = match span.capture.as_str() {
+                "comment.documentation" => "comment.doc",
+                name => name,
+            };
+            let style = resolver.style(name).unwrap_or_default();
             runs.push((start..end, style));
             cursor = end;
         }
@@ -156,7 +162,38 @@ pub fn editor_diagnostics(text: &str, diagnostics: &[PlatformDiagnostic]) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyide_platform::language::{LineColumn, TextRange};
+    use keyide_platform::language::{LineColumn, SyntaxSpan, TextRange};
+
+    #[test]
+    fn documentation_comments_are_italic_without_restyling_plain_comments() {
+        struct Styles;
+        impl HighlightStyleResolver for Styles {
+            fn style(&self, name: &str) -> Option<HighlightStyle> {
+                (name == "comment.doc").then_some(HighlightStyle {
+                    font_style: Some(gpui_kit::FontStyle::Italic),
+                    ..HighlightStyle::default()
+                })
+            }
+        }
+
+        let mut syntax = SyntaxSnapshot::empty("rust");
+        syntax.highlights = vec![
+            SyntaxSpan {
+                range: 0..4,
+                capture: "comment.documentation".into(),
+            },
+            SyntaxSpan {
+                range: 5..9,
+                capture: "comment".into(),
+            },
+        ];
+        let highlighter = PlatformHighlighter::new("rust", Rc::new(RefCell::new(syntax)));
+        let styled = highlighter.styles(&(0..9), &Styles);
+        assert_eq!(styled[0].0, 0..4);
+        assert_eq!(styled[0].1.font_style, Some(gpui_kit::FontStyle::Italic));
+        assert_eq!(styled[2].0, 5..9);
+        assert_eq!(styled[2].1.font_style, None);
+    }
 
     #[test]
     fn diagnostics_convert_utf16_columns_and_keep_source_code() {

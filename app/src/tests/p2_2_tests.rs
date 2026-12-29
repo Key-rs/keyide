@@ -23,7 +23,7 @@ fn prepare_config_with_manifest(tag: &str) -> (std::path::PathBuf, std::path::Pa
     }
     let project = base.join("project");
     let config = base.join("config");
-    let extensions = config.join("extensions");
+    let extensions = config.join("plugins");
     std::fs::create_dir_all(&project).expect("建工程目录");
     std::fs::create_dir_all(&extensions).expect("建扩展目录");
     std::fs::write(project.join("README.md"), "# demo\n").expect("写工程文件");

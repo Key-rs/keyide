@@ -103,6 +103,10 @@ pub const LSP_TYPE_HINTS_KEY: &str =
     keyide_platform::product_settings_key_prefix!("editor.inlay-hints.lsp.types");
 pub const LSP_OTHER_HINTS_KEY: &str =
     keyide_platform::product_settings_key_prefix!("editor.inlay-hints.lsp.other");
+pub const CODE_VISION_USAGES_KEY: &str =
+    keyide_platform::product_settings_key_prefix!("editor.inlay-hints.code_vision.usages");
+pub const CODE_VISION_AUTHORS_KEY: &str =
+    keyide_platform::product_settings_key_prefix!("editor.inlay-hints.code_vision.authors");
 
 /// Application-wide visibility of the three kinds delivered by the LSP adapter.
 #[derive(Clone, Copy)]
@@ -554,6 +558,7 @@ pub fn register_schema(application: &Application) -> Result<(), SettingsError> {
     crate::settings::pages::language_json_schema_page::register_settings(service)?;
     crate::settings::pages::language_json_schema_remote_page::register_settings(service)?;
     crate::settings::pages::editor_grazi_page::register_settings(service)?;
+    crate::settings::pages::editor_spelling_page::register_settings(service)?;
     if !service.is_registered(ADVANCED_RECENT_FILES_KEY) {
         service.register(&recent_files_limit_key())?;
     }

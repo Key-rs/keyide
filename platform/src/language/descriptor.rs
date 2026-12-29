@@ -17,6 +17,8 @@ pub struct LanguageServerConfig {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub enabled: bool,
+    /// 仅当工程已激活这些 Facet kind 时才允许启动该服务器；空表示无工程门控。
+    pub required_facets: Vec<String>,
 }
 
 impl LanguageServerConfig {
@@ -27,6 +29,7 @@ impl LanguageServerConfig {
             args: Vec::new(),
             env: Vec::new(),
             enabled: true,
+            required_facets: Vec::new(),
         }
     }
 
@@ -37,6 +40,15 @@ impl LanguageServerConfig {
 
     pub fn with_enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// 要求工程先激活指定 Facet；可多次调用追加约束。
+    pub fn requiring_facet(mut self, facet: impl Into<String>) -> Self {
+        let facet = facet.into();
+        if !facet.trim().is_empty() && !self.required_facets.contains(&facet) {
+            self.required_facets.push(facet);
+        }
         self
     }
 

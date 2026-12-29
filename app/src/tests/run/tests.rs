@@ -153,11 +153,14 @@ fn missing_configuration_reports_visible_failure(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn switching_project_terminates_running_process_tree(cx: &mut TestAppContext) {
-    let root = temp_root("cleanup");
-    let other = temp_root("cleanup-other");
+    let fixture = keyide_platform::test_support::TempProject::new("run-cleanup");
+    let root = fixture.root().to_path_buf();
+    let other = fixture.base_dir().join("other");
+    std::fs::create_dir(&other).unwrap();
     let marker = root.join("still-alive.txt");
-    let app = Application::new(root.join("config"));
+    let app = Application::new(fixture.config_dir());
     let project = app.open_folder(&root).expect("打开工程");
+    let other_project = app.open_folder(&other).expect("打开另一工程");
     let runtime = cx.update(|cx| cx.new(RunRuntime::new));
     #[cfg(windows)]
     let config = RunConfiguration::new("long", "长命令", "cmd")
@@ -183,16 +186,17 @@ fn switching_project_terminates_running_process_tree(cx: &mut TestAppContext) {
                     cx,
                 )
                 .expect("保存长命令配置");
+            assert!(runtime.start_active(cx).is_err());
+            assert!(!runtime.is_running());
+            project.set_trusted(true).unwrap();
             runtime.start_active(cx).expect("启动长命令");
             assert!(runtime.is_running());
-            runtime.open_project(Some(other.clone()), &project, cx);
+            runtime.open_project(Some(other.clone()), &other_project, cx);
             assert_eq!(runtime.status(), &RunStatus::Idle);
         });
     });
     std::thread::sleep(std::time::Duration::from_millis(150));
     assert!(!marker.exists(), "切换工程后旧进程树不应继续执行并写入文件");
-    std::fs::remove_dir_all(&root).ok();
-    std::fs::remove_dir_all(&other).ok();
 }
 
 struct RecordingBeforeRun {
@@ -244,8 +248,9 @@ impl Plugin for RecordingBeforeRunPlugin {
 
 #[gpui_kit::test]
 fn before_run_tasks_and_macros_are_applied_before_process_launch(cx: &mut TestAppContext) {
-    let root = temp_root("framework");
-    let config_dir = root.join("config");
+    let fixture = keyide_platform::test_support::TempProject::new("run-framework");
+    let root = fixture.root().to_path_buf();
+    let config_dir = fixture.config_dir().to_path_buf();
     let seen = Arc::new(Mutex::new(None));
     let plugin = RecordingBeforeRunPlugin { seen: seen.clone() };
     cx.update(|cx| {
@@ -329,5 +334,4 @@ fn before_run_tasks_and_macros_are_applied_before_process_launch(cx: &mut TestAp
             runtime.status()
         );
     });
-    std::fs::remove_dir_all(&root).ok();
 }

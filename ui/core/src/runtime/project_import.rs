@@ -88,6 +88,8 @@ pub struct ProjectImportState {
     retryable: bool,
     _sync_task: Option<Task<()>>,
     _model_task: Option<Task<()>>,
+    _facet_vfs_task: Option<Task<()>>,
+    _facet_events_task: Option<Task<()>>,
     script_watch_task: Option<Task<()>>,
     script_vfs_task: Option<Task<()>>,
     script_debounce_task: Option<Task<()>>,
@@ -112,6 +114,8 @@ impl ProjectImportState {
             retryable: false,
             _sync_task: None,
             _model_task: None,
+            _facet_vfs_task: None,
+            _facet_events_task: None,
             script_watch_task: None,
             script_vfs_task: None,
             script_debounce_task: None,
@@ -176,7 +180,7 @@ impl ProjectImportState {
     }
 
     pub fn can_retry(&self) -> bool {
-        self.retryable
+        self.retryable && self.project.as_ref().is_some_and(Project::is_trusted)
     }
 
     /// 工程打开/切换时调用：恢复持久化模型、订阅同步事件，并在检测到外部系统后启动同步。
@@ -198,6 +202,8 @@ impl ProjectImportState {
         self.retryable = false;
         self._sync_task = None;
         self._model_task = None;
+        self._facet_vfs_task = None;
+        self._facet_events_task = None;
         self.script_watch_task = None;
         self.script_vfs_task = None;
         self.script_debounce_task = None;
@@ -300,18 +306,69 @@ impl ProjectImportState {
             }
         }));
 
-        let Some(root) = self.root.clone() else {
+        if self.root.is_none() {
             cx.notify();
             return;
-        };
-        if let Some(system) = external_system::detect(project.application(), &root) {
-            if let Some(filter) = system.build_script_filter() {
-                self.watch_build_scripts(project, &root, filter, cx);
-            }
-            self.start_sync(project, cx);
-        } else {
-            cx.notify();
         }
+        let markers = keyide_platform::project_model::watched_marker_names(project.application());
+        if !markers.is_empty() {
+            let facets = project.facets();
+            let mut changes = project.vfs().event_stream();
+            self._facet_vfs_task = Some(cx.spawn(async move |_weak, _cx| {
+                while let Some(event) = changes.next().await {
+                    let relevant = match &event {
+                        VfsEvent::Created { path, .. }
+                        | VfsEvent::Deleted { path, .. }
+                        | VfsEvent::Changed { path } => marker_file(path, &markers),
+                        VfsEvent::Renamed { .. } => true,
+                        VfsEvent::Refreshed { .. } => false,
+                    };
+                    if relevant {
+                        facets.refresh();
+                    }
+                }
+            }));
+        }
+        let mut facet_events = project.facets().event_stream();
+        self._facet_events_task = Some(cx.spawn(async move |weak, cx| {
+            while facet_events.next().await.is_some() {
+                if weak
+                    .update(cx, |state, cx| {
+                        let Some(project) = state.project(cx) else {
+                            return;
+                        };
+                        if matches!(state.status, ImportStatus::Idle)
+                            && state.script_vfs_task.is_none()
+                            && !project.external_sync().is_running()
+                        {
+                            state.import(&project, true, cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+        self.import(project, true, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn trust_changed(
+        &mut self,
+        project: &Project,
+        trusted: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if trusted {
+            self.import(project, true, cx);
+        } else {
+            self.script_watch_task = None;
+            self.script_vfs_task = None;
+            self.script_debounce_task = None;
+            self.script_changes = ScriptChanges::default();
+        }
+        cx.notify();
     }
 
     fn watch_external_build_scripts(
@@ -398,6 +455,9 @@ impl ProjectImportState {
         let (Some(project), Some(root)) = (&self.project, &self.root) else {
             return false;
         };
+        if !project.is_trusted() {
+            return false;
+        }
         let build_dir = load_import_options(project).build_dir_for(root);
         if !relevant_build_script(&path, root, &build_dir, filter, project) {
             return false;
@@ -429,7 +489,7 @@ impl ProjectImportState {
             return;
         };
         let settings = load_build_script_sync(&project);
-        if !settings.enabled {
+        if !project.is_trusted() || !settings.enabled {
             self.script_changes.pending.clear();
             return;
         }
@@ -461,6 +521,13 @@ impl ProjectImportState {
     /// 用当前工程设置重新导入（新 generation，重新检测外部系统）。
     #[allow(dead_code)]
     pub fn reimport(&mut self, project: &Project, cx: &mut Context<Self>) {
+        self.import(project, false, cx);
+    }
+
+    fn import(&mut self, project: &Project, automatic: bool, cx: &mut Context<Self>) {
+        if !project.is_trusted() {
+            return;
+        }
         let Some(root) = self.root.clone() else {
             return;
         };
@@ -473,7 +540,9 @@ impl ProjectImportState {
         {
             self.watch_build_scripts(project, &root, filter, cx);
         }
-        self.start_sync(project, cx);
+        if !automatic || !project.external_sync().is_running() {
+            self.start_sync(project, system, cx);
+        }
     }
 
     /// 重试上次失败/取消的同步（沿用系统与选项，attempt 递增）。
@@ -521,14 +590,19 @@ impl ProjectImportState {
         Ok(())
     }
 
-    fn start_sync(&mut self, project: &Project, cx: &mut Context<Self>) {
+    fn start_sync(
+        &mut self,
+        project: &Project,
+        system: std::sync::Arc<dyn external_system::ExternalProjectSystem>,
+        cx: &mut Context<Self>,
+    ) {
         let service = project.external_sync();
         let options = load_import_options(project);
         let runtime = project
             .application()
             .runtime()
             .unwrap_or_else(|| crate::runtime::runtime(cx));
-        match service.start(&runtime, options) {
+        match service.start_with(&runtime, system, options) {
             Ok(_) => {
                 self.apply_sync_snapshot(service.state(), cx);
                 cx.notify();
@@ -599,6 +673,12 @@ impl ProjectImportState {
                     .and_then(Path::parent)
                     .map(Path::to_path_buf);
                 self.apply_compile_commands_dir(database_dir, cx);
+                if let Some(project) = self.project(cx)
+                    && project.is_trusted()
+                    && let Some(root) = self.root.clone()
+                {
+                    install_suggested_run_configurations(&project, &root);
+                }
             }
             SyncStatus::Failed => {
                 let message = snapshot
@@ -618,13 +698,23 @@ impl ProjectImportState {
                     .error
                     .clone()
                     .unwrap_or_else(|| "导入已取消".to_string());
-                self.model = ProjectModelSnapshot::default();
-                self.compile_commands = None;
                 self.status = ImportStatus::Cancelled {
                     system: system_name,
                     message,
                 };
-                self.clear_model_consumers(cx);
+                // Trust revocation cancels only execution, not the last persisted model.
+                let workspace = self.project(cx).map(|project| project.model().workspace());
+                if let Some(workspace) = workspace.filter(|workspace| !workspace.is_empty()) {
+                    self.compile_commands =
+                        workspace.artifact(&self.artifact_id).map(Path::to_path_buf);
+                    self.model = workspace.snapshot;
+                    self.generated_dirs = workspace.generated_dirs;
+                    self.excluded_dirs = workspace.excluded_dirs;
+                } else {
+                    self.model = ProjectModelSnapshot::default();
+                    self.compile_commands = None;
+                    self.clear_model_consumers(cx);
+                }
             }
         }
     }
@@ -637,6 +727,41 @@ impl ProjectImportState {
         }
         self.apply_compile_commands_dir(None, cx);
     }
+}
+
+fn install_suggested_run_configurations(project: &Project, root: &Path) {
+    let Some(system) = external_system::detect(project.application(), root) else {
+        return;
+    };
+    let suggestions = system.suggested_run_configurations(root);
+    if suggestions.is_empty() {
+        return;
+    }
+    let manager = project.run_manager();
+    let mut list = manager.configurations();
+    if !list.configurations.is_empty() {
+        return;
+    }
+    list.configurations = suggestions;
+    if list.active.is_none()
+        && let Some(first) = list.configurations.first()
+    {
+        list.set_active(first.id.clone());
+    }
+    if let Err(error) = manager.save(list) {
+        let logs = project.application().logs();
+        let _ = logs.warn_with_fields(
+            "build.import",
+            "保存自动运行配置失败",
+            [("error", error.to_string())],
+        );
+    }
+}
+
+fn marker_file(path: &Path, markers: &BTreeSet<String>) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| markers.contains(name))
 }
 
 pub fn load_import_options(project: &Project) -> ImportOptions {

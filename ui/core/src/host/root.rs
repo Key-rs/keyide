@@ -647,13 +647,32 @@ impl ActionHost for RootActionHost {
         limit: usize,
         cancel: &CancelToken,
     ) -> Option<SearchResponse> {
+        self.search_everywhere_in_tab(cx, application, project, query, None, false, limit, cancel)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn search_everywhere_in_tab(
+        &self,
+        cx: &App,
+        application: Application,
+        project: Project,
+        query: &str,
+        tab: Option<&str>,
+        include_non_project: bool,
+        limit: usize,
+        cancel: &CancelToken,
+    ) -> Option<SearchResponse> {
         let host =
             crate::search::ProductSearchHost::for_project(cx, application, Some(project.clone()));
-        Some(
-            project
-                .search()
-                .search_everywhere(query, &SearchScope::Project, limit, cancel, &host),
-        )
+        Some(project.search().search_everywhere_in_tab(
+            query,
+            &SearchScope::Project,
+            limit,
+            cancel,
+            &host,
+            tab,
+            include_non_project,
+        ))
     }
 
     fn notify_warning(&self, window: &mut Window, cx: &mut App, message: &str) {
@@ -784,6 +803,29 @@ fn project_menu_select(
 }
 
 impl RootFrameHost {
+    fn window_project(cx: &App, host_window: HostWindowId) -> Option<Project> {
+        crate::runtime::window::runtime_for_host_window_id::<
+            crate::runtime::workspace::WorkspaceRuntime,
+        >(cx, host_window)
+        .map(|runtime| runtime.read(cx).project())
+    }
+
+    fn persist_project_trust(project: &Project, trusted: bool, window: &mut Window, cx: &mut App) {
+        if let Err(error) = project.set_trusted(trusted) {
+            let message = if project.application().i18n().locale().starts_with("zh") {
+                format!("无法更新项目的信任设置：{error}")
+            } else {
+                format!("Could not update project trust: {error}")
+            };
+            crate::notifications::warning(
+                window,
+                cx,
+                keyide_platform::notifications::WORKSPACE_GROUP,
+                message,
+            );
+        }
+    }
+
     fn runtime(
         cx: &App,
         host_window: keyide_platform::ui::host::HostWindowId,
@@ -827,7 +869,11 @@ impl RootFrameHost {
                 "run",
             ),
             FrameAction::DebugActive => {
-                let error = if let Some((session, config)) = session.and_then(|session| {
+                let restricted =
+                    session.and_then(|session| session.debug().read(cx).restricted_error());
+                let error = if let Some(error) = restricted {
+                    Some(error.to_owned())
+                } else if let Some((session, config)) = session.and_then(|session| {
                     let run = session.run().read(cx);
                     let config = if from_widget {
                         run.widget_configuration()
@@ -953,6 +999,7 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             return;
         };
         let session = runtime.read(cx).session.clone();
+        cx.observe(&runtime, |_, _, cx| cx.notify()).detach();
         cx.observe(&session.editor(), |_, _, cx| cx.notify())
             .detach();
         cx.observe(&session.vcs(), |_, _, cx| cx.notify()).detach();
@@ -971,6 +1018,81 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             .detach();
         cx.observe(&session.notifications(), |_, _, cx| cx.notify())
             .detach();
+    }
+
+    fn project_trust(
+        &self,
+        cx: &App,
+        host_window: HostWindowId,
+    ) -> Option<crate::workbench::ide_frame::FrameProjectTrust> {
+        let runtime = Self::runtime(cx, host_window)?;
+        let runtime = runtime.read(cx);
+        let project = runtime.project();
+        project.root()?;
+        Some(crate::workbench::ide_frame::FrameProjectTrust {
+            trusted: runtime.trusted_for_display(),
+            chinese: project.application().i18n().locale().starts_with("zh"),
+        })
+    }
+
+    fn request_project_trust(
+        &self,
+        cx: &mut App,
+        window: &mut Window,
+        host_window: HostWindowId,
+        trusted: bool,
+    ) {
+        use gpui_kit::Styled as _;
+        use gpui_kit::component::{ActiveTheme as _, Icon, IconName, WindowExt as _};
+        let Some(project) = Self::window_project(cx, host_window) else {
+            return;
+        };
+        let Some(root) = project.root() else {
+            return;
+        };
+        if !trusted {
+            Self::persist_project_trust(&project, false, window, cx);
+            return;
+        }
+        let (title, warning, confirm, cancel) = if project
+            .application()
+            .i18n()
+            .locale()
+            .starts_with("zh")
+        {
+            (
+                "信任此项目？",
+                "只信任下方文件夹中的项目。信任后，IDE 可能会自动执行项目提供的代码。",
+                "信任此项目",
+                "保持受限",
+            )
+        } else {
+            (
+                "Trust this project?",
+                "Trust only the project at the path below. The IDE may automatically run code supplied by this project.",
+                "Trust This Project",
+                "Keep Restricted",
+            )
+        };
+        let description = format!("{warning}\n\n{}", root.display());
+        let project_id = project.id();
+        window.open_alert_dialog(cx, move |alert, _, cx| {
+            alert
+                .title(title)
+                .description(description.clone())
+                .icon(Icon::new(IconName::CircleAlert).text_color(cx.theme().warning))
+                .confirm()
+                .ok_text(confirm)
+                .cancel_text(cancel)
+                .on_ok(move |_, window, cx| {
+                    if let Some(project) = Self::window_project(cx, host_window)
+                        && project.id() == project_id
+                    {
+                        Self::persist_project_trust(&project, true, window, cx);
+                    }
+                    true
+                })
+        });
     }
 
     fn project_name(
@@ -1419,6 +1541,22 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                 if let Some(editor) = session.map(|session| session.editor()) {
                     editor.update(cx, |session, cx| session.begin_rename(window, cx));
                 }
+            }
+            FrameAction::UndoWorkspaceEdit => {
+                let Some(editor) = session.map(|session| session.editor()) else {
+                    return;
+                };
+                let result =
+                    editor.update(cx, |session, cx| session.undo_workspace_edit(window, cx));
+                let warning = match result {
+                    Ok(0) => Some("没有可撤销的工作区修改".to_owned()),
+                    Ok(_) => None,
+                    Err(error) => Some(error),
+                };
+                if let Some(message) = warning {
+                    self.notify_workspace_warning(window, cx, message);
+                }
+                crate::actions::state::bump(cx);
             }
             FrameAction::ShowParameterInfo => {
                 if let Some(editor) = session.map(|session| session.editor()) {

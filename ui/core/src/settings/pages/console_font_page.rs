@@ -1923,7 +1923,7 @@ impl OwnedPageState for ConsoleFontUiState {
                     },
                 ));
             }
-            overlays.push(menu.into_any_element());
+            overlays.push(controls::choice_popup(menu));
         } else if open_menu == Some(MENU_FONT) && use_custom {
             let mut menu = div()
                 .id("settings-console-font-font-menu")
@@ -1956,7 +1956,7 @@ impl OwnedPageState for ConsoleFontUiState {
                     },
                 ));
             }
-            overlays.push(menu.into_any_element());
+            overlays.push(controls::choice_popup(menu));
         } else if open_menu == Some(MENU_FALLBACK) && use_custom {
             let mut menu = div()
                 .id("settings-console-font-fallback-menu")
@@ -1998,7 +1998,7 @@ impl OwnedPageState for ConsoleFontUiState {
                     },
                 ));
             }
-            overlays.push(menu.into_any_element());
+            overlays.push(controls::choice_popup(menu));
         } else if open_menu == Some(MENU_GEAR) {
             let mut menu = div()
                 .id("settings-console-font-scheme-gear-menu")
@@ -2037,7 +2037,7 @@ impl OwnedPageState for ConsoleFontUiState {
                         .update(cx, |this, cx| this.console_font_reset_defaults(window, cx));
                 },
             ));
-            overlays.push(menu.into_any_element());
+            overlays.push(controls::choice_popup(menu));
         }
 
         let mut page = div()

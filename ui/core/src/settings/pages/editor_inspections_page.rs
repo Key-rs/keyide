@@ -942,7 +942,7 @@ impl OwnedPageState for InspectionsPage {
                     ))
                     .with_priority(1),
                 )
-                .child(deferred(self.menu(menu, s, cx)).with_priority(2));
+                .child(self.menu(menu, s, cx));
         }
         if let Some(action) = self.dialog {
             page = page.child(self.dialog(action, s, cx));

@@ -61,7 +61,7 @@ fn temp_base(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
     }
     let project = base.join("project");
     let config = base.join("config");
-    let extensions = config.join("extensions");
+    let extensions = config.join("plugins");
     std::fs::create_dir_all(&project).expect("建工程目录");
     std::fs::create_dir_all(&extensions).expect("建扩展目录");
     std::fs::write(project.join("notes.txt"), "hello\n").expect("写测试文件");
@@ -85,7 +85,7 @@ fn write_manifest(
         "entry": {"program": program, "args": []},
         "permissions": permissions
     });
-    let dir = config.join("extensions");
+    let dir = config.join("plugins");
     std::fs::create_dir_all(&dir).expect("建扩展目录");
     std::fs::write(
         dir.join(file),

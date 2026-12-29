@@ -1,4 +1,4 @@
-//! 文档同步：didOpen 缓存（initialize 完成前排队）、full didChange、didClose 清诊断。
+//! 文档同步：didOpen 缓存（initialize 完成前排队）、didChange、didClose 清诊断。
 
 use std::path::Path;
 
@@ -17,83 +17,71 @@ pub(super) struct DocumentState {
 
 impl LspClient {
     pub(crate) fn open_document(&self, snapshot: DocumentSnapshot) {
-        let path = snapshot.path.clone();
-        let mut documents = self.inner.documents.lock().expect("documents lock");
-        documents.insert(
-            path,
-            DocumentState {
-                snapshot,
-                opened: false,
-            },
-        );
-        drop(documents);
-        if matches!(self.state(), LanguageState::Running) {
-            self.open_pending_documents();
-        }
+        self.sync_document(snapshot, true);
     }
 
     pub(crate) fn change_document(&self, snapshot: DocumentSnapshot) {
-        let path = snapshot.path.clone();
+        self.sync_document(snapshot, false);
+    }
+
+    fn sync_document(&self, snapshot: DocumentSnapshot, may_open: bool) {
+        // Enqueue notifications under the same lock used to advance the snapshot so
+        // initialize replay, concurrent changes and close cannot reorder on the wire.
         let mut documents = self.inner.documents.lock().expect("documents lock");
-        let Some(document) = documents.get_mut(&path) else {
-            documents.insert(
-                path,
-                DocumentState {
-                    snapshot,
-                    opened: false,
-                },
-            );
+        let existing = documents.get_mut(&snapshot.path);
+        if existing.as_ref().map_or(!may_open, |document| {
+            snapshot.version <= document.snapshot.version
+        }) {
+            return;
+        }
+        if i32::try_from(snapshot.version).is_err() {
             drop(documents);
-            if matches!(self.state(), LanguageState::Running) {
-                self.open_pending_documents();
+            self.mark_exited(format!("文档版本超出 LSP 整数范围: {}", snapshot.version));
+            return;
+        }
+
+        let running = matches!(self.state(), LanguageState::Running);
+        if let Some(document) = existing {
+            if running
+                && document.opened
+                && let Ok(uri) = request_uri(&snapshot.path)
+            {
+                let content_change = match self.capabilities().sync_kind {
+                    TextDocumentSyncKind::Incremental => {
+                        incremental_content_change(&document.snapshot.text, &snapshot.text)
+                    }
+                    TextDocumentSyncKind::Full | TextDocumentSyncKind::None => {
+                        json!({"text": snapshot.text})
+                    }
+                };
+                self.send_notification(
+                    "textDocument/didChange",
+                    json!({
+                        "textDocument": {"uri": uri, "version": snapshot.version},
+                        "contentChanges": [content_change],
+                    }),
+                );
             }
-            return;
-        };
-        let was_opened = document.opened;
-        let old_version = document.snapshot.version;
-        let old_text = document.snapshot.text.clone();
-        document.snapshot = snapshot.clone();
-        drop(documents);
-        if !matches!(self.state(), LanguageState::Running) {
-            return;
-        }
-        if !was_opened {
-            self.open_pending_documents();
-            return;
-        }
-        let Ok(uri) = request_uri(&snapshot.path) else {
-            return;
-        };
-        let version = if snapshot.version == old_version {
-            old_version.saturating_add(1)
+            document.snapshot = snapshot;
+            if running && !document.opened {
+                self.send_document_open(document);
+            }
         } else {
-            snapshot.version
-        };
-        let content_change = match self.capabilities().sync_kind {
-            TextDocumentSyncKind::Incremental => {
-                incremental_content_change(&old_text, &snapshot.text)
+            let path = snapshot.path.clone();
+            let mut document = DocumentState {
+                snapshot,
+                opened: false,
+            };
+            if running {
+                self.send_document_open(&mut document);
             }
-            TextDocumentSyncKind::Full | TextDocumentSyncKind::None => {
-                json!({"text": snapshot.text})
-            }
-        };
-        self.send_notification(
-            "textDocument/didChange",
-            json!({
-                "textDocument": {"uri": uri, "version": version},
-                "contentChanges": [content_change],
-            }),
-        );
+            documents.insert(path, document);
+        }
     }
 
     pub(crate) fn close_document(&self, path: &Path) {
-        let removed = self
-            .inner
-            .documents
-            .lock()
-            .expect("documents lock")
-            .remove(path);
-        let Some(removed) = removed else {
+        let mut documents = self.inner.documents.lock().expect("documents lock");
+        let Some(removed) = documents.remove(path) else {
             return;
         };
         if removed.opened
@@ -117,33 +105,19 @@ impl LspClient {
         });
     }
 
-    pub(super) fn flush_documents(&self) {
-        self.open_pending_documents();
+    pub(super) fn finish_document_initialization(&self) {
+        let mut documents = self.inner.documents.lock().expect("documents lock");
+        for document in documents.values_mut() {
+            self.send_document_open(document);
+        }
+        // Requests may use the server as soon as it becomes Running.
+        *self.inner.state.lock().expect("state lock") = LanguageState::Running;
     }
 
-    pub(super) fn open_pending_documents(&self) {
-        let to_open: Vec<(String, DocumentSnapshot)> = {
-            let mut documents = self.inner.documents.lock().expect("documents lock");
-            let mut result = Vec::new();
-            for (path, document) in documents.iter_mut() {
-                if document.opened {
-                    continue;
-                }
-                if let Ok(uri) = request_uri(path) {
-                    let text = document.snapshot.text.clone();
-                    let version = document.snapshot.version as i32;
-                    let language_id = document.snapshot.language_id.clone();
-                    document.opened = true;
-                    result.push((
-                        uri.as_str().to_string(),
-                        DocumentSnapshot::new(path.clone(), language_id, i64::from(version), text),
-                    ));
-                }
-            }
-            result
-        };
-        for (uri, snapshot) in to_open {
-            self.send_notification(
+    fn send_document_open(&self, document: &mut DocumentState) {
+        let snapshot = &document.snapshot;
+        if let Ok(uri) = request_uri(&snapshot.path) {
+            document.opened = self.send_notification(
                 "textDocument/didOpen",
                 json!({
                     "textDocument": {

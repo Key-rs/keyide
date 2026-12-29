@@ -134,6 +134,9 @@ impl BuildRuntime {
         action: BuildAction,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        if let Some(message) = super::run::restricted_execution(project) {
+            return Err(message.to_string());
+        }
         if self.project.is_none() {
             self.open_project(project.root().map(Path::to_path_buf), project, cx);
         }

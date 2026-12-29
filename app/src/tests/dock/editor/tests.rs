@@ -232,27 +232,56 @@ fn multiple_tabs_sit_side_by_side_with_the_token_gap(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_gutter_separator_marks_the_token_column(cx: &mut TestAppContext) {
-    let (root, file) = temp_file("separator", "demo.txt", "hello\nworld\n");
+fn the_gutter_separator_follows_the_code_after_a_font_change(cx: &mut TestAppContext) {
+    let text = format!("hello\n{}\n", "long line ".repeat(120));
+    let (root, file) = temp_file("separator", "demo.txt", &text);
     let handle = open(cx, &[PanelName("editor")]);
     cx.update_window(handle, |_, window, cx| {
         let session = crate::workspace_session::editor(cx).expect("会话");
-        let vfs = crate::workspace_runtime::active_project(cx)
-            .expect("项目")
-            .vfs()
-            .clone();
+        let project = crate::workspace_runtime::active_project(cx).expect("项目");
         session.update(cx, |session, cx| {
-            session
-                .open_file(&file, &vfs, window, cx)
-                .expect("打开文件");
+            session.open_file(&file, &project.vfs(), window, cx).expect("打开文件");
+        });
+        let state = session.read(cx).active_tab().unwrap().editor().clone();
+        let assert_aligned = |window: &gpui_kit::Window, cx: &gpui_kit::App| {
+            let content = window.find(CONTENT_ID).bounds();
+            let line = window.find(SEPARATOR_ID).bounds();
+            let editor = state.read(cx);
+            let text_left = editor.input_bounds().left() + editor.line_number_width();
+            // Layout snaps the divider to the device pixel grid.
+            assert!((line.right() - (text_left - gpui_kit::px(2.))).abs() <= gpui_kit::px(0.5));
+            assert_eq!(line.size.width, gpui_kit::px(1.));
+            assert_eq!(line.size.height, content.size.height);
+            line.left()
+        };
+        window.render_frame(cx);
+        let before = assert_aligned(window, cx);
+        state.update(cx, |state, cx| {
+            state.set_scroll_offset(gpui_kit::point(gpui_kit::px(-80.), gpui_kit::px(0.)), cx);
         });
         window.render_frame(cx);
-        let want = f32::from(crate::theme::editor(cx).gutter_width);
-        let content = window.find(CONTENT_ID).bounds();
-        let line = window.find(SEPARATOR_ID).bounds();
-        assert_eq!(f32::from(line.origin.x - content.origin.x), want);
-        assert_eq!(f32::from(line.size.width), 1.0);
-        assert_eq!(f32::from(line.size.height), f32::from(content.size.height));
+        assert!(state.read(cx).scroll_offset().x < gpui_kit::px(0.));
+        assert_eq!(assert_aligned(window, cx), before);
+
+        project.settings_service().transaction(|writer| {
+            writer.set_raw(
+                "idea.settings.editor.font.typography",
+                keyide_platform::settings::SettingScope::Application,
+                keyide_platform::serde_json::json!({
+                    "family": gpui_kit::component::ActiveTheme::theme(cx).mono_font_family.to_string(),
+                    "fallback": "",
+                    "size": 22.,
+                    "line_spacing": 1.2,
+                    "letter_spacing": 0.,
+                    "ligatures": false,
+                    "regular_weight": 400,
+                    "bold_weight": 700
+                }),
+            )
+        }).unwrap();
+        window.refresh();
+        window.render_frame(cx);
+        assert!(assert_aligned(window, cx) > before);
     })
     .unwrap();
     std::fs::remove_dir_all(root).ok();
@@ -565,13 +594,13 @@ fn rename_popup_applies_via_button_and_escape_cancels(cx: &mut TestAppContext) {
 
     let (root, file) = temp_file("rename-popup", "main.rs", "fn old_name() {}\n");
     let edit = WorkspaceEdit {
-        changes: vec![FileEdit {
-            path: file.clone(),
-            edits: vec![TextEdit {
+        changes: vec![FileEdit::new(
+            file.clone(),
+            vec![TextEdit {
                 range: TextRange::new(LineColumn::new(0, 3), LineColumn::new(0, 11)),
                 new_text: "renamed".into(),
             }],
-        }],
+        )],
     };
     let calls = std::sync::Arc::new(Mutex::new(Vec::new()));
     let service: Arc<dyn LanguageService> = Arc::new(RenameService {

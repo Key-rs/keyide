@@ -5,8 +5,9 @@
 //! `Document`，内容变化时 `cx.notify()` 让标签条重画脏点。
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,22 +15,23 @@ use std::ops::Range;
 
 use gpui_kit::component::input::{
     EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, InputState,
-    RangeDecoration, RangeDecorationCollection, RangeDecorationStyle, Rope,
+    RangeDecoration, RangeDecorationCollection, RangeDecorationStyle, Rope, RopeExt as _,
 };
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Global, Hsla, Subscription, Task, WeakEntity, Window,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, Global, Hsla, Subscription, Task,
+    WeakEntity, Window,
 };
 use keyide_platform::application::Project;
 use keyide_platform::document::{
-    DocumentEvent, DocumentEventKind, DocumentHandle, DocumentService, SavePolicy,
+    Document, DocumentEvent, DocumentEventKind, DocumentHandle, DocumentService, SavePolicy,
 };
 use keyide_platform::index::IndexEvent;
 use keyide_platform::language::analysis_exclusions::AnalysisExclusions;
 use keyide_platform::language::inspections::{self, InspectionProfile};
 use keyide_platform::language::{
-    Diagnostic as PlatformDiagnostic, DocumentHighlightKind, DocumentSnapshot, LanguageDescriptor,
-    LanguageError, LanguageService, LineColumn, PsiService, SignatureHelp, SyntaxSnapshot,
-    TextEdit, TextRange, WorkspaceEdit, byte_offset_to_line_column, line_column_to_byte_offset,
+    Diagnostic as PlatformDiagnostic, DocumentHighlightKind, LanguageDescriptor, LanguageError,
+    LanguageService, PsiService, SignatureHelp, SyntaxSnapshot, TextRange,
+    byte_offset_to_line_column, line_column_to_byte_offset,
 };
 use keyide_platform::settings::SettingsSubscription;
 use keyide_platform::tasks::CancelToken;
@@ -38,7 +40,15 @@ use keyide_platform::vfs::VfsService;
 use keyide_platform::language::router::{
     self, FeatureSource, LanguageFeature, LanguageFeatureRouter,
 };
-use keyide_platform::notifications::LANGUAGE_GROUP;
+use keyide_platform::notifications::{LANGUAGE_GROUP, WORKSPACE_GROUP};
+
+use super::preferences::{GuideColumns, GuidePreferences};
+
+mod code_vision;
+mod workspace_edits;
+use code_vision::CodeVision;
+pub(crate) use code_vision::VisionLine;
+use workspace_edits::LanguageBinding;
 
 /// 编辑输入到 LSP didChange 的节流窗口（实际同步进一步由 LSP 端协商的 full/incremental 决定）。
 const LANGUAGE_SYNC_DEBOUNCE: Duration = Duration::from_millis(120);
@@ -46,6 +56,20 @@ const LANGUAGE_SYNC_DEBOUNCE: Duration = Duration::from_millis(120);
 const DOCUMENT_HIGHLIGHT_DEBOUNCE: Duration = Duration::from_millis(60);
 /// 编辑变化后拉取参数信息的防抖窗口。
 const SIGNATURE_HELP_DEBOUNCE: Duration = Duration::from_millis(90);
+
+fn load_column_guides(project: Option<&Project>, cx: &App) -> GuidePreferences {
+    let guides = if let Some(project) = project {
+        GuidePreferences::new(project.settings_service(), true)
+    } else if let Some(app) = crate::host::current_application(cx) {
+        GuidePreferences::new(app.settings_service(), false)
+    } else {
+        return GuidePreferences::default();
+    };
+    guides.unwrap_or_else(|error| {
+        eprintln!("Failed to register editor code style: {error}");
+        GuidePreferences::default()
+    })
+}
 
 /// 参数信息弹层状态（当前激活标签的签名帮助）。
 /// 按应用注册表解析路径语言描述符（通用层不内置语言/生态映射）。
@@ -86,9 +110,8 @@ pub struct RenamePromptView {
 struct RenamePrompt {
     tab_id: u64,
     path: PathBuf,
-    position: LineColumn,
+    offset: usize,
     original_name: String,
-    router: LanguageFeatureRouter,
     source: FeatureSource,
     document_version: u64,
     input: Entity<InputState>,
@@ -98,18 +121,35 @@ struct RenamePrompt {
     _task: Option<Task<()>>,
 }
 
+#[derive(Default)]
+struct DocumentViews {
+    count: usize,
+    language_bindings: Vec<Weak<LanguageBinding>>,
+}
+
+thread_local! {
+    // A project's windows share the same document and may also share a language service.
+    static DOCUMENT_VIEWS: RefCell<HashMap<*const RefCell<Document>, DocumentViews>> =
+        RefCell::new(HashMap::new());
+}
+
 pub struct EditorTab {
     id: u64,
     path: PathBuf,
     name: String,
     document: DocumentHandle,
+    documents: DocumentService,
     editor: Entity<EditorState>,
+    window: AnyWindowHandle,
+    projected_version: u64,
+    projected_text: Rope,
     /// 语言描述符 id（LSP `languageId`）；无语言映射时为 `None`。
     language_id: Option<String>,
     syntax_language: Option<String>,
-    language_service: Option<Arc<dyn LanguageService>>,
+    language_binding: Option<Rc<LanguageBinding>>,
     /// 平台语法快照：后台解析完成后按文档版本写回，高亮器动态读取，Structure 面板读取。
     syntax: Rc<RefCell<SyntaxSnapshot>>,
+    code_vision: CodeVision,
     /// 后台语法解析任务；新编辑到来时替换并取消旧任务。
     syntax_task: Option<Task<()>>,
     /// 节流后的 LSP 文档同步任务。
@@ -122,6 +162,8 @@ pub struct EditorTab {
     highlight_generation: u64,
     /// LSP 诊断快照（由 LanguageRuntime/拉取诊断写入）。
     lsp_diagnostics: Vec<PlatformDiagnostic>,
+    /// Versioned pushes keep the unversioned subset for use after the buffer changes.
+    lsp_diagnostics_fallback: Option<(i64, Vec<PlatformDiagnostic>)>,
     /// PSI 语法诊断快照（后台解析即时写入）。
     psi_diagnostics: Vec<PlatformDiagnostic>,
     /// 合并去重后的诊断（LSP 优先，PSI 语法诊断保留独立条目），供编辑器与 Problems 面板消费。
@@ -138,12 +180,35 @@ pub struct EditorTab {
 }
 
 impl EditorTab {
-    pub fn document(&self) -> std::cell::Ref<'_, keyide_platform::document::Document> {
+    pub(crate) fn language_id(&self) -> Option<&str> {
+        self.language_id.as_deref()
+    }
+
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn document(&self) -> std::cell::Ref<'_, Document> {
         self.document.borrow()
+    }
+
+    fn is_shared(&self) -> bool {
+        DOCUMENT_VIEWS.with_borrow(|views| views[&Rc::as_ptr(&self.document)].count > 1)
+    }
+
+    fn language_service(&self) -> Option<&Arc<dyn LanguageService>> {
+        self.language_binding
+            .as_ref()
+            .map(|binding| &binding.service)
     }
 
     pub fn editor(&self) -> &Entity<EditorState> {
         &self.editor
+    }
+
+    /// 合并、去重并应用检查配置后的当前标签诊断。
+    pub(crate) fn diagnostics(&self) -> &[PlatformDiagnostic] {
+        &self.merged_diagnostics
     }
 
     pub fn name(&self) -> &str {
@@ -164,6 +229,32 @@ impl EditorTab {
 
     pub fn syntax_snapshot(&self) -> SyntaxSnapshot {
         self.syntax.borrow().clone()
+    }
+}
+
+impl Drop for EditorTab {
+    fn drop(&mut self) {
+        if let Some(binding) = self.language_binding.take()
+            && Rc::strong_count(&binding) == 1
+        {
+            binding.service.close_document(&self.path);
+        }
+        let last_view = DOCUMENT_VIEWS
+            .try_with(|views| {
+                let mut views = views.borrow_mut();
+                let key = Rc::as_ptr(&self.document);
+                let document_views = views.get_mut(&key).expect("open editor document");
+                document_views.count -= 1;
+                if document_views.count != 0 {
+                    return false;
+                }
+                views.remove(&key);
+                true
+            })
+            .unwrap_or(false);
+        if last_view {
+            self.documents.close(&self.path);
+        }
     }
 }
 
@@ -301,7 +392,7 @@ pub fn install_language_provider_hooks(
 /// 编辑器宿主：工程/语言运行时/通知/日志注入点（组合根实现；缺失时显式中性降级）。
 pub trait EditorHost: 'static {
     fn initial_project(&self, cx: &App) -> Option<Project>;
-    fn activate_language(&self, cx: &mut App, language_id: &str);
+    fn activate_language(&self, cx: &mut App, project: Option<&Project>, language_id: &str);
     fn ensure_language_service(
         &self,
         window: &mut Window,
@@ -362,8 +453,8 @@ impl EditorHost for DefaultEditorHost {
         crate::host::host_project(cx)
     }
 
-    fn activate_language(&self, cx: &mut App, language_id: &str) {
-        crate::runtime::extension_host::activate_for_language(cx, language_id);
+    fn activate_language(&self, cx: &mut App, project: Option<&Project>, language_id: &str) {
+        crate::runtime::extension_host::activate_for_language(cx, project, language_id);
     }
 
     fn ensure_language_service(
@@ -456,12 +547,14 @@ impl EditorHost for DefaultEditorHost {
 pub struct EditorSession {
     host: Rc<dyn EditorHost>,
     project: Option<Project>,
+    column_guides: GuidePreferences,
     syntax_registry: keyide_platform::language::SyntaxRegistry,
     psi: Option<keyide_platform::language::PsiService>,
     inspection_profile: InspectionProfile,
     analysis_exclusions: std::sync::Arc<AnalysisExclusions>,
     inspection_subscription: Option<SettingsSubscription>,
     analysis_index_task: Option<Task<()>>,
+    code_vision_epoch: u64,
     next_id: u64,
     tabs: Vec<EditorTab>,
     active: Option<usize>,
@@ -503,6 +596,7 @@ impl EditorSession {
         let psi = project.as_ref().map(|project| project.psi());
         let mut session = Self {
             host,
+            column_guides: load_column_guides(project.as_ref(), cx),
             project,
             syntax_registry,
             psi,
@@ -510,6 +604,7 @@ impl EditorSession {
             analysis_exclusions: std::sync::Arc::default(),
             inspection_subscription: None,
             analysis_index_task: None,
+            code_vision_epoch: 0,
             next_id: 0,
             tabs: Vec::new(),
             active: None,
@@ -539,8 +634,19 @@ impl EditorSession {
             .or_else(|| self.host.initial_project(cx))
     }
 
+    pub(crate) fn guide_columns(&self, show: bool) -> GuideColumns {
+        self.column_guides.columns(show)
+    }
+
     /// 窗口内切换工程时改绑新工程的 DocumentService 并重订阅文档事件。
     pub fn rebind_project(&mut self, project: &Project, cx: &mut Context<Self>) {
+        self.code_vision_epoch = self.code_vision_epoch.wrapping_add(1);
+        for tab in &mut self.tabs {
+            tab.code_vision.invalidate_authors();
+        }
+        self.column_guides = load_column_guides(Some(project), cx);
+        self.rename = None;
+        self.rename_prepare_task = None;
         self.project = Some(project.clone());
         self.documents = Some(project.documents().clone());
         self.syntax_registry = project.application().syntax_registry();
@@ -632,28 +738,56 @@ impl EditorSession {
         let mut events = documents.event_stream();
         self._document_events_task = Some(cx.spawn(async move |weak, cx| {
             while let Some(event) = events.next().await {
-                if weak
-                    .update(cx, |session, cx| session.on_document_event(event, cx))
-                    .is_err()
-                {
+                let Ok(projection) =
+                    weak.update(cx, |session, cx| session.on_document_event(event, cx))
+                else {
                     break;
+                };
+                if let Some((tab_id, handle)) = projection {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        let _ = weak.update(cx, |session, cx| {
+                            if let Some(index) =
+                                session.tabs.iter().position(|tab| tab.id == tab_id)
+                            {
+                                session.project_tab_document(index, window, cx);
+                            }
+                        });
+                    });
                 }
             }
         }));
     }
 
-    fn on_document_event(&mut self, event: DocumentEvent, cx: &mut Context<Self>) {
-        if !matches!(
+    fn on_document_event(
+        &mut self,
+        event: DocumentEvent,
+        cx: &mut Context<Self>,
+    ) -> Option<(u64, AnyWindowHandle)> {
+        let content_changed = matches!(
             event.kind,
             DocumentEventKind::Changed | DocumentEventKind::Reloaded
-        ) {
-            return;
+        );
+        if content_changed {
+            // A caller in another file can change a declaration's reference count.
+            self.code_vision_epoch = self.code_vision_epoch.wrapping_add(1);
+            cx.notify();
         }
-        let Some(index) = self.tabs.iter().position(|tab| tab.path == event.path) else {
-            return;
-        };
-        self.schedule_syntax_parse(index, cx);
+        let index = self.open_index(&event.path)?;
+        if !content_changed && event.kind != DocumentEventKind::Saved {
+            return None;
+        }
+        let tab = &mut self.tabs[index];
+        let projection = (tab.projected_version != tab.document.borrow().version())
+            .then_some((tab.id, tab.window));
+        if tab.syntax_language.is_some() {
+            tab.code_vision.clear(&tab.editor, cx);
+            self.schedule_syntax_parse(index, cx);
+        }
+        if projection.is_none() {
+            self.clear_stale_push_diagnostics(index, cx);
+        }
         self.schedule_language_sync(index, cx);
+        projection
     }
 
     /// 后台解析 Tree-sitter 快照与 PSI 语法诊断：大文件/长行跳过；任务可取消，结果按文档版本丢弃陈旧项。
@@ -711,6 +845,14 @@ impl EditorSession {
                 match result {
                     Ok((snapshot, diagnostics)) => {
                         let tab = &mut session.tabs[index];
+                        if tab.syntax_language.is_some() {
+                            tab.code_vision.set_outline(
+                                version,
+                                &snapshot.outline,
+                                &tab.editor,
+                                cx,
+                            );
+                        }
                         *tab.syntax.borrow_mut() = snapshot;
                         tab.psi_diagnostics = diagnostics;
                     }
@@ -739,30 +881,19 @@ impl EditorSession {
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
-        let Some(service) = tab.language_service.clone() else {
+        if tab.language_binding.is_none() {
             return;
-        };
+        }
         let tab_id = tab.id;
-        let path = tab.path.clone();
-        let language_id = tab.language_id.clone().unwrap_or_default();
         let task = cx.spawn(async move |weak, cx| {
             cx.background_executor().timer(LANGUAGE_SYNC_DEBOUNCE).await;
             let _ = weak.update(cx, |session, cx| {
-                let Some(tab) = session.tabs.iter().find(|tab| tab.id == tab_id) else {
+                let Some(index) = session.tabs.iter().position(|tab| tab.id == tab_id) else {
                     return;
                 };
-                let snapshot = {
-                    let document = tab.document.borrow();
-                    DocumentSnapshot::new(
-                        path.clone(),
-                        language_id.clone(),
-                        i64::try_from(document.version()).unwrap_or(i64::MAX),
-                        document.text().to_owned(),
-                    )
-                };
-                service.change_document(snapshot);
-                let index = session.tabs.iter().position(|tab| tab.id == tab_id);
-                if let Some(index) = index {
+                let tab = &session.tabs[index];
+                if let Some(binding) = &tab.language_binding {
+                    binding.sync(&tab.document);
                     session.schedule_pull_diagnostics(index, cx);
                 }
             });
@@ -775,7 +906,7 @@ impl EditorSession {
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
-        let Some(service) = tab.language_service.clone() else {
+        let Some(service) = tab.language_service().cloned() else {
             return;
         };
         if !service.capabilities().pull_diagnostics {
@@ -818,7 +949,11 @@ impl EditorSession {
             return false;
         };
         tab.language_id = Some(language_id.to_owned());
-        tab.language_service = Some(service);
+        tab.language_binding = Some(LanguageBinding::for_document(
+            &tab.document,
+            language_id,
+            service,
+        ));
         true
     }
 
@@ -832,23 +967,25 @@ impl EditorSession {
         let Some(index) = self.open_index(path) else {
             return false;
         };
-        let (language_id, syntax_language, text, version, editor) = {
-            let tab = &self.tabs[index];
-            (
-                tab.language_id.clone().unwrap_or_default(),
-                tab.syntax_language.clone(),
-                tab.text(),
-                i64::try_from(tab.document.borrow().version()).unwrap_or(i64::MAX),
-                tab.editor.clone(),
-            )
-        };
+        let tab = &mut self.tabs[index];
+        let syntax_language = tab.syntax_language.clone();
+        let editor = tab.editor.clone();
+        let binding = LanguageBinding::for_document(
+            &tab.document,
+            tab.language_id.as_deref().unwrap_or_default(),
+            service.clone(),
+        );
+        binding.open(&tab.document);
+        tab.language_binding = Some(binding);
         let psi = self.psi.clone().filter(|psi| {
             syntax_language
                 .as_deref()
                 .is_some_and(|lang| psi.supports(lang))
         });
-        self.tabs[index].language_service = Some(service.clone());
-        service.open_document(DocumentSnapshot::new(path, language_id, version, text));
+        if syntax_language.is_some() {
+            self.code_vision_epoch = self.code_vision_epoch.wrapping_add(1);
+            cx.notify();
+        }
         let weak = cx.weak_entity();
         self.host.install_language_providers(
             &editor,
@@ -886,6 +1023,9 @@ impl EditorSession {
             .map(|tab| tab.editor.clone())
             .collect();
         let refreshed = editors.len();
+        if refreshed > 0 {
+            self.code_vision_epoch = self.code_vision_epoch.wrapping_add(1);
+        }
         for editor in editors {
             editor.update(cx, |state, cx| state.refresh(cx));
         }
@@ -915,6 +1055,69 @@ impl EditorSession {
             }
         }
         rebound
+    }
+
+    pub(crate) fn clear_language_service_for_language(
+        &mut self,
+        language_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let mut refresh_active = false;
+        let mut clear_signature_help = false;
+        for index in 0..self.tabs.len() {
+            let tab = &mut self.tabs[index];
+            if tab.language_id.as_deref() != Some(language_id)
+                || tab.language_binding.take().is_none()
+            {
+                continue;
+            }
+            tab.language_sync_task = None;
+            tab.pull_diagnostics_task = None;
+            tab.highlight_task = None;
+            tab.highlight_generation = tab.highlight_generation.wrapping_add(1);
+            let editor = &tab.editor;
+            editor.update(cx, |state, cx| {
+                let lsp = state.lsp_mut();
+                lsp.completion_provider = None;
+                lsp.hover_provider = None;
+                lsp.definition_provider = None;
+                lsp.code_action_providers.clear();
+                lsp.inlay_hint_provider = None;
+                lsp.semantic_tokens_provider = None;
+                lsp.show_document = None;
+                state.refresh(cx);
+                cx.notify();
+            });
+            if let (Some(psi), Some(syntax_language)) = (&self.psi, tab.syntax_language.as_deref())
+                && psi.supports(syntax_language)
+            {
+                self.host.install_psi_definition(
+                    editor,
+                    &tab.path,
+                    syntax_language,
+                    psi.clone(),
+                    cx,
+                );
+            }
+            refresh_active |= self.active == Some(index);
+            clear_signature_help |= self
+                .signature_help
+                .as_ref()
+                .is_some_and(|help| help.path == tab.path);
+            if !tab.lsp_diagnostics.is_empty() {
+                tab.lsp_diagnostics.clear();
+                tab.lsp_diagnostics_fallback = None;
+                self.refresh_diagnostics(index, cx);
+            }
+        }
+        if clear_signature_help {
+            self.hide_signature_help(cx);
+        }
+        if refresh_active && let Some(index) = self.active {
+            self.schedule_document_highlights(index, Duration::ZERO, cx);
+        }
+        self.code_vision_epoch = self.code_vision_epoch.wrapping_add(1);
+        cx.notify();
     }
 
     #[allow(dead_code)] // 最近文件查询入口（测试/后续 Recent Files UI）。
@@ -969,7 +1172,7 @@ impl EditorSession {
         }
     }
 
-    /// 从当前工程会话状态恢复打开标签与最近文件；缺失文件跳过并保留其它标签。
+    /// 恢复当前工程标签、未保存草稿与最近文件；没有草稿的缺失文件跳过。
     pub fn restore_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.project(cx) else {
             return;
@@ -985,9 +1188,17 @@ impl EditorSession {
         let mut recent = crate::settings::schema::load_recent_files(&project).unwrap_or_default();
         recent.truncate(Self::recent_files_limit(Some(&project)));
         let vfs = project.vfs().clone();
+        let recovery_paths = self
+            .documents
+            .get_or_insert_with(|| project.documents().clone())
+            .recovery_paths();
+        let previous_tab_count = self.tabs.len();
         self.restoring_session = true;
-        for path in &tabs.paths {
-            if !path.is_file() {
+        let additional_paths = recovery_paths
+            .iter()
+            .filter(|path| !tabs.paths.contains(path));
+        for path in tabs.paths.iter().chain(additional_paths) {
+            if !recovery_paths.contains(path) && !path.is_file() {
                 self.host
                     .log_warn(&format!("跳过已不存在的会话文件: {}", path.display()), &[]);
                 continue;
@@ -998,9 +1209,34 @@ impl EditorSession {
             }
         }
         if let Some(active_path) = tabs.active.as_deref()
-            && let Some(index) = self.tabs.iter().position(|tab| tab.path == active_path)
+            && let Some(index) = self.open_index(active_path)
+            && self.active != Some(index)
         {
-            self.active = Some(index);
+            self.set_active(index, cx);
+            self.tabs[index]
+                .editor
+                .update(cx, |state, cx| state.focus(window, cx));
+        }
+        let recovered = self.tabs[previous_tab_count..]
+            .iter()
+            .filter(|tab| {
+                let document = tab.document();
+                document.was_recovered() && document.is_dirty()
+            })
+            .count();
+        if recovered != 0 {
+            let host = self.host.clone();
+            // Session restore also runs while the startup window's notification layer is
+            // being constructed. Let that layer attach before displaying a toast.
+            window.defer(cx, move |window, cx| {
+                host.notify_warning(
+                    window,
+                    cx,
+                    WORKSPACE_GROUP,
+                    &format!("已恢复 {recovered} 个文件的未保存更改，请检查相应的编辑器标签。"),
+                    None,
+                );
+            });
         }
         self.restoring_session = false;
         self.recent_files = recent;
@@ -1127,11 +1363,15 @@ impl EditorSession {
             .clone();
         self.ensure_document_events(cx);
         let document = documents.open(path).map_err(|err| err.to_string())?;
-        let initial_text = document.borrow().text().to_owned();
-        let initial_version = i64::try_from(document.borrow().version()).unwrap_or(i64::MAX);
+        let (initial_text, initial_version) = {
+            let document = document.borrow();
+            (document.text().to_owned(), document.version())
+        };
         let descriptor = descriptor_for_path(cx, path);
         if let Some(descriptor) = &descriptor {
-            self.host.activate_language(cx, &descriptor.id);
+            let project = self.project(cx);
+            self.host
+                .activate_language(cx, project.as_ref(), &descriptor.id);
         }
         let language_id = descriptor.as_ref().map(|descriptor| descriptor.id.clone());
         let syntax_language = descriptor
@@ -1166,6 +1406,7 @@ impl EditorSession {
                 .default_value(initial_text.clone())
                 .line_number(preferences.line_numbers)
                 .show_whitespaces(preferences.whitespace)
+                .indent_guides(preferences.indent_guides)
                 .gutter_decorations_width(gpui_kit::px(6.))
                 .folding(folding)
                 .soft_wrap(false)
@@ -1181,31 +1422,33 @@ impl EditorSession {
                 .as_deref()
                 .is_some_and(|lang| psi.supports(lang))
         });
-        if let Some(service) = language_service.clone() {
+        let language_binding = if let Some(service) = language_service {
+            let binding = LanguageBinding::for_document(
+                &document,
+                language_id.as_deref().unwrap_or_default(),
+                service.clone(),
+            );
             let weak_session = cx.weak_entity();
             self.host.install_language_providers(
                 &editor,
                 path,
                 syntax_language.as_deref(),
-                service.clone(),
+                service,
                 psi_for_definition,
                 weak_session,
                 cx,
             );
-            service.open_document(DocumentSnapshot::new(
-                path,
-                language_id.clone().unwrap_or_default(),
-                initial_version,
-                initial_text,
-            ));
-        } else if let (Some(psi), Some(language)) = (psi_for_definition, syntax_language.as_deref())
-        {
-            self.host
-                .install_psi_definition(&editor, path, language, psi, cx);
-        }
+            binding.open(&document);
+            Some(binding)
+        } else {
+            if let (Some(psi), Some(language)) = (psi_for_definition, syntax_language.as_deref()) {
+                self.host
+                    .install_psi_definition(&editor, path, language, psi, cx);
+            }
+            None
+        };
         let id = self.next_id;
         self.next_id += 1;
-        let documents_for_change = documents.clone();
         let path_for_change = path.to_path_buf();
         let cursor_subscription =
             cx.observe(&editor, |_session: &mut EditorSession, _editor, cx| {
@@ -1217,17 +1460,7 @@ impl EditorSession {
                   source: Entity<EditorState>,
                   event: &InputEvent,
                   cx: &mut Context<EditorSession>| match event {
-                InputEvent::Change => {
-                    let text = source.read(cx).value().to_string();
-                    // 编辑器只写共享 Document；后台语法解析与 LSP 同步由 Document 事件驱动。
-                    if documents_for_change
-                        .set_text(&path_for_change, text)
-                        .unwrap_or(false)
-                    {
-                        cx.notify();
-                    }
-                    session.on_editor_content_changed(&path_for_change, cx);
-                }
+                InputEvent::Change => session.write_editor_change(id, &source, cx),
                 InputEvent::Blur => {
                     session.on_editor_blur(&path_for_change, cx);
                 }
@@ -1236,16 +1469,29 @@ impl EditorSession {
         );
         let tab_path = path.to_path_buf();
         let tab_name = document.borrow().name().to_owned();
+        let code_vision = CodeVision::default();
+        if syntax_language.is_some() {
+            code_vision.attach(&editor, cx);
+        }
+        DOCUMENT_VIEWS.with_borrow_mut(|views| {
+            views.entry(Rc::as_ptr(&document)).or_default().count += 1;
+        });
+        let projected_text = editor.read(cx).text().clone();
         self.tabs.push(EditorTab {
             id,
             path: tab_path,
             name: tab_name,
             document,
+            documents,
             editor,
+            window: window.window_handle(),
+            projected_version: initial_version,
+            projected_text,
             language_id,
             syntax_language: syntax_language.clone(),
-            language_service,
+            language_binding,
             syntax,
+            code_vision,
             syntax_task: None,
             language_sync_task: None,
             pull_diagnostics_task: None,
@@ -1253,6 +1499,7 @@ impl EditorSession {
             highlight_task: None,
             highlight_generation: 0,
             lsp_diagnostics: Vec::new(),
+            lsp_diagnostics_fallback: None,
             psi_diagnostics: Vec::new(),
             merged_diagnostics: Vec::new(),
             gutter_marks: None,
@@ -1449,24 +1696,47 @@ impl EditorSession {
         results
     }
 
-    fn release_document(&self, path: &Path) {
-        if self.tabs.iter().any(|tab| tab.path == path) {
-            return;
+    pub(crate) fn save_recovered_copy(&self, id: u64, path: &Path) -> Result<(), String> {
+        let tab = self
+            .tabs
+            .iter()
+            .find(|tab| tab.id == id)
+            .ok_or("恢复标签已关闭")?;
+        if !tab.document().was_recovered() {
+            return Err("原文件已保存，无需另存恢复副本".into());
         }
-        if let Some(documents) = &self.documents {
-            documents.close(path);
+        tab.documents
+            .save_copy(&tab.path, path)
+            .map_err(|error| error.to_string())
+    }
+
+    /// 用户确认放弃更改；异步确认期间标签可移动或消失，因此按稳定 id 查找。
+    pub fn discard_and_close_tab(&mut self, id: u64, cx: &mut Context<Self>) -> Result<(), String> {
+        let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return Ok(());
+        };
+        let tab = &self.tabs[index];
+        if tab.is_dirty() {
+            if tab.is_shared() {
+                return Err(format!(
+                    "“{}”仍在另一个编辑器窗口中打开，无法放弃共享的未保存更改。",
+                    tab.name
+                ));
+            }
+            tab.documents
+                .discard_recovery(&tab.path)
+                .map_err(|err| format!("无法放弃“{}”的未保存更改：{err}", tab.name))?;
         }
+        self.close_tab(index, cx);
+        Ok(())
     }
 
     pub fn close_tab(&mut self, index: usize, cx: &mut Context<Self>) {
         if index >= self.tabs.len() {
             return;
         }
-        let removed = self.tabs.remove(index);
-        if let Some(service) = &removed.language_service {
-            service.close_document(&removed.path);
-        }
-        if let Some(collection) = removed.highlight_collection {
+        let mut removed = self.tabs.remove(index);
+        if let Some(collection) = removed.highlight_collection.take() {
             collection.dispose(cx);
         }
         if self
@@ -1485,7 +1755,7 @@ impl EditorSession {
             self.signature_generation = self.signature_generation.wrapping_add(1);
             self.signature_task = None;
         }
-        self.release_document(&removed.path);
+        drop(removed);
         self.active = match self.active {
             None => None,
             Some(_) if self.tabs.is_empty() => None,
@@ -1501,20 +1771,9 @@ impl EditorSession {
         if self.tabs.is_empty() && self.active.is_none() {
             return;
         }
-        let removed = std::mem::take(&mut self.tabs);
-        let mut released = Vec::new();
-        for tab in removed {
-            if let Some(service) = &tab.language_service {
-                service.close_document(&tab.path);
-            }
-            if let Some(collection) = tab.highlight_collection {
+        for mut tab in std::mem::take(&mut self.tabs) {
+            if let Some(collection) = tab.highlight_collection.take() {
                 collection.dispose(cx);
-            }
-            if let Some(documents) = &self.documents
-                && !released.contains(&tab.path)
-            {
-                documents.close(&tab.path);
-                released.push(tab.path);
             }
         }
         self.active = None;
@@ -1536,8 +1795,55 @@ impl EditorSession {
         let Some(index) = self.tabs.iter().position(|tab| tab.path == path) else {
             return;
         };
-        self.tabs[index].lsp_diagnostics = diagnostics.to_vec();
+        let tab = &mut self.tabs[index];
+        tab.lsp_diagnostics = diagnostics.to_vec();
+        tab.lsp_diagnostics_fallback = None;
         self.refresh_diagnostics(index, cx);
+    }
+
+    pub(crate) fn apply_published_diagnostics(
+        &mut self,
+        path: &Path,
+        document_version: Option<i64>,
+        unversioned: Vec<PlatformDiagnostic>,
+        versioned: Vec<PlatformDiagnostic>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self.open_index(path) else {
+            return;
+        };
+        let tab = &mut self.tabs[index];
+        tab.lsp_diagnostics_fallback = None;
+        if let Some(version) = document_version
+            && !versioned.is_empty()
+            && i64::try_from(tab.document.borrow().version()) == Ok(version)
+        {
+            tab.lsp_diagnostics = unversioned.clone();
+            for diagnostic in versioned {
+                if !tab.lsp_diagnostics.contains(&diagnostic) {
+                    tab.lsp_diagnostics.push(diagnostic);
+                }
+            }
+            tab.lsp_diagnostics_fallback = Some((version, unversioned));
+        } else {
+            tab.lsp_diagnostics = unversioned;
+        }
+        self.refresh_diagnostics(index, cx);
+    }
+
+    fn clear_stale_push_diagnostics(&mut self, index: usize, cx: &mut Context<Self>) -> bool {
+        let tab = &mut self.tabs[index];
+        let Some((version, _)) = &tab.lsp_diagnostics_fallback else {
+            return false;
+        };
+        if i64::try_from(tab.document.borrow().version()) == Ok(*version) {
+            return false;
+        }
+        if let Some((_, unversioned)) = tab.lsp_diagnostics_fallback.take() {
+            tab.lsp_diagnostics = unversioned;
+        }
+        self.refresh_diagnostics(index, cx);
+        true
     }
 
     /// 由编辑器 provider（如快速修复）触发重新拉取指定文档的诊断。
@@ -1640,7 +1946,7 @@ impl EditorSession {
         if let Some(existing) = tab.highlight_task.take() {
             drop(existing);
         }
-        let service = tab.language_service.clone();
+        let service = tab.language_service().cloned();
         let psi = self.psi.clone().filter(|psi| {
             tab.syntax_language
                 .as_deref()
@@ -1808,7 +2114,7 @@ impl EditorSession {
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
-        let Some(service) = tab.language_service.clone() else {
+        let Some(service) = tab.language_service().cloned() else {
             self.clear_signature_for_tab(tab_id, cx);
             return;
         };
@@ -1896,505 +2202,31 @@ impl EditorSession {
         }
     }
 
-    // ---------------------------------------------------------------------
-    // Rename
-    // ---------------------------------------------------------------------
-
-    pub fn has_rename_prompt(&self) -> bool {
-        self.rename.is_some()
-    }
-
-    pub fn rename_prompt_view(&self) -> Option<RenamePromptView> {
-        self.rename.as_ref().map(|prompt| RenamePromptView {
-            original_name: prompt.original_name.clone(),
-            input: prompt.input.clone(),
-            pending: prompt.pending,
-            error: prompt.error.clone(),
-            source: prompt.source,
-        })
-    }
-
-    /// `Shift+F6`：对光标处符号发起重命名。经统一 `LanguageFeatureRouter`：LSP 优先，
-    /// 未运行/不支持/失败/超时回退 PSI 本地/Stub 解析（Rust/C/C++ 基线）。
-    pub fn begin_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(index) = self.active else {
-            self.host.notify_warning(
-                window,
-                cx,
-                LANGUAGE_GROUP,
-                "没有打开的文件，无法重命名",
-                None,
-            );
-            return false;
-        };
-        let Some(tab) = self.tabs.get(index) else {
-            return false;
-        };
-        let text = tab.text();
-        let cursor = tab.editor.read(cx).cursor().min(text.len());
-        let Some(word_range) = identifier_range_at(&text, cursor) else {
-            self.host
-                .notify_warning(window, cx, LANGUAGE_GROUP, "光标不在可重命名的符号上", None);
-            return false;
-        };
-        let target_offset = if word_range.contains(&cursor) {
-            cursor
-        } else {
-            word_range.start
-        };
-        let position = byte_offset_to_line_column(&text, target_offset);
-        let document_version = tab.document.borrow().version();
-        let tab_id = tab.id;
-        let path = tab.path.clone();
-        let syntax_language = tab.syntax_language.clone().unwrap_or_default();
-        let service = tab.language_service.clone();
-        let psi = self
-            .psi
-            .clone()
-            .filter(|psi| psi.supports(&syntax_language));
-        let router = LanguageFeatureRouter::new(service.clone(), psi, syntax_language);
-        if router.decision(LanguageFeature::Rename).primary.is_none() {
-            let message = if service.is_some() {
-                "当前语言服务器不支持重命名"
-            } else {
-                "当前文件没有可用的语言服务器，无法重命名"
-            };
-            self.host
-                .notify_warning(window, cx, LANGUAGE_GROUP, message, None);
-            return false;
-        }
-        let router_for_prepare = router.clone();
-        let router_for_prompt = router;
-        let path_for_prepare = path.clone();
-        let text_for_prepare = text.clone();
-        let timeout = router_for_prepare.timeout();
-        let host = self.host.clone();
-        let task = cx.spawn_in(window, async move |weak, cx| {
-            let timer = cx.background_executor().timer(timeout);
-            let routed = router_for_prepare
-                .prepare_rename(
-                    &path_for_prepare,
-                    &text_for_prepare,
-                    target_offset,
-                    document_version,
-                    timer,
-                    &CancelToken::new(),
-                )
-                .await;
-            if let Some(reason) = routed.meta.failure_reason() {
-                host.log_warn(
-                    "重命名预备路由降级",
-                    &[
-                        ("feature", routed.meta.feature.as_str()),
-                        ("source", routed.source().as_str()),
-                        ("reason", reason),
-                    ],
-                );
-            }
-            match routed.value {
-                Some(range) => {
-                    let source = routed.meta.source;
-                    let _ = weak.update_in(cx, |session, window, cx| {
-                        session.open_rename_prompt(
-                            tab_id,
-                            path,
-                            position,
-                            range,
-                            router_for_prompt,
-                            source,
-                            document_version,
-                            window,
-                            cx,
-                        );
-                    });
-                }
-                None => {
-                    let message = match (routed.meta.source, routed.meta.degraded_reason) {
-                        (FeatureSource::Lsp, Some(reason)) => format!("重命名准备失败：{reason}"),
-                        _ => "当前位置没有可重命名的符号".to_string(),
-                    };
-                    let _ = weak.update_in(cx, |session, window, cx| {
-                        session
-                            .host
-                            .notify_warning(window, cx, LANGUAGE_GROUP, &message, None);
-                    });
-                }
-            }
-        });
-        self.rename_prepare_task = Some(task);
-        true
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn open_rename_prompt(
-        &mut self,
-        tab_id: u64,
-        path: PathBuf,
-        position: LineColumn,
+    fn reveal_range(
+        tab: &EditorTab,
         range: TextRange,
-        router: LanguageFeatureRouter,
-        source: FeatureSource,
-        document_version: u64,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(index) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
-            return;
+        let selection = {
+            let document = tab.document();
+            let text = document.text();
+            let start = line_column_to_byte_offset(text, range.start);
+            let end = line_column_to_byte_offset(text, range.end).max(start);
+            start..end
         };
-        if self.active != Some(index) {
-            return;
-        }
-        let tab = &self.tabs[index];
-        if tab.path != path {
-            return;
-        }
-        let text = tab.text();
-        let start = line_column_to_byte_offset(&text, range.start);
-        let end = line_column_to_byte_offset(&text, range.end).max(start);
-        let original_name = text.get(start..end).unwrap_or("").trim().to_string();
-        if original_name.is_empty() {
-            return;
-        }
-        self.rename = None;
-        self.hide_signature_help(cx);
-        let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(original_name.clone())
-                .placeholder("输入新名称")
+        tab.editor.update(cx, |state, cx| {
+            if !state.display_map().folded_ranges().is_empty() {
+                let start = state.text().offset_to_position(selection.start);
+                let end = state.text().offset_to_position(selection.end);
+                state.unfold_at(start, cx);
+                if end.line != start.line {
+                    state.unfold_at(end, cx);
+                }
+            }
+            state.set_selected_range(selection, cx);
+            state.focus(window, cx);
         });
-        input.update(cx, |input, cx| {
-            input.select_all(window, cx);
-            input.focus(window, cx);
-        });
-        let subscription = cx.subscribe_in(
-            &input,
-            window,
-            |session: &mut EditorSession, _, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    session.confirm_rename(window, cx);
-                }
-            },
-        );
-        self.rename = Some(RenamePrompt {
-            tab_id,
-            path,
-            position,
-            original_name,
-            router,
-            source,
-            document_version,
-            input,
-            pending: false,
-            error: None,
-            _subscription: subscription,
-            _task: None,
-        });
-        cx.notify();
-    }
-
-    /// 确认重命名：经统一路由先尝试 LSP，失败/超时回退 PSI 计划并转跨文件 `WorkspaceEdit`。
-    pub fn confirm_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(prompt) = self.rename.as_ref() else {
-            return;
-        };
-        if prompt.pending {
-            return;
-        }
-        let new_name = prompt.input.read(cx).value().trim().to_string();
-        if new_name.is_empty() {
-            if let Some(prompt) = self.rename.as_mut() {
-                prompt.error = Some("新名称不能为空".to_string());
-            }
-            cx.notify();
-            return;
-        }
-        if new_name == prompt.original_name {
-            self.cancel_rename(window, cx);
-            return;
-        }
-        let tab_id = prompt.tab_id;
-        let path = prompt.path.clone();
-        let position = prompt.position;
-        let router = prompt.router.clone();
-        let document_version = prompt.document_version;
-        let source_text = self
-            .tabs
-            .iter()
-            .find(|tab| tab.id == tab_id)
-            .map(EditorTab::text)
-            .unwrap_or_default();
-        if let Some(prompt) = self.rename.as_mut() {
-            prompt.pending = true;
-            prompt.error = None;
-        }
-        cx.notify();
-        let timeout = router.timeout();
-        let session_host = self.host.clone();
-        let task = cx.spawn_in(window, async move |weak, cx| {
-            let offset = line_column_to_byte_offset(&source_text, position);
-            let timer = cx.background_executor().timer(timeout);
-            let routed = router
-                .rename(
-                    &path,
-                    &source_text,
-                    offset,
-                    &new_name,
-                    document_version,
-                    timer,
-                    &CancelToken::new(),
-                )
-                .await;
-            if let Some(reason) = routed.meta.failure_reason() {
-                session_host.log_warn(
-                    "重命名路由降级",
-                    &[
-                        ("feature", routed.meta.feature.as_str()),
-                        ("source", routed.source().as_str()),
-                        ("reason", reason),
-                    ],
-                );
-            }
-            let result: Result<WorkspaceEdit, LanguageError> = match routed.value {
-                Some(edit) => Ok(edit),
-                None => Err(LanguageError::Unavailable {
-                    language: router.language_id().to_string(),
-                    reason: routed
-                        .meta
-                        .degraded_reason
-                        .unwrap_or_else(|| "未找到可重命名的符号".to_string()),
-                }),
-            };
-            let _ = weak.update_in(cx, |session, window, cx| {
-                session.finish_rename(tab_id, result, window, cx);
-            });
-        });
-        if let Some(prompt) = self.rename.as_mut() {
-            prompt._task = Some(task);
-        }
-    }
-
-    fn finish_rename(
-        &mut self,
-        tab_id: u64,
-        result: Result<WorkspaceEdit, LanguageError>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.rename.as_ref().map(|prompt| prompt.tab_id) != Some(tab_id) {
-            return;
-        }
-        match result {
-            Ok(edit) if edit.is_empty() => {
-                self.rename = None;
-                self.focus_editor_tab(tab_id, window, cx);
-                cx.notify();
-            }
-            Ok(edit) => match self.apply_workspace_edit(&edit, window, cx) {
-                Ok(_) => {
-                    self.rename = None;
-                    self.focus_editor_tab(tab_id, window, cx);
-                    cx.notify();
-                }
-                Err(error) => {
-                    if let Some(prompt) = self.rename.as_mut() {
-                        prompt.pending = false;
-                        prompt.error = Some(error);
-                    }
-                    cx.notify();
-                }
-            },
-            Err(error) => {
-                if let Some(prompt) = self.rename.as_mut() {
-                    prompt.pending = false;
-                    prompt.error = Some(format!("重命名失败：{error}"));
-                }
-                cx.notify();
-            }
-        }
-    }
-
-    pub fn cancel_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(prompt) = self.rename.take() else {
-            return;
-        };
-        self.focus_editor_tab(prompt.tab_id, window, cx);
-        cx.notify();
-    }
-
-    fn focus_editor_tab(&self, tab_id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tabs.iter().find(|tab| tab.id == tab_id) {
-            let editor = tab.editor.clone();
-            editor.update(cx, |state, cx| state.focus(window, cx));
-        }
-    }
-
-    /// 应用跨文件 `WorkspaceEdit`：打开标签更新编辑器与共享 Document（触发增量同步），
-    /// 未打开文件经 VFS 读写；预校验所有文件/范围，失败不留半成品。
-    pub fn apply_workspace_edit(
-        &mut self,
-        edit: &WorkspaceEdit,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<usize, String> {
-        use std::collections::BTreeMap;
-
-        struct FilePlan {
-            path: PathBuf,
-            old_text: String,
-            new_text: String,
-            tab_id: Option<u64>,
-            caret: Option<usize>,
-            document_open: bool,
-            disk_only: bool,
-        }
-
-        let mut grouped: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
-        for change in &edit.changes {
-            if change.edits.is_empty() {
-                continue;
-            }
-            grouped
-                .entry(change.path.clone())
-                .or_default()
-                .extend(change.edits.iter().cloned());
-        }
-        if grouped.is_empty() {
-            return Ok(0);
-        }
-        let vfs = self
-            .vfs(cx)
-            .or_else(|| self.project(cx).map(|project| project.vfs().clone()));
-        let mut plans = Vec::new();
-        for (path, edits) in grouped {
-            if let Some(tab) = self.tabs.iter().find(|tab| tab.path == path) {
-                let old_text = tab.text();
-                let caret = tab.editor.read(cx).selected_range().start;
-                let (new_text, caret) =
-                    keyide_platform::language::apply_text_edits(&old_text, &edits, Some(caret))
-                        .map_err(|error| format!("{}: {error}", path.display()))?;
-                plans.push(FilePlan {
-                    path,
-                    old_text,
-                    new_text,
-                    tab_id: Some(tab.id),
-                    caret,
-                    document_open: true,
-                    disk_only: false,
-                });
-            } else if let Some(documents) = &self.documents
-                && let Some(handle) = documents.get(&path)
-            {
-                let old_text = handle.borrow().text().to_owned();
-                let (new_text, _) =
-                    keyide_platform::language::apply_text_edits(&old_text, &edits, None)
-                        .map_err(|error| format!("{}: {error}", path.display()))?;
-                plans.push(FilePlan {
-                    path,
-                    old_text,
-                    new_text,
-                    tab_id: None,
-                    caret: None,
-                    document_open: true,
-                    disk_only: false,
-                });
-            } else {
-                let Some(vfs) = &vfs else {
-                    return Err(format!("无法读写文件：{}", path.display()));
-                };
-                let old_text = vfs
-                    .read_text(&path)
-                    .map_err(|error| format!("{}: {error}", path.display()))?;
-                let (new_text, _) =
-                    keyide_platform::language::apply_text_edits(&old_text, &edits, None)
-                        .map_err(|error| format!("{}: {error}", path.display()))?;
-                plans.push(FilePlan {
-                    path,
-                    old_text,
-                    new_text,
-                    tab_id: None,
-                    caret: None,
-                    document_open: false,
-                    disk_only: true,
-                });
-            }
-        }
-
-        let mut written_disk: Vec<(PathBuf, String)> = Vec::new();
-        for plan in plans.iter().filter(|plan| plan.disk_only) {
-            let Some(vfs) = &vfs else {
-                return Err(format!("无法写入文件：{}", plan.path.display()));
-            };
-            if let Err(error) = vfs.write_text(&plan.path, &plan.new_text) {
-                for (written_path, old_text) in written_disk.iter().rev() {
-                    let _ = vfs.write_text(written_path, old_text);
-                }
-                return Err(format!("{}: {error}", plan.path.display()));
-            }
-            written_disk.push((plan.path.clone(), plan.old_text.clone()));
-        }
-
-        let mut applied = 0;
-        let mut modified_tabs = Vec::new();
-        for plan in plans {
-            if let Some(tab_id) = plan.tab_id {
-                let Some(index) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
-                    continue;
-                };
-                if let Some(collection) = self.tabs[index].highlight_collection.take() {
-                    collection.dispose(cx);
-                }
-                self.tabs[index].highlight_generation =
-                    self.tabs[index].highlight_generation.wrapping_add(1);
-                let editor = self.tabs[index].editor.clone();
-                let new_text = plan.new_text.clone();
-                editor.update(cx, |state, cx| {
-                    state.set_value(new_text, window, cx);
-                    if let Some(caret) = plan.caret {
-                        state.set_selected_range(caret..caret, cx);
-                    }
-                    state.refresh(cx);
-                });
-                if let Some(documents) = &self.documents {
-                    if let Err(error) = documents.set_text(&plan.path, plan.new_text.clone()) {
-                        for (written_path, old_text) in written_disk.iter().rev() {
-                            if let Some(vfs) = &vfs {
-                                let _ = vfs.write_text(written_path, old_text);
-                            }
-                        }
-                        return Err(format!("{}: {error}", plan.path.display()));
-                    }
-                } else {
-                    self.tabs[index]
-                        .document
-                        .borrow_mut()
-                        .set_text(plan.new_text.clone());
-                }
-                modified_tabs.push(index);
-                applied += 1;
-            } else if plan.document_open {
-                if let Some(documents) = &self.documents
-                    && let Err(error) = documents.set_text(&plan.path, plan.new_text.clone())
-                {
-                    for (written_path, old_text) in written_disk.iter().rev() {
-                        if let Some(vfs) = &vfs {
-                            let _ = vfs.write_text(written_path, old_text);
-                        }
-                    }
-                    return Err(format!("{}: {error}", plan.path.display()));
-                }
-                applied += 1;
-            } else {
-                applied += 1;
-            }
-        }
-        self.hide_signature_help(cx);
-        if let Some(active) = self.active
-            && modified_tabs.contains(&active)
-        {
-            self.schedule_document_highlights(active, Duration::ZERO, cx);
-        }
-        cx.notify();
-        Ok(applied)
     }
 
     /// 跳转到指定文件的字符范围：已打开标签直接定位，否则经 VFS 打开后定位（Problems 面板消费）。
@@ -2406,15 +2238,8 @@ impl EditorSession {
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         if let Some(index) = self.open_index(path) {
-            let text = self.tabs[index].text();
-            let start = line_column_to_byte_offset(&text, range.start);
-            let end = line_column_to_byte_offset(&text, range.end).max(start);
             self.active = Some(index);
-            let editor = self.tabs[index].editor.clone();
-            editor.update(cx, |state, cx| {
-                state.set_selected_range(start..end, cx);
-                state.focus(window, cx);
-            });
+            Self::reveal_range(&self.tabs[index], range, window, cx);
             cx.notify();
             return Ok(());
         }
@@ -2437,14 +2262,7 @@ impl EditorSession {
         if let Some(range) = range
             && let Some(tab) = self.active_tab()
         {
-            let text = tab.text().to_string();
-            let start = line_column_to_byte_offset(&text, range.start);
-            let end = line_column_to_byte_offset(&text, range.end).max(start);
-            let editor = tab.editor().clone();
-            editor.update(cx, |state, cx| {
-                state.set_selected_range(start..end, cx);
-                state.focus(window, cx);
-            });
+            Self::reveal_range(tab, range, window, cx);
         }
         cx.notify();
         Ok(())

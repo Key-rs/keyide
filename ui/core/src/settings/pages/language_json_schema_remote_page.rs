@@ -13,12 +13,10 @@ use std::rc::Rc;
 use crate::api::design::Settings;
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
-    AnyElement, AnyWindowHandle, App, ClickEvent, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
-    WeakEntity, Window, div, px,
+    AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div, px,
 };
 use crate::api::settings::ui::SettingsView;
-use keyide_platform::application::Project;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
@@ -72,8 +70,6 @@ struct InnerState {
     current: Flags,
     baseline: Flags,
     settings: Option<SettingsService>,
-    project: Option<Project>,
-    window: Option<AnyWindowHandle>,
 }
 
 impl InnerState {
@@ -139,7 +135,7 @@ pub(super) struct JsonSchemaRemotePageModule {
 }
 
 pub(super) fn init_page(
-    window: &mut Window,
+    _window: &mut Window,
     _cx: &mut Context<SettingsPagesHost>,
     init: PageInitContext,
 ) -> JsonSchemaRemotePageModule {
@@ -158,8 +154,6 @@ pub(super) fn init_page(
             prefer: false,
         },
         settings: init.settings,
-        project: init.project,
-        window: Some(window.window_handle()),
     }));
     state.borrow_mut().load();
     JsonSchemaRemotePageModule { state }
@@ -221,27 +215,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaRemotePageModule {
     }
 
     fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &mut Context<SettingsPagesHost>) {
-        let mut state = self.state.borrow_mut();
-        state.baseline = state.current;
-    }
-
-    fn after_apply(
-        &mut self,
-        _host: &mut SettingsPagesHost,
-        _application: Option<&keyide_platform::application::Application>,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Result<(), String> {
         self.state.borrow_mut().mark_saved();
-        let (project, handle) = {
-            let state = self.state.borrow();
-            (state.project.clone(), state.window)
-        };
-        if let (Some(project), Some(handle)) = (project, handle)
-            && let Some(host) = crate::host::settings_host(cx)
-        {
-            host.reload_language(cx, Some(handle), &project);
-        }
-        Ok(())
     }
 
     fn discard(
@@ -418,8 +392,6 @@ mod tests {
                 prefer: false,
             },
             settings: None,
-            project: None,
-            window: None,
         }
     }
 

@@ -26,11 +26,10 @@ pub fn window_options(cx: &gpui_kit::App) -> WindowOptions {
     options
 }
 
-/// 主题目录：环境变量优先，没给就沿用 gpui-kit 自己的默认相对路径。
-pub(crate) fn themes_dir() -> PathBuf {
+fn themes_dir(data_dir: &Path) -> PathBuf {
     std::env::var_os("KEYIDE_THEMES_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("themes"))
+        .unwrap_or_else(|| data_dir.join("options").join("themes"))
 }
 
 /// 把库内浮层的顶部落点补到实测的产品标题栏高度（实现位于产品外观模块）。
@@ -70,11 +69,25 @@ pub fn init_with_plugins(cx: &mut App, extra_plugins: &[&dyn Plugin]) {
     install_project(cx, application, project, None, false);
 }
 
-/// 生产入口：打开显式指定的目录，或恢复项目窗口；没有项目时显示首页。
-pub fn launch(cx: &mut App, cli_folder: Option<PathBuf>) {
-    let config_dir = keyide_platform::paths::config_dir();
-    let env_folder = std::env::var_os("KEYIDE_PROJECT_DIR").map(PathBuf::from);
-    launch_in(cx, cli_folder, env_folder, config_dir, &[]);
+pub(crate) enum Startup {
+    Welcome,
+    Restore {
+        cli_folder: Option<PathBuf>,
+        env_folder: Option<PathBuf>,
+    },
+}
+
+/// 安装器与快捷方式使用 `--welcome`；普通启动保留显式目录和会话恢复。
+pub fn launch(cx: &mut App, first_arg: Option<std::ffi::OsString>) {
+    let startup = if first_arg.as_deref() == Some(std::ffi::OsStr::new("--welcome")) {
+        Startup::Welcome
+    } else {
+        Startup::Restore {
+            cli_folder: first_arg.map(PathBuf::from),
+            env_folder: std::env::var_os("KEYIDE_PROJECT_DIR").map(PathBuf::from),
+        }
+    };
+    launch_in(cx, startup, keyide_platform::paths::config_dir(), &[]);
 }
 
 /// 显式打开指定文件夹（测试/嵌入式入口；不读环境变量与上次文件夹）。
@@ -119,8 +132,16 @@ pub fn init_with_folder_in_product(
     product: &'static ProductProfile,
     extra_plugins: &[&dyn Plugin],
 ) -> Result<(), keyide_platform::ProjectError> {
+    let isolated_profile = !config_dir.starts_with(folder);
     let application = bootstrap_for(cx, product, extra_plugins, config_dir);
     let project = application.open_folder(folder)?;
+    // Fixtures with a separate private profile represent the trusted workflow.
+    // Fixtures that keep settings inside the checkout remain non-executable.
+    if isolated_profile {
+        project
+            .set_trusted(true)
+            .expect("trust the integration fixture");
+    }
     let root = project.root().map(Path::to_path_buf);
     if let Some(root) = &root {
         remember_last_folder(&application, root);
@@ -130,10 +151,9 @@ pub fn init_with_folder_in_product(
 }
 
 /// 同 [`launch`]，但显式给定候选来源与配置目录（测试重启恢复）。
-pub fn launch_in(
+pub(crate) fn launch_in(
     cx: &mut App,
-    cli_folder: Option<PathBuf>,
-    env_folder: Option<PathBuf>,
+    startup: Startup,
     config_dir: PathBuf,
     extra_plugins: &[&dyn Plugin],
 ) {
@@ -143,7 +163,7 @@ pub fn launch_in(
         let product_id = crate::product::active().id;
         let update_channel = application.updater().settings().channel.label();
         let reporter = keyide_platform::crash::CrashReporter::new(
-            application.config_dir().join("crashes"),
+            application.crash_reports_dir(),
             &application.logs(),
             &application.notifications(),
             "keyide",
@@ -161,12 +181,19 @@ pub fn launch_in(
         });
         let _ = keyide_platform::crash::install_panic_hook(reporter);
     }
+    let (resume_projects, cli_folder, env_folder) = match startup {
+        Startup::Welcome => (false, None, None),
+        Startup::Restore {
+            cli_folder,
+            env_folder,
+        } => (true, cli_folder, env_folder),
+    };
     let explicit = cli_folder
-        .clone()
+        .as_deref()
         .filter(|path| !path.as_os_str().is_empty())
         .or_else(|| {
             env_folder
-                .clone()
+                .as_deref()
                 .filter(|path| !path.as_os_str().is_empty())
         });
     let sessions = application.window_sessions();
@@ -179,7 +206,7 @@ pub fn launch_in(
     > = None;
 
     if let Some(path) = explicit {
-        match application.open_folder(&path) {
+        match application.open_folder(path) {
             Ok(project) => {
                 let root = project.root().map(Path::to_path_buf);
                 let matching = saved_windows
@@ -215,11 +242,16 @@ pub fn launch_in(
     if pending.is_empty() {
         let mut restored = Vec::new();
         for session in &saved_windows {
-            let Some(root) = session.project_root.clone() else {
+            let Some(root) = session.project_root.as_deref() else {
                 continue;
             };
-            match application.open_folder(&root) {
-                Ok(project) => restored.push((session.clone(), project, root)),
+            // The shortcut normally opens Home. Only actual unsaved drafts, not a saved
+            // project session on its own, may resume a project from this entry point.
+            if !resume_projects && !application.project_has_recoverable_documents(root) {
+                continue;
+            }
+            match application.open_folder(root) {
+                Ok(project) => restored.push((session.clone(), project, root.to_path_buf())),
                 Err(err) => {
                     keyide_platform::debug_log::error(format!(
                         "无法恢复窗口工程 {}：{err}",
@@ -275,31 +307,11 @@ pub fn launch_in(
     }
 
     if pending.is_empty() {
-        let last_folder = match keyide_ui::api::settings::schema::load_last_folder(&application) {
-            Ok(value) => value,
-            Err(err) => {
-                keyide_platform::debug_log::error(format!("读取上次文件夹设置失败: {err}"));
-                None
-            }
+        let opened = if resume_projects {
+            restore_startup_project(&application, cli_folder, env_folder)
+        } else {
+            None
         };
-        let session_root =
-            keyide_ui::api::runtime::window_sessions::saved_active_project_root(&application);
-        let candidates = startup_candidates(cli_folder, env_folder, session_root, last_folder);
-        let mut opened = None;
-        for candidate in candidates {
-            match application.open_folder(&candidate) {
-                Ok(project) => {
-                    opened = Some(project);
-                    break;
-                }
-                Err(err) => {
-                    keyide_platform::debug_log::error(format!(
-                        "无法打开文件夹 {}：{err}",
-                        candidate.display()
-                    ));
-                }
-            }
-        }
         let (project, root, restored_session) = match opened {
             Some(project) => {
                 let root = project.root().map(Path::to_path_buf);
@@ -341,11 +353,39 @@ pub fn open_startup_windows(cx: &mut gpui_kit::App) {
         remaining = 1;
     }
     for _ in 0..remaining {
-        gpui_kit::open_window(window_options(), cx, |window, cx| {
-            cx.new(|cx| keyide_ui::api::workbench::ide_frame::Workspace::new(window, cx))
+        gpui_kit::open_window(window_options(cx), cx, |window, cx| {
+            cx.new(|cx| keyide_ui::api::workbench::ide_frame::Workspace::new_startup(window, cx))
         })
         .detach_and_log_err(cx);
     }
+}
+
+fn restore_startup_project(
+    application: &Application,
+    cli_folder: Option<PathBuf>,
+    env_folder: Option<PathBuf>,
+) -> Option<keyide_platform::Project> {
+    let last_folder = match keyide_ui::api::settings::schema::load_last_folder(application) {
+        Ok(value) => value,
+        Err(err) => {
+            keyide_platform::debug_log::error(format!("读取上次文件夹设置失败: {err}"));
+            None
+        }
+    };
+    let session_root =
+        keyide_ui::api::runtime::window_sessions::saved_active_project_root(application);
+    startup_candidates(cli_folder, env_folder, session_root, last_folder)
+        .into_iter()
+        .find_map(|candidate| match application.open_folder(&candidate) {
+            Ok(project) => Some(project),
+            Err(err) => {
+                keyide_platform::debug_log::error(format!(
+                    "无法打开文件夹 {}：{err}",
+                    candidate.display()
+                ));
+                None
+            }
+        })
 }
 
 /// 启动候选目录按优先级拼接并丢弃空值。
@@ -427,14 +467,17 @@ fn bootstrap_for(
     } else {
         keyide_platform::debug_log::error("找不到平台 i18n 资源目录，界面语言回退英文");
     }
-    keyide_ui::api::settings::ui::operations::install(&application);
+    keyide_ui::api::settings::ui::operations::install(cx, &application);
     keyide_product_idea::workspace_policy::install(&application);
     keyide_ui::api::setup::declare_core_extensions(&application, profile.extension_data());
-    keyide_language_pack_core::install_registries(
-        &application,
-        keyide_product_idea::language_pack::file_type_descriptors(),
-        keyide_product_idea::language_pack::language_descriptors(),
-    );
+    let mut file_types = keyide_product_idea::language_pack::file_type_descriptors();
+    file_types.extend(keyide_language_pack_rust::file_type_descriptors());
+    let mut languages = keyide_product_idea::language_pack::language_descriptors();
+    languages.extend(keyide_language_pack_rust::language_descriptors());
+    keyide_language_pack_core::install_registries(&application, file_types, languages);
+    if let Err(error) = keyide_language_pack_rust::install(&application) {
+        keyide_platform::debug_log::error(format!("Rust 语言包注册失败: {error}"));
+    }
     keyide_language_pack_ui::install_ui_provider_hooks(cx);
     keyide_ui::api::search::install_contributors(&application);
     let mut plugins: Vec<&dyn Plugin> = vec![&keyide_ui::api::panels::editor::CorePlugin];
@@ -471,7 +514,8 @@ fn bootstrap_for(
     for failure in keyide_ui::api::actions::keymap::install_application_keymap(&application) {
         keyide_platform::debug_log::error(format!("键位方案装载失败: {failure}"));
     }
-    for failure in keyide_product_idea::appearance::install(&application, &themes_dir(), cx) {
+    let themes = themes_dir(application.config_dir());
+    for failure in keyide_product_idea::appearance::install(&application, &themes, cx) {
         keyide_platform::debug_log::error(format!("外观装载失败，该项已退回默认值: {failure}"));
     }
     let (registry, registry_failures) =
@@ -549,7 +593,6 @@ pub(crate) fn export_diagnostics(
 ) -> Option<Result<keyide_platform::DiagnosticFiles, keyide_platform::DiagnosticError>> {
     Some(diagnostic_bundle(cx)?.write_to_dir(directory))
 }
-
 
 #[cfg(test)]
 #[path = "tests/app_tests.rs"]

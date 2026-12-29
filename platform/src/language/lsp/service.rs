@@ -234,12 +234,14 @@ impl LanguageService for LspLanguageService {
             "range": to_lsp_range(range),
             "context": {"diagnostics": []},
         });
-        let future = self.client.request_value("textDocument/codeAction", params);
+        let (future, open_versions) = self
+            .client
+            .request_workspace_edit("textDocument/codeAction", params);
         Box::pin(async move {
             let value = future.await?;
             let response = serde_json::from_value::<Option<lsp::CodeActionResponse>>(value)
                 .map_err(|err| LanguageError::Protocol(format!("codeAction 响应无效: {err}")))?;
-            Ok(code_actions_from_lsp(response, &uri))
+            Ok(code_actions_from_lsp(response, &open_versions))
         })
     }
 
@@ -315,14 +317,19 @@ impl LanguageService for LspLanguageService {
             Err(err) => return Box::pin(async move { Err(err) }),
         };
         params["newName"] = json!(new_name);
-        let future = self.client.request_value("textDocument/rename", params);
+        let (future, open_versions) = self
+            .client
+            .request_workspace_edit("textDocument/rename", params);
         Box::pin(async move {
             let value = future.await?;
-            let edit = serde_json::from_value::<Option<lsp::WorkspaceEdit>>(value)
-                .map_err(|err| LanguageError::Protocol(format!("rename 响应无效: {err}")))?
-                .map(workspace_edit_from_lsp)
-                .unwrap_or_default();
-            Ok(edit)
+            let edit =
+                serde_json::from_value::<Option<lsp::WorkspaceEdit>>(value).map_err(|err| {
+                    LanguageError::WorkspaceEditRejected(format!("rename 响应无效: {err}"))
+                })?;
+            match edit {
+                Some(edit) => workspace_edit_from_lsp(edit, &open_versions),
+                None => Ok(WorkspaceEdit::default()),
+            }
         })
     }
 

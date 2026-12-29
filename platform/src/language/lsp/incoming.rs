@@ -58,6 +58,7 @@ impl LspClient {
                 "workspace": {
                     "configuration": true,
                     "workspaceFolders": true,
+                    "workspaceEdit": {"documentChanges": true},
                 },
                 "textDocument": {
                     "synchronization": {
@@ -91,6 +92,7 @@ impl LspClient {
                             "codeActionKind": {"valueSet": ["quickfix", "refactor", "source"]},
                         },
                         "isPreferredSupport": true,
+                        "disabledSupport": true,
                     },
                     "rename": {"prepareSupport": true},
                     "signatureHelp": {
@@ -186,9 +188,8 @@ impl LspClient {
                             .semantic_tokens_legend
                             .write()
                             .expect("legend lock") = negotiated.semantic_tokens_legend;
-                        *self.inner.state.lock().expect("state lock") = LanguageState::Running;
                         self.send_notification("initialized", json!({}));
-                        self.flush_documents();
+                        self.finish_document_initialization();
                         self.emit(LanguageEvent::StateChanged(LanguageState::Running));
                     }
                     Err(error) => {
@@ -219,6 +220,14 @@ impl LspClient {
                 let Some((path, version, diagnostics)) = diagnostics_from_lsp(params) else {
                     return;
                 };
+                let documents = self.inner.documents.lock().expect("documents lock");
+                if let Some(version) = version
+                    && !documents.get(&path).is_some_and(|document| {
+                        document.opened && document.snapshot.version == version
+                    })
+                {
+                    return;
+                }
                 self.inner
                     .diagnostics
                     .lock()

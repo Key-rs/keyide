@@ -20,6 +20,8 @@ use keyide_platform::vcs::{
     VcsCapabilities, VcsChange, VcsChangeList, VcsError, VcsProvider, VcsRootMap,
 };
 
+use super::run::{ProjectExecutionTasks, restricted_execution};
+
 const DEFAULT_CHANGE_LIST_NAME: &str = "更改";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -51,6 +53,8 @@ struct DiffFetch {
 pub struct VcsRuntime {
     root: Option<PathBuf>,
     project: Option<Project>,
+    tasks: Option<ProjectExecutionTasks>,
+    binding_generation: u64,
     provider: Option<Arc<dyn VcsProvider>>,
     root_map: Option<VcsRootMap>,
     status: VcsStatus,
@@ -78,6 +82,8 @@ impl VcsRuntime {
         Self {
             root: None,
             project: None,
+            tasks: None,
+            binding_generation: 0,
             provider: None,
             root_map: None,
             status: VcsStatus::Idle,
@@ -238,13 +244,20 @@ impl VcsRuntime {
         project: &Project,
         cx: &mut Context<Self>,
     ) {
+        self.binding_generation = self.binding_generation.wrapping_add(1);
         self.generation = self.generation.wrapping_add(1);
         self._status_task = None;
         self._diff_task = None;
         self.external_diff_tasks.clear();
         self._commit_task = None;
         self._unit_task = None;
+        if self.project.as_ref().map(Project::id) != Some(project.id()) {
+            self.tasks = project
+                .is_folder()
+                .then(|| ProjectExecutionTasks::new(project, "版本控制"));
+        }
         self.project = Some(project.clone());
+        let root = root.and_then(|_| project.root().map(Path::to_path_buf));
         self.root = root.clone();
         self.change_lists =
             ChangeListManager::new(root.clone().unwrap_or_default(), DEFAULT_CHANGE_LIST_NAME);
@@ -258,8 +271,13 @@ impl VcsRuntime {
         self.operation_error = None;
         self.last_commit = None;
         self.root_map = None;
+        self.provider = None;
+        if let Some(message) = restricted_execution(project) {
+            self.status = VcsStatus::Failed(message.to_string());
+            cx.notify();
+            return;
+        }
         let Some(root) = root else {
-            self.provider = None;
             self.status = VcsStatus::Idle;
             cx.notify();
             return;
@@ -295,8 +313,34 @@ impl VcsRuntime {
         cx.notify();
     }
 
+    pub(crate) fn trust_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(project) = self.project.clone() {
+            self.open_project(self.root.clone(), &project, cx);
+        }
+    }
+
+    fn restricted_error(&self) -> Option<&'static str> {
+        self.project.as_ref().and_then(restricted_execution)
+    }
+
+    fn deny_restricted_operation(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(message) = self.restricted_error() else {
+            return false;
+        };
+        self.operation_error = Some(message.to_string());
+        cx.notify();
+        true
+    }
+
     /// 手动刷新状态入口：保存后/刷新按钮触发；保留选中文件并重读其 unified diff。
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        if let Some(message) = self.restricted_error() {
+            if !matches!(&self.status, VcsStatus::Failed(current) if current == message) {
+                self.status = VcsStatus::Failed(message.to_string());
+                cx.notify();
+            }
+            return;
+        }
         let Some(root) = self.root.clone() else {
             return;
         };
@@ -312,16 +356,17 @@ impl VcsRuntime {
     }
 
     fn spawn_status(&mut self, root: PathBuf, cx: &mut Context<Self>) {
-        let (Some(project), Some(provider)) = (self.project.clone(), self.provider.clone()) else {
+        let (Some(tasks), Some(provider)) = (self.tasks.as_ref(), self.provider.clone()) else {
             return;
         };
+        let tasks = tasks.service();
         let generation = self.generation;
-        let tasks = project.tasks();
         let weak = cx.weak_entity();
         let handle = tasks.spawn_with_completion_gpui(
             cx,
             "读取版本控制状态",
             move |cancel, progress| async move {
+                cancel.check()?;
                 progress.set_stage("读取版本控制状态");
                 provider.status(&root, &cancel).map_err(vcs_task_error)
             },
@@ -403,11 +448,16 @@ impl VcsRuntime {
         cx: &mut Context<Self>,
         on_failure: impl FnOnce(&mut crate::kit::App, &str) + 'static,
     ) -> bool {
-        let (Some(project), Some(root), Some(path), Some(_)) = (
+        if let Some(message) = self.restricted_error() {
+            cx.defer(move |cx| on_failure(cx, message));
+            return true;
+        }
+        let (Some(project), Some(root), Some(path), Some(_), Some(tasks)) = (
             self.project.as_ref(),
             self.root.as_deref(),
             self.selected.as_deref(),
             self.provider.as_ref(),
+            self.tasks.as_ref(),
         ) else {
             return false;
         };
@@ -436,10 +486,11 @@ impl VcsRuntime {
         let weak = cx.weak_entity();
         self.external_diff_tasks.retain(|task| !task.is_finished());
         self.external_diff_tasks
-            .push(project.tasks().spawn_with_completion_gpui(
+            .push(tasks.service().spawn_with_completion_gpui(
                 cx,
                 "打开外部差异工具",
                 move |cancel, _| async move {
+                    cancel.check()?;
                     session
                         .prepare_diff(&tool, &diff, &request, None, &cancel)
                         .and_then(|invocation| invocation.launch(&cancel))
@@ -479,16 +530,21 @@ impl VcsRuntime {
     /// 选中变更文件并在后台读取 unified diff（兼容旧契约）与结构化并排差异；
     /// Diff 面板 observe 本实体。
     pub fn select_file(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self._diff_task = None;
         self.selected = Some(path.to_path_buf());
         self.diff = keyide_platform::diff::UnifiedDiff::default();
         self.diff_result = None;
         self.diff_text.clear();
-        self.diff_error = None;
+        self.diff_error = self.restricted_error().map(str::to_string);
         cx.notify();
-        let (Some(project), Some(provider), Some(root)) = (
-            self.project.clone(),
+        if self.diff_error.is_some() {
+            return;
+        }
+        let (Some(project), Some(provider), Some(root), Some(tasks)) = (
+            self.project.as_ref(),
             self.provider.clone(),
             self.root.clone(),
+            self.tasks.as_ref(),
         ) else {
             return;
         };
@@ -501,31 +557,30 @@ impl VcsRuntime {
         let generation = self.generation;
         let selected_path = path.to_path_buf();
         let requested = selected_path.clone();
-        let tasks = project.tasks();
+        let tasks = tasks.service();
         let weak = cx.weak_entity();
         let handle = tasks.spawn_with_completion_gpui(
             cx,
             "读取文件差异",
-            move |cancel, progress| {
-                let requested = requested.clone();
-                async move {
-                    progress.set_stage("读取文件差异");
-                    let unified = provider
-                        .diff(&root, &requested, &cancel)
-                        .map_err(vcs_task_error)?;
-                    let structured = match diff_service.compare(request.clone(), &cancel) {
-                        Ok(result) => Some(result),
-                        Err(_) if cancel.is_cancelled() => None,
-                        Err(_) if request != fallback_request => {
-                            diff_service.compare(fallback_request.clone(), &cancel).ok()
-                        }
-                        Err(_) => None,
-                    };
-                    Ok(DiffFetch {
-                        unified,
-                        structured,
-                    })
-                }
+            move |cancel, progress| async move {
+                cancel.check()?;
+                progress.set_stage("读取文件差异");
+                let unified = provider
+                    .diff(&root, &requested, &cancel)
+                    .map_err(vcs_task_error)?;
+                cancel.check()?;
+                let retry_with_workspace = request != fallback_request;
+                let structured = match diff_service.compare(request, &cancel) {
+                    Ok(result) => Some(result),
+                    Err(_) if retry_with_workspace && !cancel.is_cancelled() => {
+                        diff_service.compare(fallback_request, &cancel).ok()
+                    }
+                    Err(_) => None,
+                };
+                Ok(DiffFetch {
+                    unified,
+                    structured,
+                })
             },
             move |app, result, outcome| {
                 let fetched = result.cloned();
@@ -627,6 +682,9 @@ impl VcsRuntime {
     }
 
     fn start_commit(&mut self, message: String, push: bool, cx: &mut Context<Self>) -> bool {
+        if self.deny_restricted_operation(cx) {
+            return false;
+        }
         let capabilities = self.capabilities();
         if !capabilities.commit || self.is_busy() {
             return false;
@@ -648,13 +706,15 @@ impl VcsRuntime {
             cx.notify();
             return false;
         }
-        let (Some(project), Some(provider), Some(root)) = (
-            self.project.clone(),
+        let (Some(tasks), Some(provider), Some(root)) = (
+            self.tasks.as_ref(),
             self.provider.clone(),
             self.root.clone(),
         ) else {
             return false;
         };
+        let tasks = tasks.service();
+        let binding_generation = self.binding_generation;
         if self.amend && !capabilities.amend {
             self.operation_error = Some("当前版本控制不支持修正提交".to_string());
             cx.notify();
@@ -673,7 +733,6 @@ impl VcsRuntime {
         });
         self.operation_error = None;
         cx.notify();
-        let tasks = project.tasks();
         let weak = cx.weak_entity();
         let handle = tasks.spawn_with_completion_gpui(
             cx,
@@ -681,10 +740,12 @@ impl VcsRuntime {
             move |cancel, progress| {
                 progress.set_stage(label);
                 async move {
+                    cancel.check()?;
                     let commit = provider
                         .commit(&root, &request, &cancel)
                         .map_err(vcs_task_error)?;
                     let push_error = if push {
+                        cancel.check()?;
                         match provider.push(&root, &cancel) {
                             Ok(_) => None,
                             Err(error) => Some(format!(
@@ -705,6 +766,9 @@ impl VcsRuntime {
                     _ => None,
                 };
                 let _ = weak.update(app, |runtime, cx| {
+                    if runtime.binding_generation != binding_generation {
+                        return;
+                    }
                     runtime.operation = None;
                     runtime._commit_task = None;
                     match result {
@@ -730,24 +794,28 @@ impl VcsRuntime {
 
     /// 回滚指定文件的本地更改（已跟踪恢复 HEAD，未跟踪/新增删除文件）。
     pub fn rollback(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> bool {
+        if self.deny_restricted_operation(cx) {
+            return false;
+        }
         let capabilities = self.capabilities();
         if !capabilities.rollback || self.is_busy() || paths.is_empty() {
             return false;
         }
-        let (Some(project), Some(provider), Some(root)) = (
-            self.project.clone(),
+        let (Some(tasks), Some(provider), Some(root)) = (
+            self.tasks.as_ref(),
             self.provider.clone(),
             self.root.clone(),
         ) else {
             return false;
         };
+        let tasks = tasks.service();
+        let binding_generation = self.binding_generation;
         let label = "回滚更改";
         self.operation = Some(VcsOperation {
             label: label.to_string(),
         });
         self.operation_error = None;
         cx.notify();
-        let tasks = project.tasks();
         let weak = cx.weak_entity();
         let handle = tasks.spawn_with_completion_gpui(
             cx,
@@ -755,6 +823,7 @@ impl VcsRuntime {
             move |cancel, progress| {
                 progress.set_stage(label);
                 async move {
+                    cancel.check()?;
                     provider
                         .rollback(&root, &paths, &cancel)
                         .map_err(vcs_task_error)
@@ -766,6 +835,9 @@ impl VcsRuntime {
                     _ => None,
                 };
                 let _ = weak.update(app, |runtime, cx| {
+                    if runtime.binding_generation != binding_generation {
+                        return;
+                    }
                     runtime.operation = None;
                     runtime._unit_task = None;
                     match result {
@@ -789,24 +861,28 @@ impl VcsRuntime {
     /// 暂存指定文件（Git 暂存区能力）。
     #[allow(dead_code)] // 能力已接线并由运行时契约测试覆盖，暂存区 UI 留待 P1.4b/c
     pub fn stage(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> bool {
+        if self.deny_restricted_operation(cx) {
+            return false;
+        }
         let capabilities = self.capabilities();
         if !capabilities.stage || self.is_busy() || paths.is_empty() {
             return false;
         }
-        let (Some(project), Some(provider), Some(root)) = (
-            self.project.clone(),
+        let (Some(tasks), Some(provider), Some(root)) = (
+            self.tasks.as_ref(),
             self.provider.clone(),
             self.root.clone(),
         ) else {
             return false;
         };
+        let tasks = tasks.service();
+        let binding_generation = self.binding_generation;
         let label = "暂存更改";
         self.operation = Some(VcsOperation {
             label: label.to_string(),
         });
         self.operation_error = None;
         cx.notify();
-        let tasks = project.tasks();
         let weak = cx.weak_entity();
         let handle = tasks.spawn_with_completion_gpui(
             cx,
@@ -814,6 +890,7 @@ impl VcsRuntime {
             move |cancel, progress| {
                 progress.set_stage(label);
                 async move {
+                    cancel.check()?;
                     provider
                         .stage(&root, &paths, &cancel)
                         .map_err(vcs_task_error)
@@ -825,6 +902,9 @@ impl VcsRuntime {
                     _ => None,
                 };
                 let _ = weak.update(app, |runtime, cx| {
+                    if runtime.binding_generation != binding_generation {
+                        return;
+                    }
                     runtime.operation = None;
                     runtime._unit_task = None;
                     match result {
@@ -848,24 +928,28 @@ impl VcsRuntime {
     /// 取消暂存指定文件（Git 暂存区能力）。
     #[allow(dead_code)] // 能力已接线并由运行时契约测试覆盖，暂存区 UI 留待 P1.4b/c
     pub fn unstage(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> bool {
+        if self.deny_restricted_operation(cx) {
+            return false;
+        }
         let capabilities = self.capabilities();
         if !capabilities.unstage || self.is_busy() || paths.is_empty() {
             return false;
         }
-        let (Some(project), Some(provider), Some(root)) = (
-            self.project.clone(),
+        let (Some(tasks), Some(provider), Some(root)) = (
+            self.tasks.as_ref(),
             self.provider.clone(),
             self.root.clone(),
         ) else {
             return false;
         };
+        let tasks = tasks.service();
+        let binding_generation = self.binding_generation;
         let label = "取消暂存";
         self.operation = Some(VcsOperation {
             label: label.to_string(),
         });
         self.operation_error = None;
         cx.notify();
-        let tasks = project.tasks();
         let weak = cx.weak_entity();
         let handle = tasks.spawn_with_completion_gpui(
             cx,
@@ -873,6 +957,7 @@ impl VcsRuntime {
             move |cancel, progress| {
                 progress.set_stage(label);
                 async move {
+                    cancel.check()?;
                     provider
                         .unstage(&root, &paths, &cancel)
                         .map_err(vcs_task_error)
@@ -884,6 +969,9 @@ impl VcsRuntime {
                     _ => None,
                 };
                 let _ = weak.update(app, |runtime, cx| {
+                    if runtime.binding_generation != binding_generation {
+                        return;
+                    }
                     runtime.operation = None;
                     runtime._unit_task = None;
                     match result {

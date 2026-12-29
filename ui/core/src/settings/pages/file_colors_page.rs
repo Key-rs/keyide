@@ -1175,7 +1175,7 @@ impl OwnedPageState for FileColorsUiState {
                             .child(label),
                     );
                 }
-                Some(menu.into_any_element())
+                Some(controls::choice_popup(menu))
             }
             PopupKind::AddColor | PopupKind::RowColor(_) => {
                 let is_add = state.popup == PopupKind::AddColor;
@@ -1254,7 +1254,7 @@ impl OwnedPageState for FileColorsUiState {
                         .text_color(s.text)
                         .child(CUSTOM_COLOR_NAME),
                 );
-                Some(menu.into_any_element())
+                Some(controls::choice_popup(menu))
             }
             PopupKind::CustomColor => {
                 let input = Input::new(&state.custom_input)

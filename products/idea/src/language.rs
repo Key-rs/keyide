@@ -56,7 +56,12 @@ fn grazi_languages() -> keyide_platform::serde_json::Value {
     json!({
         "json": {"line": ["//"], "block": ["/*", "*/"], "strings": true, "aliases": ["JSON"]},
         "toml": {"line": ["#"], "strings": true, "aliases": ["TOML"]},
-        "yaml": {"line": ["#"], "strings": true, "aliases": ["YAML"]},
+        "yaml": {
+            "line": ["#"],
+            "comment_directives": ["yaml-language-server:"],
+            "strings": true,
+            "aliases": ["YAML"]
+        },
         "properties": {"line": ["#", "!"], "strings": false, "aliases": ["Properties"]},
         "xml": {"block": ["<!--", "-->"], "strings": false, "aliases": ["XML"]},
         "html": {"block": ["<!--", "-->"], "strings": false, "aliases": ["HTML"]},
@@ -66,14 +71,14 @@ fn grazi_languages() -> keyide_platform::serde_json::Value {
     })
 }
 
-/// 产品内置语言服务：JSON Schema（JSON）与 Grazi 校对（注释/文档/字符串/纯文本）。
+/// 产品内置语言服务：JSON Schema（JSON/YAML）与 Grazi 校对（注释/文档/字符串/纯文本）。
 pub fn builtin_language_service(
     language_id: &str,
     project: &Project,
 ) -> Option<Arc<dyn LanguageService>> {
     let settings = project.settings_service();
     let mut services: Vec<Arc<dyn LanguageService>> = Vec::new();
-    if language_id == "json" {
+    if matches!(language_id, "json" | "yaml") {
         let mappings = settings
             .get_raw(keyide_platform::product_settings_key_prefix!(
                 "language.json-schema.mappings"
@@ -122,6 +127,25 @@ pub fn builtin_language_service(
         let value = |key: &str, default: keyide_platform::serde_json::Value| {
             settings.get_raw(key).unwrap_or(default)
         };
+        let custom_dictionaries = value(
+            keyide_platform::product_settings_key_prefix!("editor.spelling.custom_dictionaries"),
+            keyide_platform::serde_json::Value::Null,
+        );
+        let custom_dictionaries: Vec<_> = custom_dictionaries
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|value| {
+                let path = Path::new(value.as_str()?);
+                if path.as_os_str().is_empty() {
+                    None
+                } else if path.is_absolute() {
+                    Some(path.to_path_buf())
+                } else {
+                    Some(project.root()?.join(path))
+                }
+            })
+            .collect();
         let config = keyide_platform::serde_json::json!({
             "checking_context": value(
                 keyide_platform::product_settings_key_prefix!("editor.grazi.checking_context"),
@@ -147,7 +171,18 @@ pub fn builtin_language_service(
                     "domain_disabled_rules": {}
                 })
             ),
-            "languages": grazi_languages()
+            "languages": grazi_languages(),
+            "spelling": {
+                "application_words": value(
+                    keyide_platform::product_settings_key_prefix!("editor.spelling.application_words"),
+                    keyide_platform::serde_json::Value::Null
+                ),
+                "project_words": value(
+                    keyide_platform::product_settings_key_prefix!("editor.spelling.project_words"),
+                    keyide_platform::serde_json::Value::Null
+                ),
+                "custom_dictionaries": custom_dictionaries
+            }
         });
         services.push(Arc::new(GraziLanguageService::new(&config)));
     }

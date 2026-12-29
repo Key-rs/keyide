@@ -1094,7 +1094,7 @@ impl OwnedPageState for EditorConsoleUiState {
                     .w(px(PAGE_WIDTH))
                     .h(px(PAGE_HEIGHT))
                     .child(backdrop)
-                    .child(menu)
+                    .child(controls::choice_popup(menu))
                     .into_any_element(),
             )
         } else {

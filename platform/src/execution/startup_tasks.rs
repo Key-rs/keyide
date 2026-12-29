@@ -4,13 +4,14 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use futures::StreamExt as _;
 use futures::channel::mpsc;
 use futures::stream::FuturesUnordered;
+use futures::{FutureExt as _, StreamExt as _};
 use serde::{Deserialize, Serialize};
 
-use crate::application::Project;
+use crate::application::{OPTIONS_DIR, Project, WORKSPACE_DIR, project_data_dir};
 use crate::notifications::{NotificationRequest, NotificationSeverity};
+use crate::project_trust::ProjectTrust;
 use crate::runtime::Runtime;
 use crate::settings::{
     LEGACY_PRODUCT_SETTINGS_PREFIX, SettingKey, SettingScope, SettingsError, SettingsService,
@@ -142,7 +143,10 @@ pub fn launch(
     process_runtime: impl FnOnce() -> Runtime + Send + 'static,
 ) {
     let Some(root) = project.root() else { return };
-    if project.is_disposed() || project.services().get::<Started>().is_some() {
+    if project.is_disposed()
+        || !project.is_trusted()
+        || project.services().get::<Started>().is_some()
+    {
         return;
     }
     project.services().register(Started);
@@ -194,7 +198,7 @@ pub fn launch(
         };
         notify(NotificationSeverity::Warning, message);
     }
-    if selected.is_empty() {
+    if selected.is_empty() || !project.is_trusted() {
         return;
     }
     let root = root.to_path_buf();
@@ -204,11 +208,32 @@ pub fn launch(
     let runtime = runtime.clone();
     let worker_runtime = runtime.clone();
     let cancel = CancelToken::new();
+    let trust = project
+        .services()
+        .get::<ProjectTrust>()
+        .expect("project trust service");
+    let weak_trust = std::rc::Rc::downgrade(&trust);
+    let revoke_cancel = cancel.clone();
+    let trust_subscription = trust.subscribe(move || {
+        if weak_trust
+            .upgrade()
+            .is_some_and(|trust| !trust.is_trusted())
+        {
+            revoke_cancel.cancel();
+        }
+    });
     let worker_cancel = cancel.clone();
     let task = runtime.spawn_foreground(async move {
-        readiness.wait_until_ready().await;
+        let _trust_subscription = trust_subscription;
+        futures::select_biased! {
+            _ = worker_cancel.wait().fuse() => return,
+            _ = readiness.wait_until_ready().fuse() => {},
+        }
         let (sender, mut receiver) = mpsc::unbounded();
         let _worker = worker_runtime.spawn_dedicated(move || async move {
+            if worker_cancel.is_cancelled() {
+                return;
+            }
             let runtime = process_runtime();
             run_tasks(
                 executor,
@@ -251,10 +276,10 @@ fn has_private_profile(project: &Project, root: &Path) -> bool {
     let Ok(config) = project.application().config_dir().canonicalize() else {
         return false;
     };
-    let expected_profile = config
-        .join("projects")
-        .join(project.id().to_string())
-        .join("settings");
+    // Build from the canonical data root, not the canonicalized profile: a
+    // symlink anywhere under workspace/options must not change the trusted path.
+    let mut expected_profile = project_data_dir(&config, WORKSPACE_DIR, project.id());
+    expected_profile.push(OPTIONS_DIR);
     let store = project.settings();
     if expected_profile.starts_with(root)
         || !store

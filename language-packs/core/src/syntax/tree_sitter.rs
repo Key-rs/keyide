@@ -74,10 +74,14 @@ impl BuiltinGrammar {
         static CPP: OnceLock<Result<QuerySet, String>> = OnceLock::new();
         match self {
             Self::Rust => RUST.get_or_init(|| {
+                let tags = format!(
+                    "{}\n(const_item name: (identifier) @name) @definition.constant\n(static_item name: (identifier) @name) @definition.variable",
+                    tree_sitter_rust::TAGS_QUERY
+                );
                 QuerySet::compile(
                     tree_sitter_rust::LANGUAGE.into(),
                     tree_sitter_rust::HIGHLIGHTS_QUERY,
-                    tree_sitter_rust::TAGS_QUERY,
+                    &tags,
                 )
             }),
             Self::C => C.get_or_init(|| {
@@ -389,6 +393,8 @@ fn outline_kind_from_tag(definition_kind: &str, node_kind: &str) -> OutlineKind 
         "module" => OutlineKind::Module,
         "macro" => OutlineKind::Macro,
         "type" => OutlineKind::Type,
+        "constant" => OutlineKind::Constant,
+        "variable" => OutlineKind::Variable,
         "namespace" => OutlineKind::Namespace,
         _ => OutlineKind::Other,
     }

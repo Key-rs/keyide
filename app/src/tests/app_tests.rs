@@ -1,7 +1,7 @@
 //! 应用装配测试：默认窗口尺寸、启动候选目录顺序。
 
 use super::*;
-use gpui_kit::TestAppContext;
+use gpui_kit::{AppContext as _, TestAppContext, size};
 
 #[test]
 fn the_default_window_size_is_the_measured_idea_client_area() {
@@ -76,4 +76,80 @@ fn startup_candidates_prefer_cli_then_env_then_session_then_last_folder() {
         Some(PathBuf::from(r"D:\last")),
     );
     assert_eq!(candidates, vec![PathBuf::from(r"D:\last")]);
+}
+
+#[gpui_kit::test]
+fn welcome_start_ignores_saved_project_windows_and_last_folder(cx: &mut TestAppContext) {
+    let config = isolated_test_config_dir();
+    let root = config.join("saved-project");
+    std::fs::create_dir_all(&root).expect("建立已保存工程");
+    let application = Application::new(&config);
+    let project = application.open_folder(&root).expect("打开已保存工程");
+    let saved_window = application.window_sessions().open_window(&project, None);
+    keyide_ui::api::settings::schema::save_last_folder(&application, &root).expect("保存上次工程");
+    drop(project);
+    drop(application);
+
+    cx.update(|cx| launch_in(cx, Startup::Welcome, config.clone(), &[]));
+    cx.read(|cx| {
+        let active = crate::workspace_runtime::active_project(cx).expect("首页运行时");
+        assert!(active.root().is_none());
+        assert_eq!(
+            keyide_ui::api::runtime::workspace::pending_window_count(cx),
+            1
+        );
+        let application = active.application();
+        assert!(
+            application
+                .window_sessions()
+                .window(saved_window)
+                .is_some_and(|saved| saved.project_root.is_some()),
+            "首页启动不应删掉原有工程会话",
+        );
+    });
+    std::fs::remove_dir_all(config).ok();
+}
+
+#[gpui_kit::test]
+fn welcome_start_resumes_only_project_with_unsaved_recovery(cx: &mut TestAppContext) {
+    let config = isolated_test_config_dir();
+    let root = config.join("interrupted-project");
+    let other = config.join("clean-project");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let (root, path) = {
+        let application = Application::new(&config);
+        let project = application.open_folder(&root).unwrap();
+        let other = application.open_folder(&other).unwrap();
+        application.window_sessions().open_window(&project, None);
+        application.window_sessions().open_window(&other, None);
+        let root = project.root().unwrap().to_path_buf();
+        let path = root.join("edit.txt");
+        std::fs::write(&path, "on disk").unwrap();
+        let documents = project.documents();
+        documents.open(&path).unwrap();
+        documents.set_text(&path, "unsaved draft").unwrap();
+        (root, path)
+    };
+
+    cx.update(|cx| launch_in(cx, Startup::Welcome, config.clone(), &[]));
+    cx.read(|cx| {
+        let active = crate::workspace_runtime::active_project(cx).unwrap();
+        assert_eq!(active.root(), Some(root.as_path()));
+        assert_eq!(
+            keyide_ui::api::runtime::workspace::pending_window_count(cx),
+            1
+        );
+        assert!(active.application().project_for_root(&other).is_none());
+        assert_eq!(
+            active.documents().open(&path).unwrap().borrow().text(),
+            "unsaved draft"
+        );
+    });
+    cx.open_window(size(px(800.), px(600.)), |window, cx| {
+        let frame = cx.new(|cx| crate::workspace::Workspace::new_startup(window, cx));
+        gpui_kit::component::Root::new(frame, window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "on disk");
 }

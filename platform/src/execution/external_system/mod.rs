@@ -24,6 +24,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::application::Application;
+use crate::execution::RunConfiguration;
 use crate::extensions::{ExtensionArea, ExtensionPoint};
 use crate::plugin::PluginHost;
 use crate::project_model::ProjectModelSnapshot;
@@ -271,6 +272,12 @@ pub trait ExternalProjectSystem: Send + Sync {
         let _ = request;
         Err(BuildError::NotSupported)
     }
+
+    /// 导入成功后建议安装的运行配置（中性数据）；缺省不提供。
+    fn suggested_run_configurations(&self, project_root: &Path) -> Vec<RunConfiguration> {
+        let _ = project_root;
+        Vec::new()
+    }
 }
 
 /// 扩展点值：包一层 `Arc`，既能按 `(order, 注册序)` 排序，也能克隆进后台任务。
@@ -327,7 +334,8 @@ pub(crate) fn install_project_services(context: &crate::application::ProjectInst
         context.readiness.clone(),
         model.clone(),
         context.bus.clone(),
-    );
+    )
+    .with_trust(context.require::<crate::project_trust::ProjectTrust>());
     context.services.register(external_sync);
     let build_service = BuildService::new(
         context.application.clone(),
@@ -336,6 +344,7 @@ pub(crate) fn install_project_services(context: &crate::application::ProjectInst
         context.readiness.clone(),
         model,
         context.bus.clone(),
+        context.require::<crate::project_trust::ProjectTrust>(),
     );
     context.services.register(build_service);
 }

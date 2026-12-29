@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+futures = "0.3"
 keyide-platform = { path = "../../platform" }
 keyide-ui-model = { path = "../model" }
 gpui-kit = { path = "../../../../gpui-kit/crates/kit" }

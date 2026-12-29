@@ -19,12 +19,12 @@ fn default_states_light_up_project_plus_structure_split_and_right_placeholders()
     for hidden in [
         "commit",
         "pull-requests",
+        "search",
         "terminal",
         "problems",
         "notifications",
         "database",
         "python-console",
-        "rust",
     ] {
         assert!(!visible.contains(&hidden), "{hidden} 不该默认可见");
     }
@@ -48,13 +48,7 @@ fn default_states_light_up_project_plus_structure_split_and_right_placeholders()
     .collect();
     assert_eq!(
         right_names,
-        [
-            "notifications",
-            "database",
-            "python-console",
-            "rust",
-            "targets"
-        ]
+        ["notifications", "database", "python-console", "targets"]
     );
 }
 
@@ -79,13 +73,7 @@ fn moving_a_tool_window_reanchors_reorders_and_switches_visibility() {
     assert_eq!(moved.order, 1);
     assert!(!moved.is_split);
     assert!(moved.visible);
-    for hidden in [
-        "notifications",
-        "database",
-        "python-console",
-        "rust",
-        "targets",
-    ] {
+    for hidden in ["notifications", "database", "python-console", "targets"] {
         let entry = entries
             .iter()
             .find(|entry| entry.name == PanelName(hidden))
@@ -99,13 +87,13 @@ fn moving_a_tool_window_reanchors_reorders_and_switches_visibility() {
         .collect();
     assert_eq!(
         right_names.len(),
-        6,
-        "结构移入后右侧原 5 枚 + 结构仍在同一组"
+        5,
+        "结构移入后右侧原 4 枚 + 结构仍在同一组"
     );
     let left_primary: Vec<u32> = entries
         .iter()
         .filter(|entry| entry.anchor == DockPlacement::Left && !entry.is_split)
         .map(|entry| entry.order)
         .collect();
-    assert_eq!(left_primary, [0, 1, 2]);
+    assert_eq!(left_primary, [0, 1, 2, 3]);
 }

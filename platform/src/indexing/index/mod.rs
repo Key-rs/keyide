@@ -316,6 +316,11 @@ impl IndexService {
         self.inner.ignored_dir_names.borrow().clone()
     }
 
+    /// Project-model generated/excluded roots (for example build output) that outlines skip.
+    pub fn excluded_paths(&self) -> Vec<PathBuf> {
+        self.inner.excluded.borrow().clone()
+    }
+
     pub fn with_vfs(self, vfs: VfsService) -> Self {
         if self.inner.bus.borrow().is_none() {
             *self.inner.bus.borrow_mut() = Some(vfs.message_bus().clone());
@@ -1280,7 +1285,7 @@ pub(crate) fn install_project_services(context: &crate::application::ProjectInst
     let psi = context.require::<PsiService>();
     let index = IndexService::new(
         context.root.map(Path::to_path_buf),
-        context.state_dir.join("index"),
+        context.data_dir("cache"),
         context.tasks.clone(),
         context.readiness.clone(),
     )

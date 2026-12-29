@@ -1,15 +1,20 @@
 use super::support::SettingsHarness;
-use gpui_kit::TestAppContext;
-use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::input::EditorState;
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{
+    App, AppContext as _, Background, Bounds, Pixels, TestAppContext, Window, point, px,
+};
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
+use keyide_ui::api::panels::editor::{CONTENT_ID, SEPARATOR_ID};
 
 const PAGE: &str = "editor.code-style";
 const IDE: &str = "idea.settings.editor.code-style.default_scheme";
 const PROJECT: &str = "idea.settings.editor.code-style.project_scheme";
 const CONFIG: &str = "idea.settings.editor.code-style.code_style_config";
 const NAMED: &str = "idea.settings.editor.code-style.ide_schemes";
+const RIGHT_MARGIN_VISIBLE: &str = "idea.settings.editor.general.appearance.right_margin";
 
 fn id(field: &str) -> String {
     format!("settings-editor-code-style-{field}")
@@ -56,6 +61,153 @@ fn apply(h: &SettingsHarness, cx: &mut TestAppContext) {
     cx.run_until_parked();
     h.render(cx);
     assert!(!h.dirty(cx), "Apply left a dirty code style draft");
+}
+
+fn painted_guide_bounds(window: &Window, cx: &App) -> Vec<Bounds<Pixels>> {
+    let editor = keyide_ui::api::design::current_editor(cx).unwrap();
+    let guide_color = Background::from(editor.gutter_separator);
+    let separator_x = window
+        .try_find(SEPARATOR_ID)
+        .map(|line| line.bounds().left());
+    let mut lines: Vec<_> = window
+        .painted_quads()
+        .into_iter()
+        .filter(|quad| quad.background == guide_color)
+        .map(|quad| quad.bounds.map(|value| px(value.0 / window.scale_factor())))
+        .filter(|bounds| {
+            bounds.size.width <= px(1.)
+                && bounds.size.height > px(100.)
+                && Some(bounds.left()) != separator_x
+        })
+        .collect();
+    lines.sort_by(|a, b| f32::from(a.left()).total_cmp(&f32::from(b.left())));
+    lines
+}
+
+fn assert_painted_guides(
+    window: &Window,
+    cx: &App,
+    state: &EditorState,
+    first_cell: Bounds<Pixels>,
+    scroll_x: Pixels,
+    columns: &[u16],
+) {
+    let lines = painted_guide_bounds(window, cx);
+    assert_eq!(lines.len(), columns.len(), "{lines:?}");
+    let viewport = state.input_bounds();
+    let text_left = viewport.left() + state.line_number_width();
+    for (line, &column) in lines.iter().zip(columns) {
+        let expected = first_cell.left() + first_cell.size.width * f32::from(column) + scroll_x;
+        assert!(
+            (line.left() - expected).abs() <= px(1.),
+            "{line:?}, {expected:?}"
+        );
+        assert!(line.left() >= text_left);
+        assert!(line.right() <= viewport.right());
+        assert!(line.top() >= viewport.top() && line.bottom() <= viewport.bottom());
+    }
+}
+
+#[gpui_kit::test]
+fn editor_code_style_schemes_draw_current_font_guides_in_the_scrolled_code_viewport(
+    cx: &mut TestAppContext,
+) {
+    let h = SettingsHarness::open(cx, PAGE, 884., 692.);
+    h.write_raw_application(
+        cx,
+        IDE,
+        json!({
+            "right_margin": 12,
+            "visual_guides": [0, 4, 4, 12, 1000],
+            "wrap_when_typing_reaches_right_margin": true,
+        }),
+    );
+    h.write_raw_project(
+        cx,
+        PROJECT,
+        json!({"right_margin": 0, "visual_guides": [0, 3, 3]}),
+    );
+    h.write_raw_application(
+        cx,
+        NAMED,
+        json!({"Team": {"right_margin": 24, "visual_guides": [10]}}),
+    );
+    // Reopen to load the persisted named schemes into the settings dialog.
+    let h = h.open_again(cx);
+    let file = h.base.join("project").join("columns.txt");
+    std::fs::write(&file, "0".repeat(240)).unwrap();
+    let editor_window =
+        crate::dock::test_harness::open_existing(cx, &[crate::plugin::PanelName("editor")]);
+    let state = cx
+        .update_window(editor_window, |_, window, cx| {
+            let session = crate::workspace_session::editor(cx).unwrap();
+            let project = crate::workspace_runtime::active_project(cx).unwrap();
+            session.update(cx, |session, cx| {
+                session
+                    .open_file(&file, &project.vfs(), window, cx)
+                    .unwrap();
+            });
+            session.read(cx).active_tab().unwrap().editor().clone()
+        })
+        .unwrap();
+    let check = |cx: &mut TestAppContext, columns: &[u16]| {
+        cx.update_window(editor_window, |_, window, cx| {
+            window.render_frame(cx);
+            let state = state.read(cx);
+            let first_cell = state.range_to_bounds(&(0..1)).unwrap();
+            assert_painted_guides(window, cx, state, first_cell, px(0.), columns);
+            assert_eq!(state.display_map().display_row_count(), 1);
+            first_cell
+        })
+        .unwrap()
+    };
+
+    let default_cell = check(cx, &[4, 12]);
+    scheme(&h, cx, "scheme-project");
+    apply(&h, cx);
+    check(cx, &[3]);
+    scheme(&h, cx, "scheme-ide-Team");
+    apply(&h, cx);
+    check(cx, &[10, 24]);
+    h.write_raw_application(cx, RIGHT_MARGIN_VISIBLE, json!(false));
+    check(cx, &[]);
+    h.write_raw_application(cx, RIGHT_MARGIN_VISIBLE, json!(true));
+
+    let family = cx.update(|cx| cx.theme().mono_font_family.clone());
+    h.write_raw_application(
+        cx,
+        "idea.settings.editor.font.typography",
+        json!({
+            "family": family.as_ref(), "fallback": "", "size": 22.,
+            "line_spacing": 1.2, "letter_spacing": 0., "ligatures": false,
+            "regular_weight": 400, "bold_weight": 700,
+        }),
+    );
+    let enlarged_cell = check(cx, &[10, 24]);
+    assert!(enlarged_cell.size.width > default_cell.size.width);
+
+    cx.update_window(editor_window, |_, window, cx| {
+        // Scroll the first guide just inside the gutter, not off the window.
+        let scroll_x = -enlarged_cell.size.width * 10. - px(5.);
+        assert!(state.read(cx).line_number_width() > px(5.));
+        state.update(cx, |state, cx| {
+            state.set_scroll_offset(point(scroll_x, px(0.)), cx);
+        });
+        window.render_frame(cx);
+        assert_eq!(state.read(cx).scroll_offset().x, scroll_x);
+        assert_painted_guides(window, cx, state.read(cx), enlarged_cell, scroll_x, &[24]);
+
+        let guide = painted_guide_bounds(window, cx)[0];
+        let origin = window.find(CONTENT_ID).bounds().origin;
+        let text_point = point(
+            guide.left(),
+            enlarged_cell.top() + enlarged_cell.size.height / 2.,
+        );
+        window.click_at(CONTENT_ID, text_point - origin, cx);
+        assert_eq!(state.read(cx).cursor(), 24);
+    })
+    .unwrap();
+    h.cleanup();
 }
 
 #[gpui_kit::test]

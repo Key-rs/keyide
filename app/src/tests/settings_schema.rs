@@ -269,7 +269,7 @@ mod tests {
         let dir = TestDir::new("last-folder");
         let app = Application::new(&dir.path);
         let legacy = dir.path.join("legacy-project");
-        let store = SettingsStore::new(dir.path.join("settings"));
+        let store = SettingsStore::new(app.settings().root());
         store
             .save_json(LAST_FOLDER_KEY, &legacy)
             .expect("写旧裸路径");

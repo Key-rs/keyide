@@ -18,11 +18,12 @@ fn rail_names(anchor: DockPlacement) -> Vec<&'static str> {
 fn the_rail_groups_come_from_the_registry_in_measured_order() {
     // 竖条内容不等于"默认打开了哪些面板"：格子序按 2026-12-14 实测的 IDEA 竖条，
     // 左组前两枚与平台默认表 `defaultToolWindowlayoutProvider.kt:277-288` 逐个对上，
-    // 第 3 枚 `Pull Requests` 不在默认表里——它由 `vcs-github` 的 `<toolWindow anchor="left">`
-    // 直接注册上条（`ToolWindowManagerImpl.kt:789-805`），且本机 `programs` 仓库的 remote 是 GitHub。
+    // 第 3 枚是 KeyIDE 的搜索入口，第 4 枚 `Pull Requests` 不在默认表里——它由 `vcs-github`
+    // 的 `<toolWindow anchor="left">` 直接注册上条（`ToolWindowManagerImpl.kt:789-805`），
+    // 且本机 `programs` 仓库的 remote 是 GitHub。
     assert_eq!(
         rail_names(DockPlacement::Left),
-        ["project", "commit", "pull-requests", "structure"]
+        ["project", "commit", "search", "pull-requests", "structure"]
     );
     assert_eq!(
         rail_names(DockPlacement::Bottom),
@@ -30,13 +31,7 @@ fn the_rail_groups_come_from_the_registry_in_measured_order() {
     );
     assert_eq!(
         rail_names(DockPlacement::Right),
-        [
-            "notifications",
-            "database",
-            "python-console",
-            "rust",
-            "targets"
-        ]
+        ["notifications", "database", "python-console", "targets"]
     );
 }
 
@@ -138,7 +133,7 @@ fn every_contribution_owns_one_disk_name() {
             "pull-requests",
             "python-console",
             "run",
-            "rust",
+            "search",
             "structure",
             "targets",
             "terminal"

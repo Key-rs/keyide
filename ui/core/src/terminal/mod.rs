@@ -6,6 +6,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use gpui_kit::{Context, Task};
+use keyide_platform::application::Project;
 use keyide_platform::execution::{
     ConsoleBuffer, OutputStream, ProcessConfig, ProcessEvent, ProcessEventStream,
     ProcessExitReason, ProcessHandle, ProcessService, RunConfiguration,
@@ -33,6 +34,7 @@ pub enum TerminalStatus {
 }
 
 pub struct TerminalRuntime {
+    project: Option<Project>,
     root: Option<PathBuf>,
     cwd: Option<PathBuf>,
     status: TerminalStatus,
@@ -45,6 +47,7 @@ pub struct TerminalRuntime {
 impl TerminalRuntime {
     pub fn new(_cx: &mut Context<Self>) -> Self {
         Self {
+            project: None,
             root: None,
             cwd: None,
             status: TerminalStatus::Idle,
@@ -76,8 +79,15 @@ impl TerminalRuntime {
         matches!(self.status, TerminalStatus::Running { .. })
     }
 
-    /// 打开/切换工程：结束旧命令、清空控制台并把工作目录重置到工程根目录。
-    pub fn open_project(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
+    /// Open the Home terminal at its starting directory, without rebinding a project terminal.
+    pub(crate) fn open_global(&mut self, directory: PathBuf, cx: &mut Context<Self>) {
+        if self.project.as_ref().and_then(Project::root).is_none() {
+            self.reset_directory(Some(directory), cx);
+        }
+    }
+
+    /// 打开/切换目录：结束旧命令、清空控制台并重置工作目录。
+    fn reset_directory(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
         self.handle = None;
         self._events_task = None;
         self.stop_requested = false;
@@ -97,6 +107,15 @@ impl TerminalRuntime {
         let line = input.trim();
         if line.is_empty() {
             return Ok(());
+        }
+        if let Some(message) = self
+            .project
+            .as_ref()
+            .and_then(crate::runtime::run::restricted_execution)
+        {
+            self.console.push_line(OutputStream::System, message);
+            cx.notify();
+            return Err(message.to_string());
         }
         if self.is_running() {
             let message = "终端命令仍在运行，请等待结束或先停止".to_string();
@@ -345,10 +364,11 @@ impl crate::runtime::window_services::WindowService for TerminalRuntime {
     fn open_project(
         &mut self,
         root: Option<std::path::PathBuf>,
-        _project: &keyide_platform::application::Project,
-        cx: &mut gpui_kit::Context<Self>,
+        project: &Project,
+        cx: &mut Context<Self>,
     ) {
-        TerminalRuntime::open_project(self, root, cx);
+        self.project = Some(project.clone());
+        self.reset_directory(root.and_then(|_| project.root().map(Path::to_path_buf)), cx);
     }
 }
 

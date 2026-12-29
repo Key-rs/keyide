@@ -174,6 +174,12 @@ impl DebugRuntime {
         &self.output
     }
 
+    pub(crate) fn restricted_error(&self) -> Option<&'static str> {
+        self.project
+            .as_ref()
+            .and_then(crate::runtime::run::restricted_execution)
+    }
+
     pub fn active(&self) -> bool {
         self.client.is_some()
             && !self.process_exited
@@ -192,7 +198,7 @@ impl DebugRuntime {
     ) {
         self.reset_session();
         cx.emit(DebugPresentation::ClearExecutionPoint);
-        self.root = root;
+        self.root = root.and_then(|_| project.root().map(Path::to_path_buf));
         self.project = Some(project.clone());
         if let Err(error) = preferences::register(project.application().settings_service()) {
             crate::host::log_warn(cx, format!("无法注册调试器设置：{error}"));

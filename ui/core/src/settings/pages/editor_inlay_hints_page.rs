@@ -1,5 +1,5 @@
 //! The Community inlay settings panel uses a split checkbox tree and selection details.
-//! Only kinds implemented by the language-server adapter are represented here.
+//! Inline LSP hints and declaration-level Code Vision have independent groups.
 
 use std::collections::BTreeMap;
 
@@ -16,7 +16,8 @@ use crate::api::kit::{
 use crate::api::settings::ui::controls::{self, CheckState};
 use crate::design::Settings;
 use crate::settings::schema::{
-    INLAY_HINTS_PREFIX, LSP_OTHER_HINTS_KEY, LSP_PARAMETER_HINTS_KEY, LSP_TYPE_HINTS_KEY,
+    CODE_VISION_AUTHORS_KEY, CODE_VISION_USAGES_KEY, INLAY_HINTS_PREFIX, LSP_OTHER_HINTS_KEY,
+    LSP_PARAMETER_HINTS_KEY, LSP_TYPE_HINTS_KEY,
 };
 use crate::settings::ui::{SettingsPageChrome, SettingsView};
 
@@ -38,10 +39,41 @@ enum Node {
     Parameters,
     Types,
     Other,
+    CodeVision,
+    Usages,
+    Authors,
 }
 
 impl Node {
-    const CHILDREN: [Self; 3] = [Self::Parameters, Self::Types, Self::Other];
+    const ALL: [Self; 7] = [
+        Self::Lsp,
+        Self::Parameters,
+        Self::Types,
+        Self::Other,
+        Self::CodeVision,
+        Self::Usages,
+        Self::Authors,
+    ];
+
+    fn children(self) -> &'static [Self] {
+        match self {
+            Self::Lsp => &[Self::Parameters, Self::Types, Self::Other],
+            Self::CodeVision => &[Self::Usages, Self::Authors],
+            _ => &[],
+        }
+    }
+
+    fn parent(self) -> Option<Self> {
+        match self {
+            Self::Parameters | Self::Types | Self::Other => Some(Self::Lsp),
+            Self::Usages | Self::Authors => Some(Self::CodeVision),
+            _ => None,
+        }
+    }
+
+    fn expansion_index(self) -> usize {
+        usize::from(self == Self::CodeVision)
+    }
 
     fn id(self) -> &'static str {
         match self {
@@ -49,15 +81,20 @@ impl Node {
             Self::Parameters => "parameters",
             Self::Types => "types",
             Self::Other => "other",
+            Self::CodeVision => "code-vision",
+            Self::Usages => "usages",
+            Self::Authors => "authors",
         }
     }
 
     fn field(self) -> Option<&'static str> {
         let key = match self {
-            Self::Lsp => return None,
+            Self::Lsp | Self::CodeVision => return None,
             Self::Parameters => LSP_PARAMETER_HINTS_KEY,
             Self::Types => LSP_TYPE_HINTS_KEY,
             Self::Other => LSP_OTHER_HINTS_KEY,
+            Self::Usages => CODE_VISION_USAGES_KEY,
+            Self::Authors => CODE_VISION_AUTHORS_KEY,
         };
         Some(&key[INLAY_HINTS_PREFIX.len() + 1..])
     }
@@ -68,6 +105,9 @@ impl Node {
             Self::Parameters => ("settings.hints.group.parameters", "Parameter names"),
             Self::Types => ("settings.hints.group.types", "Types"),
             Self::Other => ("settings.hints.group.other", "Other"),
+            Self::CodeVision => ("settings.hints.group.code.vision", "Code Vision"),
+            Self::Usages => return vision_text(cx, "用法", "Usages"),
+            Self::Authors => ("settings.hints.group.code.author", "Code author"),
         };
         bundle_text(cx, key, fallback)
     }
@@ -84,8 +124,19 @@ impl Node {
                 "Provide type information where it is not explicit.",
             ),
             Self::Other => return "Show language server hints that are not classified as parameter names or types.".into(),
+            Self::CodeVision => ("settings.hints.new.group.code.vision.description", "Show information above declarations."),
+            Self::Usages => return vision_text(cx, "显示符号引用次数。点击可查看并跳转到引用。", "Show symbol reference counts. Click to see and navigate to usages."),
+            Self::Authors => return vision_text(cx, "根据版本控制记录显示声明中负责最多行的作者。", "Show the author with the most committed lines in a declaration, based on version control annotations."),
         };
         bundle_text(cx, key, fallback)
+    }
+}
+
+fn vision_text(cx: &App, zh: &'static str, en: &'static str) -> SharedString {
+    if crate::host::host_application(cx).is_none_or(|app| app.i18n().locale().starts_with("zh")) {
+        zh.into()
+    } else {
+        en.into()
     }
 }
 
@@ -120,7 +171,7 @@ pub(super) fn init_page(
             .as_ref()
             .map(|app| app.settings_service().clone())
             .or_else(|| init.settings.clone());
-        let keys = Node::CHILDREN
+        let keys = Node::ALL
             .into_iter()
             .filter_map(Node::field)
             .fold(RawKeySet::new(INLAY_HINTS_PREFIX), |keys, field| {
@@ -130,7 +181,7 @@ pub(super) fn init_page(
             LAST_VIEWED,
             APP_SCOPE,
             "",
-            &["", "parameters", "types", "other"],
+            &["", "parameters", "types", "other", "usages", "authors"],
         );
         let register_error = keys
             .register(settings.as_ref())
@@ -146,11 +197,15 @@ pub(super) fn init_page(
                     .flatten()
             })
             .and_then(|value| {
-                Node::CHILDREN
+                Node::ALL
                     .into_iter()
-                    .find(|node| Some(node.id()) == value.as_str())
+                    .find(|node| node.field().is_some() && Some(node.id()) == value.as_str())
             });
         let saved = load(&keys, settings.as_ref());
+        let mut expanded = [false; 2];
+        if let Some(parent) = selected.and_then(Node::parent) {
+            expanded[parent.expansion_index()] = true;
+        }
         InlayHintsPage {
             keys,
             draft: saved.clone(),
@@ -159,7 +214,7 @@ pub(super) fn init_page(
             register_error,
             last_viewed_key,
             selected,
-            expanded: selected.is_some(),
+            expanded,
             focus: cx.focus_handle(),
             view: init.view.clone(),
         }
@@ -174,7 +229,7 @@ struct InlayHintsPage {
     register_error: Option<String>,
     last_viewed_key: String,
     selected: Option<Node>,
-    expanded: bool,
+    expanded: [bool; 2],
     focus: FocusHandle,
     view: WeakEntity<SettingsView>,
 }
@@ -189,14 +244,16 @@ impl InlayHintsPage {
                 CheckState::Off
             };
         }
-        let enabled = Node::CHILDREN
-            .into_iter()
+        let enabled = node
+            .children()
+            .iter()
+            .copied()
             .filter_map(Node::field)
             .filter(|field| checked(field))
             .count();
         match enabled {
             0 => CheckState::Off,
-            n if n == Node::CHILDREN.len() => CheckState::On,
+            n if n == node.children().len() => CheckState::On,
             _ => CheckState::Partial,
         }
     }
@@ -206,9 +263,9 @@ impl InlayHintsPage {
         if let Some(field) = node.field() {
             *self.draft.get_mut(field).expect("registered hint kind") = value;
         } else {
-            self.draft
-                .values_mut()
-                .for_each(|current| *current = value.clone());
+            for field in node.children().iter().filter_map(|child| child.field()) {
+                *self.draft.get_mut(field).expect("registered hint kind") = value.clone();
+            }
         }
         cx.notify();
     }
@@ -219,7 +276,7 @@ impl InlayHintsPage {
         }
         let previous_id = self
             .selected
-            .filter(|node| *node != Node::Lsp)
+            .filter(|node| node.field().is_some())
             .map(Node::id);
         self.selected = Some(node);
         let new_id = node.field().map(|_| node.id());
@@ -236,10 +293,20 @@ impl InlayHintsPage {
         cx.notify();
     }
 
-    fn change_expansion(&mut self, expanded: bool, cx: &mut Context<Self>) {
-        self.expanded = expanded;
-        if !expanded && self.selected.is_some_and(|node| node != Node::Lsp) {
-            self.select(Node::Lsp, cx);
+    fn is_expanded(&self, group: Node) -> bool {
+        self.expanded[group.expansion_index()]
+    }
+
+    fn visible(&self) -> impl Iterator<Item = Node> + '_ {
+        Node::ALL
+            .into_iter()
+            .filter(|node| node.parent().is_none_or(|group| self.is_expanded(group)))
+    }
+
+    fn change_expansion(&mut self, group: Node, expanded: bool, cx: &mut Context<Self>) {
+        self.expanded[group.expansion_index()] = expanded;
+        if !expanded && self.selected.and_then(Node::parent) == Some(group) {
+            self.select(group, cx);
         }
         cx.notify();
     }
@@ -248,23 +315,30 @@ impl InlayHintsPage {
         let selected = self.selected.unwrap_or(Node::Lsp);
         match event.keystroke.key.as_str() {
             "space" if self.selected.is_some() => self.toggle(selected, cx),
-            "left" if selected == Node::Lsp => self.change_expansion(false, cx),
-            "left" => self.select(Node::Lsp, cx),
-            "right" if selected == Node::Lsp && !self.expanded => self.change_expansion(true, cx),
-            "right" if selected == Node::Lsp => self.select(Node::Parameters, cx),
+            "left" => {
+                if let Some(group) = selected.parent() {
+                    self.select(group, cx);
+                } else {
+                    self.change_expansion(selected, false, cx);
+                }
+            }
+            "right" if !selected.children().is_empty() => {
+                if self.is_expanded(selected) {
+                    self.select(selected.children()[0], cx);
+                } else {
+                    self.change_expansion(selected, true, cx);
+                }
+            }
             "up" | "down" if self.selected.is_none() => self.select(Node::Lsp, cx),
             "up" | "down" => {
-                let visible = [Node::Lsp, Node::Parameters, Node::Types, Node::Other];
-                let index = visible
-                    .iter()
-                    .position(|node| *node == selected)
-                    .unwrap_or(0);
-                let new_index = if event.keystroke.key == "up" {
-                    index.saturating_sub(1)
+                let target = if event.keystroke.key == "up" {
+                    self.visible().take_while(|node| *node != selected).last()
                 } else {
-                    (index + 1).min(if self.expanded { visible.len() - 1 } else { 0 })
+                    self.visible().skip_while(|node| *node != selected).nth(1)
                 };
-                self.select(visible[new_index], cx);
+                if let Some(target) = target {
+                    self.select(target, cx);
+                }
             }
             _ => return,
         }
@@ -272,7 +346,8 @@ impl InlayHintsPage {
     }
 
     fn row(&self, node: Node, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let root = node == Node::Lsp;
+        let root = node.parent().is_none();
+        let expanded = self.is_expanded(node);
         let selected = self.selected == Some(node);
         let text = node.label(cx);
         let chevron = div()
@@ -283,17 +358,17 @@ impl InlayHintsPage {
             .justify_center();
         let chevron = if root {
             chevron
-                .id(elem_id(PAGE, "lsp-chevron"))
+                .id(elem_id(PAGE, &format!("{}-chevron", node.id())))
                 .test_support()
-                .aria_label(if self.expanded { "Collapse" } else { "Expand" })
+                .aria_label(if expanded { "Collapse" } else { "Expand" })
                 .cursor_pointer()
-                .on_click(cx.listener(|page, _: &ClickEvent, window, cx| {
+                .on_click(cx.listener(move |page, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     page.focus.focus(window, cx);
-                    page.change_expansion(!page.expanded, cx);
+                    page.change_expansion(node, !page.is_expanded(node), cx);
                 }))
                 .child(
-                    Icon::new(if self.expanded {
+                    Icon::new(if expanded {
                         IconName::ChevronDown
                     } else {
                         IconName::ChevronRight
@@ -390,10 +465,7 @@ impl OwnedPageState for InlayHintsPage {
             .pt(px(4.))
             .border_1()
             .border_color(s.border)
-            .child(self.row(Node::Lsp, s, cx))
-            .when(self.expanded, |this| {
-                this.children(Node::CHILDREN.map(|node| self.row(node, s, cx)))
-            });
+            .children(self.visible().map(|node| self.row(node, s, cx)));
         div()
             .id(elem_id(PAGE, "page"))
             .test_support()

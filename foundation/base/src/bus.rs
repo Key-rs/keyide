@@ -46,17 +46,22 @@ struct Inner {
 
 impl Inner {
     fn unsubscribe(&self, key: TopicKey, id: u64) {
-        let mut subscribers = self.subscribers.borrow_mut();
-        let is_empty = match subscribers.get_mut(&key) {
-            Some(entries) => {
-                entries.retain(|entry| entry.id != id);
-                entries.is_empty()
+        // A callback can own other subscriptions to this bus. Drop it unlocked.
+        let removed = {
+            let mut subscribers = self.subscribers.borrow_mut();
+            let Some(entries) = subscribers.get_mut(&key) else {
+                return;
+            };
+            let Some(index) = entries.iter().position(|entry| entry.id == id) else {
+                return;
+            };
+            let removed = entries.remove(index);
+            if entries.is_empty() {
+                subscribers.remove(&key);
             }
-            None => false,
+            removed
         };
-        if is_empty {
-            subscribers.remove(&key);
-        }
+        drop(removed);
     }
 }
 
@@ -182,6 +187,26 @@ mod tests {
 
         assert_eq!(*alpha_log.borrow(), vec![1]);
         assert!(beta_log.borrow().is_empty());
+    }
+
+    #[test]
+    fn dropping_a_callback_can_unsubscribe_another_callback_on_the_same_bus() {
+        let bus = MessageBus::new();
+        let topic = Topic::<()>::new("nested-subscriptions");
+        let calls = Rc::new(Cell::new(0));
+        let nested = bus.subscribe(&topic, {
+            let calls = calls.clone();
+            move |_| calls.set(calls.get() + 1)
+        });
+        let outer = bus.subscribe(&topic, move |_| {
+            let _keep_alive = &nested;
+        });
+
+        bus.publish(&topic, &());
+        assert_eq!(calls.get(), 1);
+        drop(outer);
+        bus.publish(&topic, &());
+        assert_eq!(calls.get(), 1);
     }
 
     #[test]

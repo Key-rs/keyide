@@ -1,11 +1,29 @@
 //! 配置目录解析：环境变量由调用方注入，解析本身是纯函数。
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-/// 读取当前进程的环境变量，解析配置根目录。
+/// 仅识别安装器标记过的目录，不会把 Cargo 产物或某个工作目录误当作安装。
+pub fn install_root_for_exe(exe: &Path) -> Option<&Path> {
+    let bin = exe.parent()?;
+    if !bin.file_name()?.eq_ignore_ascii_case("bin") || !bin.join("keyide.install").is_file() {
+        return None;
+    }
+    bin.parent()
+}
+
+pub fn install_root() -> Option<PathBuf> {
+    install_root_for_exe(&std::env::current_exe().ok()?).map(Path::to_path_buf)
+}
+
+/// 显式覆盖用于开发和隔离测试；发行版默认只写安装目录内的 data。
 pub fn config_dir() -> PathBuf {
-    // 闭包而不是 `std::env::var_os` 本身：那个函数对参数生命周期不是多态的，直接传进去过不了 HRTB。
+    if let Some(dir) = std::env::var_os("KEYIDE_CONFIG_DIR") {
+        return PathBuf::from(dir);
+    }
+    if let Some(root) = install_root() {
+        return root.join("data");
+    }
     resolve_config_dir(|key| std::env::var_os(key))
 }
 
@@ -114,6 +132,35 @@ mod tests {
     #[test]
     fn a_missing_host_directory_still_yields_a_writable_relative_path() {
         assert_eq!(resolve_config_dir(|_| None), PathBuf::from(".keyide"));
+    }
+
+    #[test]
+    fn unmarked_executable_does_not_claim_an_installation() {
+        assert_eq!(
+            install_root_for_exe(Path::new("target/bin/keyide.exe")),
+            None
+        );
+    }
+
+    #[test]
+    fn marked_bin_directory_resolves_its_parent_as_the_install_root() {
+        let root =
+            std::env::temp_dir().join(format!("keyide-install-root-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("keyide.install"), "").unwrap();
+        assert_eq!(
+            install_root_for_exe(&bin.join("KeyIDE.exe")),
+            Some(root.as_path())
+        );
+        assert_eq!(install_root_for_exe(&root.join("KeyIDE.exe")), None);
+
+        let not_bin = root.join("other");
+        std::fs::create_dir_all(&not_bin).unwrap();
+        std::fs::write(not_bin.join("keyide.install"), "").unwrap();
+        assert_eq!(install_root_for_exe(&not_bin.join("KeyIDE.exe")), None);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

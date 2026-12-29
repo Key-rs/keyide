@@ -830,7 +830,7 @@ fn keyide_base_crate_stays_neutral_primitives() {
     let manifest = fs::read_to_string(root.join("foundation/base/Cargo.toml"))
         .expect("读取 keyide-base Cargo.toml");
     let deps = cargo_dependency_names(&manifest, "dependencies");
-    let allowed = ["serde", "serde_json", "regex"];
+    let allowed = ["serde", "serde_json", "regex", "tempfile"];
     let unexpected: Vec<&String> = deps
         .iter()
         .filter(|dep| !allowed.contains(&dep.as_str()))
@@ -1029,6 +1029,7 @@ fn workspace_crate_dependency_layers_stay_one_way() {
         ),
         ("keyide-plugin-terminal", &["keyide-platform", "keyide-ui"]),
         ("keyide-plugin-platform", &["keyide-platform"]),
+        ("keyide-language-pack-rust", &["keyide-platform"]),
         (
             "keyide",
             &[
@@ -1044,6 +1045,7 @@ fn workspace_crate_dependency_layers_stay_one_way() {
                 "keyide-plugin-platform",
                 "keyide-language-pack-core",
                 "keyide-language-pack-ui",
+                "keyide-language-pack-rust",
             ],
         ),
     ];
@@ -1058,6 +1060,7 @@ fn workspace_crate_dependency_layers_stay_one_way() {
             "keyide-ui" => root.join("ui/core"),
             "keyide-language-pack-core" => root.join("language-packs/core"),
             "keyide-language-pack-ui" => root.join("language-packs/ui"),
+            "keyide-language-pack-rust" => root.join("language-packs/rust"),
             "keyide-product-idea" => root.join("products/idea"),
             "keyide-product-minimal" => root.join("products/minimal"),
             "keyide-plugin-git" => root.join("plugins/git"),
@@ -1100,6 +1103,7 @@ fn workspace_layout_stays_layered_without_legacy_crates_dir() {
         "products",
         "docs",
         "tools",
+        "packaging",
     ];
     for dir in required_dirs {
         assert!(root.join(dir).is_dir(), "缺少分层目录 `{dir}/`");
@@ -1115,7 +1119,7 @@ fn workspace_layout_stays_layered_without_legacy_crates_dir() {
         if name.starts_with('.') || name == "target" {
             continue;
         }
-        if !required_dirs.contains(&name.as_str()) {
+        if !required_dirs.contains(&name.as_str()) && name != "dist" {
             unexpected_dirs.push(name);
         }
     }

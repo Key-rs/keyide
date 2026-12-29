@@ -118,6 +118,13 @@ mod tests {
                 rust.server.as_ref().map(|server| server.command.as_str()),
                 Some("rust-analyzer")
             );
+            assert_eq!(
+                rust.server
+                    .as_ref()
+                    .map(|server| server.required_facets.clone()),
+                Some(vec!["rust".to_string()]),
+                "rust-analyzer 必须由 Rust 工程 Facet 门控，不能打开任意工程就启动"
+            );
             let cpp = descriptor_for_path(cx, Path::new("src/a.cpp")).expect("C++ 语言");
             assert_eq!(cpp.id, "cpp");
             assert_eq!(cpp.syntax_language.as_deref(), Some("cpp"));

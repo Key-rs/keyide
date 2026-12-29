@@ -279,12 +279,13 @@ pub fn apply_editor_surface(cx: &mut App) {
     let code_text = editor(cx).code_text;
     let surface = settings(cx).clone();
     let syntax = syntax(cx).clone();
-    let style = |color: Hsla| -> ThemeStyle {
+    let style_with_font = |color: Hsla, font_style: Option<&str>| -> ThemeStyle {
         keyide_platform::serde_json::from_value(
-            keyide_platform::serde_json::json!({ "color": color }),
+            keyide_platform::serde_json::json!({ "color": color, "font_style": font_style }),
         )
-        .expect("Hsla 可被 HighlightTheme 的 ThemeStyle 反序列化")
+        .expect("内置配色可被 HighlightTheme 的 ThemeStyle 反序列化")
     };
+    let style = |color| style_with_font(color, None);
     // 编辑区底色由 dock 圆角组容器承担，编辑器自身透明才能露出圆角与根渐变。
     let panel_bg = Hsla::transparent_black();
     keyide_ui::api::kit::component::Theme::update(cx, |theme| {
@@ -298,7 +299,7 @@ pub fn apply_editor_surface(cx: &mut App) {
         colors.string = Some(style(syntax.string));
         colors.string_escape = Some(style(syntax.string_escape));
         colors.comment = Some(style(syntax.comment));
-        colors.comment_doc = Some(style(syntax.doc_comment));
+        colors.comment_doc = Some(style_with_font(syntax.doc_comment, Some("italic")));
         colors.number = Some(style(syntax.number));
         colors.boolean = Some(style(syntax.boolean));
         colors.function = Some(style(syntax.function));

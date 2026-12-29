@@ -678,23 +678,24 @@ where
                 .into_any_element(),
         );
     }
-    div()
-        .id(id.into())
-        .test_support()
-        .absolute()
-        .left(px(x))
-        .top(px(y))
-        .w(px(width))
-        .rounded(px(4.))
-        .border_1()
-        .border_color(s.menu_border)
-        .bg(s.menu_bg)
-        .p(px(4.))
-        .flex()
-        .flex_col()
-        .occlude()
-        .children(children)
-        .into_any_element()
+    controls::choice_popup(
+        div()
+            .id(id.into())
+            .test_support()
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(width))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(s.menu_border)
+            .bg(s.menu_bg)
+            .p(px(4.))
+            .flex()
+            .flex_col()
+            .occlude()
+            .children(children),
+    )
 }
 
 /// 空状态文本在列表槽位内上 1/3 处的纵坐标（槽高减 16 后三等分向上取整偏移）。

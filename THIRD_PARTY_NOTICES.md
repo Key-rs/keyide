@@ -80,6 +80,13 @@ license texts are distributed with their crates.
   (https://github.com/Automattic/harper). Used as the offline English
   grammar/spelling engine for the Grazi runtime; includes the Harper curated
   dictionary data shipped by those crates.
+- `spellbook` 0.4.2 — MPL-2.0 (https://github.com/helix-editor/spellbook),
+  used to recognize words in user-supplied Hunspell dictionaries, and
+  `encoding_rs` — (Apache-2.0 OR MIT) AND BSD-3-Clause, used to decode them.
+  KeyIDE does not bundle any additional Hunspell dictionaries.
+- `serde-saphyr` 1.3.0 — MIT OR Apache-2.0
+  (https://github.com/bourumir-wyngs/serde-saphyr). Used for YAML parsing and
+  source locations in Schema diagnostics.
 - Additional transitive licenses and full texts are distributed with the
   corresponding crates. The libraries are consumed as unmodified crates; no
   source code is copied into this repository.

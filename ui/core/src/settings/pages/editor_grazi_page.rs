@@ -11,12 +11,11 @@ use crate::api::design::Settings;
 use crate::api::kit::component::input::InputState;
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, ClickEvent, Context, Entity,
-    InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, Window, div, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, Window, div, px,
 };
 use crate::api::settings::ui::controls;
-use keyide_platform::application::Project;
 use keyide_platform::language::grazi_rule_catalog;
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::{SettingScope, SettingsError, SettingsService};
@@ -184,8 +183,6 @@ struct RuleDraft {
 
 struct InnerState {
     settings: Option<SettingsService>,
-    project: Option<Project>,
-    window: Option<AnyWindowHandle>,
     active_tab: usize,
     checked: CheckingDraft,
     baseline_checked: CheckingDraft,
@@ -387,8 +384,6 @@ pub(super) fn init_page(
     let exception_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
     let state = Rc::new(RefCell::new(InnerState {
         settings: init.settings,
-        project: init.project,
-        window: Some(window.window_handle()),
         active_tab: 0,
         checked: CheckingDraft {
             strings: false,
@@ -450,25 +445,6 @@ impl SettingsPageModule<SettingsPagesHost> for EditorGraziPageModule {
 
     fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &mut Context<SettingsPagesHost>) {
         self.state.borrow_mut().mark_saved();
-    }
-
-    fn after_apply(
-        &mut self,
-        _host: &mut SettingsPagesHost,
-        _application: Option<&keyide_platform::application::Application>,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Result<(), String> {
-        self.state.borrow_mut().mark_saved();
-        let (project, window) = {
-            let s = self.state.borrow();
-            (s.project.clone(), s.window)
-        };
-        if let (Some(project), Some(window)) = (project, window)
-            && let Some(host) = crate::host::settings_host(cx)
-        {
-            host.reload_language(cx, Some(window), &project);
-        }
-        Ok(())
     }
 
     fn discard(

@@ -95,7 +95,7 @@ mod tests {
         settings.service().set(&key, true).expect("写入设置");
         assert!(settings.service().get(&key).expect("读设置"));
         assert!(settings.path().join("test.flag.json").exists());
-        assert!(settings.path().ends_with("settings"));
+        assert!(settings.path().ends_with("options"));
     }
 
     #[test]
@@ -188,14 +188,15 @@ mod tests {
             filter_text: None,
             data: Some("{\"id\":1}".to_string()),
         };
-        let mut edit = WorkspaceEdit::default();
-        edit.changes.push(FileEdit {
-            path: path.clone(),
-            edits: vec![crate::language::TextEdit {
-                range: TextRange::new(LineColumn::new(0, 0), LineColumn::new(0, 3)),
-                new_text: "renamed".to_string(),
-            }],
-        });
+        let edit = WorkspaceEdit {
+            changes: vec![FileEdit::new(
+                path.clone(),
+                vec![crate::language::TextEdit {
+                    range: TextRange::new(LineColumn::new(0, 0), LineColumn::new(0, 3)),
+                    new_text: "renamed".to_string(),
+                }],
+            )],
+        };
         let service = FakeLanguageService::new()
             .with_full_capabilities()
             .with_diagnostic(&path, diag.clone())

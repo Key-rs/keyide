@@ -13,7 +13,7 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, Global, Task};
-use keyide_platform::application::Application;
+use keyide_platform::application::{Application, Project, ProjectId};
 use keyide_platform::extension_host::manifest::{
     ActivationRule, ActivationTrigger, workspace_glob_matches,
 };
@@ -47,6 +47,7 @@ fn host_runtime(cx: &App, application: &Application) -> Runtime {
 
 struct ManagedHost {
     instance_id: u64,
+    project: Option<ProjectId>,
     process: ExtensionHostProcess,
     /// 持有设置变更订阅，宿主停止/失败时随记录释放。
     _applied: Option<AppliedContributions>,
@@ -124,7 +125,7 @@ pub fn install(cx: &mut App) {
         keyide_platform::debug_log::error("Extension Host 自动启动跳过: Application 未装配");
         return;
     };
-    let hook: ActivationHook = Rc::new(|application, plugin_id, trigger, native| {
+    let hook: ActivationHook = Rc::new(|application, project, plugin_id, trigger, native| {
         let Some(native) = native else {
             return Err("缺少宿主的 GPUI 前台上下文，无法激活扩展宿主".to_string());
         };
@@ -134,7 +135,7 @@ pub fn install(cx: &mut App) {
         let Some(runtime) = ExtensionHostRuntime::global(cx) else {
             return Err("ExtensionHostRuntime 尚未装配".to_string());
         };
-        ensure_plugin_activated(cx, application, &runtime, plugin_id, trigger)
+        ensure_plugin_activated(cx, application, &runtime, plugin_id, trigger, project)
     });
     application.extension_hosts().set_activation_hook(hook);
     start_enabled_hosts(cx, &application, &runtime);
@@ -152,15 +153,20 @@ fn start_enabled_hosts(cx: &mut App, application: &Application, runtime: &Extens
     for failure in &resolution.failures {
         keyide_platform::debug_log::error(format!("运行时插件解析失败: {failure}"));
     }
-    let project_root =
-        crate::host::host_project(cx).and_then(|project| project.root().map(Path::to_path_buf));
+    let project = crate::host::host_project(cx).filter(Project::is_trusted);
+    let project_root = project.as_ref().and_then(Project::root);
     let ignored_dirs = scan_ignored_dirs(application);
     for descriptor in resolution.loaded {
-        let trigger = startup_trigger_for(&descriptor, project_root.as_deref(), &ignored_dirs);
+        let trigger = startup_trigger_for(&descriptor, project_root, &ignored_dirs);
         if let Some(trigger) = trigger {
-            if let Err(error) =
-                ensure_plugin_activated(cx, application, runtime, &descriptor.id, trigger)
-            {
+            if let Err(error) = ensure_plugin_activated(
+                cx,
+                application,
+                runtime,
+                &descriptor.id,
+                trigger,
+                project.as_ref(),
+            ) {
                 keyide_platform::debug_log::error(format!(
                     "启动扩展宿主 {} 跳过: {error}",
                     descriptor.id
@@ -170,6 +176,62 @@ fn start_enabled_hosts(cx: &mut App, application: &Application, runtime: &Extens
             application
                 .extension_hosts()
                 .mark_host_inactive(&descriptor.id);
+        }
+    }
+}
+
+/// Start workspace-matched hosts when a project is first allowed to run tools, and
+/// stop hosts launched in its context when trust is withdrawn.
+pub(crate) fn workspace_trust_changed(cx: &mut App, project: &Project) {
+    let Some(root) = project.root() else { return };
+    let Some(runtime) = ExtensionHostRuntime::global(cx) else {
+        return;
+    };
+    let application = project.application();
+    if !project.is_trusted() {
+        let hosts: Vec<_> = runtime
+            .inner
+            .borrow()
+            .hosts
+            .iter()
+            .filter(|(_, host)| host.project == Some(project.id()))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in hosts {
+            stop_host(cx, &id);
+            application.extension_hosts().clear_pending_commands(&id);
+        }
+        return;
+    }
+
+    let disabled = application
+        .disabled_plugin_ids()
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let resolution = application
+        .extension_hosts()
+        .resolve_default_with_application(application, &disabled);
+    let ignored_dirs = scan_ignored_dirs(application);
+    for descriptor in resolution.loaded {
+        if runtime.is_managed(&descriptor.id) {
+            continue;
+        }
+        if let Some(trigger @ ActivationTrigger::WorkspaceContains(_)) =
+            startup_trigger_for(&descriptor, Some(root), &ignored_dirs)
+            && let Err(error) = ensure_plugin_activated(
+                cx,
+                application,
+                &runtime,
+                &descriptor.id,
+                trigger,
+                Some(project),
+            )
+        {
+            keyide_platform::debug_log::error(format!(
+                "工作区未能激活扩展宿主 {}: {error}",
+                descriptor.id
+            ));
         }
     }
 }
@@ -252,8 +314,15 @@ fn workspace_contains(root: &Path, glob: &str, ignored_dirs: &[String]) -> bool 
 }
 
 /// 语言打开触发的延迟激活入口（产品 `EditorSession::open_file` 调用）。
-pub fn activate_for_language(cx: &mut App, language_id: &str) {
-    let Some(application) = crate::host::current_application(cx) else {
+pub fn activate_for_language(cx: &mut App, project: Option<&Project>, language_id: &str) {
+    if project.is_some_and(|project| !project.is_trusted()) {
+        return;
+    }
+    let Some(application) = project
+        .map(Project::application)
+        .cloned()
+        .or_else(|| crate::host::current_application(cx))
+    else {
         return;
     };
     let Some(runtime) = ExtensionHostRuntime::global(cx) else {
@@ -275,9 +344,14 @@ pub fn activate_for_language(cx: &mut App, language_id: &str) {
         .map(|descriptor| descriptor.id.clone())
         .collect();
     for plugin_id in matching {
-        if let Err(error) =
-            ensure_plugin_activated(cx, &application, &runtime, &plugin_id, trigger.clone())
-        {
+        if let Err(error) = ensure_plugin_activated(
+            cx,
+            &application,
+            &runtime,
+            &plugin_id,
+            trigger.clone(),
+            project,
+        ) {
             keyide_platform::debug_log::error(format!(
                 "语言 {} 触发扩展宿主 {plugin_id} 激活失败: {error}",
                 language_id
@@ -294,7 +368,11 @@ fn ensure_plugin_activated(
     runtime: &ExtensionHostRuntime,
     plugin_id: &str,
     trigger: ActivationTrigger,
+    project: Option<&Project>,
 ) -> Result<(), String> {
+    if project.is_some_and(|project| !project.is_trusted()) {
+        return Err("工作区处于受限模式，不能启动或调用项目插件。".to_string());
+    }
     let service = application.extension_hosts();
     let Some(descriptor) = service.descriptor(plugin_id) else {
         return Err(format!("未登记运行时插件 {plugin_id}"));
@@ -387,6 +465,7 @@ fn ensure_plugin_activated(
             runtime,
             &dependency.id,
             ActivationTrigger::Manual,
+            project,
         ) && !dependency.optional
         {
             let message = format!("依赖宿主 {} 激活失败: {error}", dependency.id);
@@ -396,7 +475,14 @@ fn ensure_plugin_activated(
             return Err(message);
         }
     }
-    start_host(cx, application, runtime, &descriptor, Some(trigger))
+    start_host(
+        cx,
+        application,
+        runtime,
+        &descriptor,
+        Some(trigger),
+        project,
+    )
 }
 
 fn start_host(
@@ -405,6 +491,7 @@ fn start_host(
     runtime: &ExtensionHostRuntime,
     descriptor: &RuntimePluginDescriptor,
     trigger: Option<ActivationTrigger>,
+    project: Option<&Project>,
 ) -> Result<(), String> {
     let plugin_id = descriptor.id.clone();
     if runtime.is_managed(&plugin_id) {
@@ -424,27 +511,28 @@ fn start_host(
     };
     service.mark_host_starting_for(&plugin_id, trigger.as_ref());
     let io_runtime = host_runtime(cx, application);
-    let project_root =
-        crate::host::host_project(cx).and_then(|project| project.root().map(Path::to_path_buf));
-    let working_directory = descriptor.entry.working_directory.clone().or(project_root);
-    let (process, events) = match ExtensionHostProcess::spawn(
-        &io_runtime,
-        &descriptor.entry,
-        working_directory.as_deref(),
-    ) {
-        Ok(spawned) => spawned,
-        Err(error) => {
-            service.mark_host_failed(&plugin_id, error.to_string());
-            record_failure(runtime, &plugin_id);
-            application
-                .telemetry()
-                .record("extension_host.start_failed");
-            let message = format!("启动扩展宿主 {plugin_id} 失败: {error}");
-            keyide_platform::debug_log::error(message.clone());
-            publish(runtime, cx);
-            return Err(message);
-        }
-    };
+    let executable = std::env::current_exe().ok();
+    let working_directory = descriptor
+        .entry
+        .working_directory
+        .as_deref()
+        .or_else(|| project.and_then(Project::root))
+        .or_else(|| executable.as_deref().and_then(Path::parent));
+    let (process, events) =
+        match ExtensionHostProcess::spawn(&io_runtime, &descriptor.entry, working_directory) {
+            Ok(spawned) => spawned,
+            Err(error) => {
+                service.mark_host_failed(&plugin_id, error.to_string());
+                record_failure(runtime, &plugin_id);
+                application
+                    .telemetry()
+                    .record("extension_host.start_failed");
+                let message = format!("启动扩展宿主 {plugin_id} 失败: {error}");
+                keyide_platform::debug_log::error(message.clone());
+                publish(runtime, cx);
+                return Err(message);
+            }
+        };
     let client = process.client();
     if let Some(policy) = service.sandbox_policy(&descriptor.id) {
         policy.install_on(&client);
@@ -460,6 +548,9 @@ fn start_host(
             plugin_id.clone(),
             ManagedHost {
                 instance_id,
+                project: project
+                    .filter(|project| project.is_folder())
+                    .map(Project::id),
                 process,
                 _applied: None,
                 handshake_task: None,
@@ -575,7 +666,7 @@ fn flush_pending_commands(
     let Some(client) = runtime.client(plugin_id) else {
         return;
     };
-    let pending = service.take_pending_commands(plugin_id);
+    let pending = service.take_pending_commands(application, plugin_id);
     for params in pending {
         match keyide_platform::serde_json::to_value(&params) {
             Ok(value) => {
@@ -718,6 +809,13 @@ pub fn restart_host(cx: &mut App, plugin_id: &str) -> bool {
     let Some(application) = crate::host::current_application(cx) else {
         return false;
     };
+    let project = crate::host::host_project(cx);
+    if project
+        .as_ref()
+        .is_some_and(|project| !project.is_trusted())
+    {
+        return false;
+    }
     let Some(descriptor) = application.extension_hosts().descriptor(plugin_id) else {
         keyide_platform::debug_log::error(format!("重启扩展宿主失败: 未登记 {plugin_id}"));
         return false;
@@ -752,6 +850,7 @@ pub fn restart_host(cx: &mut App, plugin_id: &str) -> bool {
         &runtime,
         plugin_id,
         ActivationTrigger::Manual,
+        project.as_ref(),
     ) {
         Ok(()) => true,
         Err(error) => {
@@ -859,10 +958,13 @@ pub fn set_enabled(cx: &mut App, plugin_id: &str, enabled: bool) -> bool {
     if runtime.is_managed(plugin_id) {
         return true;
     }
-    let project_root =
-        crate::host::host_project(cx).and_then(|project| project.root().map(Path::to_path_buf));
+    let project = crate::host::host_project(cx).filter(Project::is_trusted);
     let ignored_dirs = scan_ignored_dirs(&application);
-    let trigger = startup_trigger_for(&descriptor, project_root.as_deref(), &ignored_dirs);
+    let trigger = startup_trigger_for(
+        &descriptor,
+        project.as_ref().and_then(Project::root),
+        &ignored_dirs,
+    );
     let Some(trigger) = trigger else {
         service.mark_host_inactive(plugin_id);
         publish(&runtime, cx);
@@ -874,7 +976,14 @@ pub fn set_enabled(cx: &mut App, plugin_id: &str, enabled: bool) -> bool {
         crate::actions::kernel::refresh_application_actions(cx);
         return true;
     };
-    match ensure_plugin_activated(cx, &application, &runtime, plugin_id, trigger) {
+    match ensure_plugin_activated(
+        cx,
+        &application,
+        &runtime,
+        plugin_id,
+        trigger,
+        project.as_ref(),
+    ) {
         Ok(()) => {
             let _ = application.logs().info(
                 "extension-host",

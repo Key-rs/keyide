@@ -241,8 +241,10 @@ fn plugin_contributions_extend_config_types_runners_and_before_run_tasks() {
 
 #[test]
 fn run_manager_persists_templates_selection_and_resolves_plans() {
-    let root = temp_root("manager");
-    let config_dir = root.join("config");
+    let fixture = temp_root("manager");
+    let root = fixture.join("project");
+    std::fs::create_dir(&root).unwrap();
+    let config_dir = fixture.join("config");
     let app = Application::new(&config_dir);
     declare_extensions(&app).expect("声明运行扩展点");
     let log = Arc::new(Mutex::new(Vec::new()));
@@ -276,6 +278,16 @@ fn run_manager_persists_templates_selection_and_resolves_plans() {
         .with_args(["$PROJECT_NAME$", "forbidden-ok"]);
     let custom = manager.add(custom).expect("添加插件配置");
     assert_eq!(custom.id, "fake-id");
+    assert!(
+        manager
+            .prepare(Some("fake-id"), &CancelToken::new())
+            .is_err()
+    );
+    assert!(
+        log.lock().unwrap().is_empty(),
+        "restricted projects cannot invoke before-run tasks"
+    );
+    project.set_trusted(true).unwrap();
     let plan = manager
         .prepare(Some("fake-id"), &CancelToken::new())
         .expect("管理器准备");
@@ -300,5 +312,5 @@ fn run_manager_persists_templates_selection_and_resolves_plans() {
         reopened_manager.configurations().active.as_deref(),
         Some("run")
     );
-    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&fixture);
 }

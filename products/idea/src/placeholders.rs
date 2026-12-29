@@ -1,5 +1,5 @@
-//! IDEA 产品专属外层工具窗口（F-10 起；2026-12-21 返工：数据库 / Python 控制台 / Rust 工具窗）。
-//! 图标与停靠顺序沿用原产品数据；文案改为 IDEA 原生空态说明，不再出现“占位”字样。
+//! IDEA 产品专属外层工具窗口：数据库 / Python 控制台。
+//! Rust/Cargo 工具窗属于内置 Rust 语言包，仅在检测到 Cargo 工程时由语言包贡献。
 
 use keyide_platform::Application;
 use keyide_platform::plugin::PluginId;
@@ -10,7 +10,7 @@ use keyide_ui::api::panels::{
 
 pub const PLACEHOLDER_PLUGIN_ID: PluginId = PluginId("idea.placeholders");
 
-pub fn tool_windows() -> [ToolWindowDescriptor; 3] {
+pub fn tool_windows() -> [ToolWindowDescriptor; 2] {
     [
         ToolWindowDescriptor::new("database", "数据库", ToolWindowAnchor::Right, 1)
             .with_hint("未配置数据源")
@@ -25,9 +25,6 @@ pub fn tool_windows() -> [ToolWindowDescriptor; 3] {
         .with_icon(include_bytes!(
             "../assets/icons/pythonConsoleToolWindow@20x20_dark.svg"
         )),
-        ToolWindowDescriptor::new("rust", "Rust", ToolWindowAnchor::Right, 3)
-            .with_hint("未找到 Cargo 项目")
-            .with_icon(include_bytes!("../assets/icons/rust@20x20_dark.svg")),
     ]
 }
 
@@ -67,7 +64,7 @@ mod tests {
         let windows = tool_windows();
         assert_eq!(
             windows.map(|window| window.id),
-            ["database", "python-console", "rust"]
+            ["database", "python-console"]
         );
         assert!(
             windows
@@ -77,10 +74,8 @@ mod tests {
         assert!(windows.iter().all(|window| window.icon.is_some()));
         assert_eq!(windows[0].order, 1);
         assert_eq!(windows[1].order, 2);
-        assert_eq!(windows[2].order, 3);
         assert_eq!(windows[0].hint, "未配置数据源");
         assert_eq!(windows[1].hint, "未配置 Python 解释器");
-        assert_eq!(windows[2].hint, "未找到 Cargo 项目");
         assert!(
             windows
                 .iter()
@@ -88,7 +83,7 @@ mod tests {
             "外层空态不得再出现占位/尚未接入文案"
         );
         assert!(windows[1].title.contains("Python"));
-        assert!(windows[2].title.contains("Rust"));
+        assert!(windows.iter().all(|window| window.id != "rust"));
     }
 
     #[test]
@@ -99,10 +94,10 @@ mod tests {
         keyide_platform::tool_windows::declare_extensions(&app).expect("声明工具窗口扩展点");
         keyide_ui::api::panels::declare_extensions(&app).expect("声明面板工厂扩展点");
         install(&app).expect("注册产品占位工具窗与面板工厂");
-        assert_eq!(app.extensions().items(&TOOL_WINDOW_EP).len(), 3);
+        assert_eq!(app.extensions().items(&TOOL_WINDOW_EP).len(), 2);
         let factories = app.extensions().items(&PANEL_FACTORY_EP);
         let keys: Vec<&str> = factories.iter().map(|entry| entry.value.key()).collect();
-        assert_eq!(keys, ["database", "python-console", "rust"]);
+        assert_eq!(keys, ["database", "python-console"]);
         assert!(
             factories
                 .iter()

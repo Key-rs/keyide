@@ -45,6 +45,9 @@ fn plugin_test_application(tag: &str) -> keyide_platform::Application {
         .declare(&keyide_platform::external_system::EXTERNAL_SYSTEM_EP)
         .expect("声明外部系统扩展点");
     app.extensions()
+        .declare(&keyide_platform::project_model::PROJECT_FACET_EP)
+        .expect("声明工程 Facet 扩展点");
+    app.extensions()
         .declare(&keyide_platform::vcs::VCS_EP)
         .expect("声明 VCS 扩展点");
     app.extensions()
@@ -119,7 +122,7 @@ mod tests {
             ("pull-requests", "vcs-github"),
             ("python-console", "idea.placeholders"),
             ("run", "platform"),
-            ("rust", "idea.placeholders"),
+            ("search", "platform"),
             ("structure", "platform"),
             ("targets", "cmake"),
             ("terminal", "terminal"),

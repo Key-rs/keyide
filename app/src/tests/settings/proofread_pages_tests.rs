@@ -112,6 +112,62 @@ fn spelling_page_controls_dialogs_apply_persist_and_reset(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+fn spelling_apply_refreshes_diagnostics_for_an_open_document(cx: &mut TestAppContext) {
+    let h = SettingsHarness::open(cx, "editor.spelling", 884., 692.);
+    let (project, editor) = cx.update(|cx| {
+        (
+            crate::workspace_runtime::active_project(cx).expect("project"),
+            crate::workspace_session::editor(cx).expect("editor"),
+        )
+    });
+    let root = project.root().expect("project root");
+    let document = root.join("note.md");
+    let text = "We use zorblax and quorblax.\n";
+    std::fs::write(&document, text).unwrap();
+    std::fs::write(root.join("words.txt"), "quorblax\n").unwrap();
+    h.update_window(cx, |window, cx, _| {
+        editor.update(cx, |session, cx| {
+            session
+                .open_file(&document, &project.vfs(), window, cx)
+                .unwrap();
+        });
+    });
+    let misspellings = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        cx.read(|cx| {
+            editor
+                .read(cx)
+                .diagnostics_for_path(&document)
+                .into_iter()
+                .filter(|diagnostic| diagnostic.code.as_deref() == Some("Spelling"))
+                .map(|d| {
+                    text[d.range.start.character as usize..d.range.end.character as usize]
+                        .to_owned()
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(misspellings(cx), ["zorblax", "quorblax"]);
+
+    h.click(cx, "settings-editor-spelling-word-add");
+    h.set_page_input(cx, "word", "zorblax");
+    h.click(cx, "settings-editor-spelling-dialog-ok");
+    h.click(cx, "settings-editor-spelling-dict-add");
+    h.set_page_input(cx, "dict", "words.txt");
+    h.click(cx, "settings-editor-spelling-dialog-ok");
+    assert_eq!(h.apply(cx).as_deref(), Some("设置已应用"));
+    assert!(misspellings(cx).is_empty());
+
+    h.click(cx, "settings-editor-spelling-dict-row-2");
+    h.click(cx, "settings-editor-spelling-dict-remove");
+    h.click(cx, "settings-editor-spelling-word-row-0");
+    h.click(cx, "settings-editor-spelling-word-remove");
+    assert_eq!(h.apply(cx).as_deref(), Some("设置已应用"));
+    assert_eq!(misspellings(cx), ["zorblax", "quorblax"]);
+    h.cleanup();
+}
+
+#[gpui_kit::test]
 fn grazi_page_scope_tabs_apply_and_geometry(cx: &mut TestAppContext) {
     let h = SettingsHarness::open(cx, "editor.grazi", 884., 692.);
     h.update_window(cx, |window, cx, _h| {

@@ -40,6 +40,7 @@ impl Plugin for PlatformPlugin {
             build(),
             run(),
             debug(),
+            search(),
             problems(),
             notifications(),
         ] {
@@ -68,7 +69,7 @@ fn commit() -> ToolWindowDescriptor {
 }
 
 fn structure() -> ToolWindowDescriptor {
-    ToolWindowDescriptor::new("structure", "结构", ToolWindowAnchor::Left, 3)
+    ToolWindowDescriptor::new("structure", "结构", ToolWindowAnchor::Left, 4)
         .with_hint("当前文件符号大纲（Tree-sitter / LSP）。")
         .with_icon(include_bytes!("../assets/icons/structure@20x20_dark.svg"))
         .with_split(true)
@@ -88,6 +89,12 @@ fn run() -> ToolWindowDescriptor {
 fn debug() -> ToolWindowDescriptor {
     ToolWindowDescriptor::new("debug", "调试", ToolWindowAnchor::Bottom, 4)
         .with_hint("调试会话、断点、栈帧与变量（P5）。")
+}
+
+fn search() -> ToolWindowDescriptor {
+    ToolWindowDescriptor::new("search", "搜索", ToolWindowAnchor::Left, 2)
+        .with_hint("在工程文件中查找并替换文本。")
+        .with_icon(include_bytes!("../assets/icons/search@20x20_dark.svg"))
 }
 
 fn problems() -> ToolWindowDescriptor {

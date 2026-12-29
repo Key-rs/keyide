@@ -9,15 +9,9 @@ use keyide_ui::api::design::{
 };
 use keyide_ui::api::kit::Image;
 
-/// 状态栏产品项：`Cargo Check` 检查 widget（齿轮图标 + 文案 + 多色成功状态图标）。
-const STATUS_BAR_PRODUCT_ITEMS: &[StatusBarProductItem] = &[StatusBarProductItem {
-    id: "status-bar-cargo-check",
-    text: "Cargo Check",
-    aria_label: "Cargo Check",
-    icon: "settings",
-    status_icon: Some("success"),
-    status_icon_id: "status-bar-status-icon",
-}];
+/// 产品状态栏项：Rust/Cargo 等语言专属项由内置语言包按工程 Facet 动态贡献，
+/// 产品外壳不再写死任何语言检查入口。
+const STATUS_BAR_PRODUCT_ITEMS: &[StatusBarProductItem] = &[];
 
 /// IDEA 标题栏内容：按钮图标 key、新建会话文案与无工程时的真值占位。
 pub fn title_bar_content() -> TitleBarContent {
@@ -32,7 +26,7 @@ pub fn title_bar_content() -> TitleBarContent {
             menu: "windowsMenu@20x20",
             branch: "vcs",
             home: "home",
-            run_configuration: "rust@20x20",
+            run_configuration: "run",
             search: "search@20x20",
             settings: "settings@20x20",
             build: "build",
@@ -92,7 +86,7 @@ mod tests {
         assert_eq!(content.default_branch, "main");
         assert_eq!(content.default_profile, "dev");
         assert_eq!(content.default_run_configuration, "Run keyide");
-        assert_eq!(content.icons.run_configuration, "rust@20x20");
+        assert_eq!(content.icons.run_configuration, "run");
         let icons = content.icons;
         let keys = [
             icons.chevron,
@@ -125,17 +119,10 @@ mod tests {
     }
 
     #[test]
-    fn status_bar_content_carries_the_cargo_check_product_item() {
+    fn status_bar_content_has_no_language_specific_product_item() {
         let content = status_bar_content();
         assert_eq!(content.default_project_name, "keyide");
-        assert_eq!(content.product_items.len(), 1);
-        let item = &content.product_items[0];
-        assert_eq!(item.id, "status-bar-cargo-check");
-        assert_eq!(item.text, "Cargo Check");
-        assert_eq!(item.aria_label, "Cargo Check");
-        assert_eq!(item.icon, "settings");
-        assert_eq!(item.status_icon, Some("success"));
-        assert_eq!(item.status_icon_id, "status-bar-status-icon");
+        assert!(content.product_items.is_empty());
     }
 
     #[test]

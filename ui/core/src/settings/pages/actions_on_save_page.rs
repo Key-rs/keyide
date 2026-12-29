@@ -1560,7 +1560,7 @@ impl ActionsOnSaveUiState {
                         ),
                 );
             }
-            overlays.push(menu.into_any_element());
+            overlays.push(controls::choice_popup(menu));
         } else if open_menu == Some(MenuState::CleanupProfile) {
             let selected_project_profile =
                 cleanup_profile_label(self.code_cleanup.profile.as_deref(), &[])
@@ -1609,7 +1609,7 @@ impl ActionsOnSaveUiState {
                                 .child(LABEL_PROJECT_PROFILE),
                         ),
                 );
-            overlays.push(menu.into_any_element());
+            overlays.push(controls::choice_popup(menu));
         }
 
         let mut page = div()

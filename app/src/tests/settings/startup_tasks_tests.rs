@@ -275,6 +275,60 @@ fn startup_tasks_are_launched_by_initial_workspace_binding(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+fn restored_restricted_workspace_runs_no_startup_task_until_trusted(cx: &mut TestAppContext) {
+    let temp = keyide_platform::test_support::TempProject::new("startup-trust");
+    let root = temp.root().to_path_buf();
+    let config = temp.config_dir().to_path_buf();
+    {
+        let app = Application::new(&config);
+        let project = app.open_folder(&root).unwrap();
+        project
+            .run_manager()
+            .add(command("launch", "Launch"))
+            .unwrap();
+        project
+            .settings_service()
+            .set_raw(
+                LOCAL_TASKS_KEY,
+                SettingScope::Project,
+                json!([{"id":"launch","name":"Launch"}]),
+            )
+            .unwrap();
+        crate::app::remember_last_folder(&app, &root);
+        project.dispose();
+    }
+    cx.update(|cx| {
+        crate::app::launch_in(
+            cx,
+            crate::app::Startup::Restore {
+                cli_folder: None,
+                env_folder: None,
+            },
+            config.clone(),
+            &[],
+        )
+    });
+    cx.run_until_parked();
+    let project = cx.read(|cx| host_project(cx).expect("restored workspace"));
+    assert!(!project.is_trusted());
+    let marker = root.join("startup-marker.txt");
+    assert!(!marker.exists());
+
+    cx.update(|_| project.set_trusted(true).unwrap());
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&marker).unwrap().lines().count(), 1);
+
+    cx.update(|_| project.set_trusted(false).unwrap());
+    cx.run_until_parked();
+    let reopened = Application::new(&config).open_folder(&root).unwrap();
+    assert!(!reopened.is_trusted());
+    schedule(cx, &reopened);
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&marker).unwrap().lines().count(), 1);
+    reopened.dispose();
+}
+
+#[gpui_kit::test]
 fn startup_tasks_only_execute_private_project_configuration(cx: &mut TestAppContext) {
     let base =
         std::env::temp_dir().join(format!("keyide-startup-provenance-{}", std::process::id()));
@@ -285,6 +339,7 @@ fn startup_tasks_only_execute_private_project_configuration(cx: &mut TestAppCont
     let references = json!([{"id":"launch","name":"Launch"}]);
     let app = Application::new(base.join("private"));
     let project = app.open_folder(&root).unwrap();
+    project.set_trusted(true).unwrap();
     app.settings_service()
         .set_in(
             &run_key,

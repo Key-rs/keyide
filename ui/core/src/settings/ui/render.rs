@@ -4,7 +4,7 @@ use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, deferred, div, px,
 };
 
 use super::SettingsView;
@@ -166,7 +166,9 @@ impl Render for SettingsView {
                     ),
             )
             .child(footer)
-            .when_some(leave_confirm, |this, confirm| this.child(confirm))
+            .when_some(leave_confirm, |this, confirm| {
+                this.child(deferred(confirm).with_priority(3))
+            })
             .into_any_element()
     }
 }

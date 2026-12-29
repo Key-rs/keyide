@@ -24,10 +24,13 @@ use crate::notifications::BUILD_GROUP;
 use crate::project_model::{
     ProjectModel, ProjectModelSnapshot, SourceRoot, Toolchain, WorkspaceModel,
 };
+use crate::project_trust::ProjectTrust;
 use crate::readiness::{ReadinessKind, ReadinessTracker};
 use crate::runtime::Runtime;
+use crate::settings::SettingsSubscription;
 use crate::tasks::{
-    ProgressReporter, ProgressSnapshot, TaskError, TaskHandle, TaskOutcome, TaskService,
+    CancelToken, ProgressReporter, ProgressSnapshot, TaskError, TaskHandle, TaskOutcome,
+    TaskService,
 };
 
 use super::{
@@ -94,6 +97,7 @@ impl SyncSnapshot {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncError {
     NoProjectRoot,
+    UntrustedWorkspace,
     NoSystem,
     AlreadyRunning,
     NoPreviousSync,
@@ -104,6 +108,9 @@ impl fmt::Display for SyncError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoProjectRoot => f.write_str("当前工程没有根目录，无法同步外部构建系统"),
+            Self::UntrustedWorkspace => {
+                f.write_str("External project sync requires a trusted workspace")
+            }
             Self::NoSystem => f.write_str("当前工程没有可导入的外部构建系统"),
             Self::AlreadyRunning => f.write_str("外部构建系统正在同步"),
             Self::NoPreviousSync => f.write_str("尚未同步过外部构建系统，无法重试"),
@@ -130,6 +137,14 @@ struct ActiveSync {
     task: TaskHandle<ImportResult>,
 }
 
+struct SyncCompletion<'a> {
+    generation: u64,
+    result: Option<ImportResult>,
+    outcome: &'a TaskOutcome,
+    import_error: Option<ImportError>,
+    trust_revoked: bool,
+}
+
 struct LastRequest {
     system: Arc<dyn ExternalProjectSystem>,
     options: ImportOptions,
@@ -147,6 +162,7 @@ struct SyncInner {
     active: RefCell<Option<ActiveSync>>,
     last_request: RefCell<Option<LastRequest>>,
     generation: Cell<u64>,
+    revocation: RefCell<CancelToken>,
     streams: RefCell<Vec<mpsc::UnboundedSender<SyncSnapshot>>>,
 }
 
@@ -154,6 +170,8 @@ struct SyncInner {
 #[derive(Clone)]
 pub struct ExternalSystemService {
     inner: Rc<SyncInner>,
+    trust: Option<Rc<ProjectTrust>>,
+    _trust_subscription: Option<Rc<SettingsSubscription>>,
 }
 
 impl ExternalSystemService {
@@ -178,8 +196,37 @@ impl ExternalSystemService {
                 active: RefCell::new(None),
                 last_request: RefCell::new(None),
                 generation: Cell::new(0),
+                revocation: RefCell::new(CancelToken::new()),
                 streams: RefCell::new(Vec::new()),
             }),
+            trust: None,
+            _trust_subscription: None,
+        }
+    }
+
+    pub(super) fn with_trust(mut self, trust: Rc<ProjectTrust>) -> Self {
+        let weak_inner = Rc::downgrade(&self.inner);
+        let weak_trust = Rc::downgrade(&trust);
+        let subscription = trust.subscribe(move || {
+            if let Some(trust) = weak_trust.upgrade()
+                && !trust.is_trusted()
+                && let Some(inner) = weak_inner.upgrade()
+            {
+                // Do not publish a sync event from a synchronous settings callback.
+                let cancel = inner.revocation.borrow().clone();
+                cancel.cancel();
+            }
+        });
+        self.trust = Some(trust);
+        self._trust_subscription = Some(Rc::new(subscription));
+        self
+    }
+
+    fn check_trust(&self) -> Result<(), SyncError> {
+        if self.trust.as_ref().is_some_and(|trust| !trust.is_trusted()) {
+            Err(SyncError::UntrustedWorkspace)
+        } else {
+            Ok(())
         }
     }
 
@@ -207,7 +254,8 @@ impl ExternalSystemService {
     }
 
     pub fn can_retry(&self) -> bool {
-        matches!(self.status(), SyncStatus::Failed | SyncStatus::Cancelled)
+        self.check_trust().is_ok()
+            && matches!(self.status(), SyncStatus::Failed | SyncStatus::Cancelled)
             && self.inner.last_request.borrow().is_some()
     }
 
@@ -225,6 +273,7 @@ impl ExternalSystemService {
 
     /// 检测并同步当前工程：选取第一个声明可导入的外部系统，以新 generation 启动后台任务。
     pub fn start(&self, runtime: &Runtime, options: ImportOptions) -> Result<u64, SyncError> {
+        self.check_trust()?;
         let root = self
             .inner
             .project_root
@@ -246,6 +295,7 @@ impl ExternalSystemService {
 
     /// 重试上次失败/取消的同步：沿用上次的系统与选项，attempt 递增。
     pub fn retry(&self, runtime: &Runtime) -> Result<u64, SyncError> {
+        self.check_trust()?;
         let status = self.status();
         if status.is_running() {
             return Err(SyncError::AlreadyRunning);
@@ -293,6 +343,7 @@ impl ExternalSystemService {
         options: ImportOptions,
         attempt: u32,
     ) -> Result<u64, SyncError> {
+        self.check_trust()?;
         let root = self
             .inner
             .project_root
@@ -300,6 +351,8 @@ impl ExternalSystemService {
             .ok_or(SyncError::NoProjectRoot)?;
         let generation = self.inner.generation.get().wrapping_add(1);
         self.inner.generation.set(generation);
+        let revocation = CancelToken::new();
+        *self.inner.revocation.borrow_mut() = revocation.clone();
 
         // 新同步取代正在进行的旧同步：取消旧任务；其完成回调因 generation 过期被忽略。
         let previous = self.inner.active.borrow_mut().take();
@@ -347,6 +400,7 @@ impl ExternalSystemService {
         let last_error_work = Arc::clone(&last_error);
         let system_id_done = system_id.clone();
         let system_name_done = system_name.clone();
+        let revocation_work = revocation.clone();
 
         let handle = tasks.spawn_with_completion(
             runtime,
@@ -355,10 +409,15 @@ impl ExternalSystemService {
                 progress_work.mirror_to(task_progress);
                 let system = system_work.clone();
                 async move {
-                    if cancel.is_cancelled() {
-                        return Err(TaskError::Cancelled);
-                    }
-                    match system.import_with_progress(&request_work, &cancel, &progress_work) {
+                    // Either project trust revocation or normal task cancellation stops the import.
+                    let import_cancel = CancelToken::new();
+                    let task_cancel = import_cancel.clone();
+                    let _task_cancel = cancel.on_cancel(move || task_cancel.cancel());
+                    let trust_cancel = import_cancel.clone();
+                    let _trust_cancel = revocation_work.on_cancel(move || trust_cancel.cancel());
+                    import_cancel.check()?;
+                    match system.import_with_progress(&request_work, &import_cancel, &progress_work)
+                    {
                         Ok(result) => {
                             progress_work.set_stage("应用工程模型");
                             progress_work.set_progress(1, Some(1));
@@ -381,12 +440,16 @@ impl ExternalSystemService {
                 }
                 let error = last_error.lock().ok().and_then(|mut slot| slot.take());
                 service_for_completion.finish_sync(
-                    generation,
                     &system_id_done,
                     &system_name_done,
-                    result.cloned(),
-                    outcome,
-                    error,
+                    SyncCompletion {
+                        generation,
+                        result: result.cloned(),
+                        outcome,
+                        import_error: error,
+                        trust_revoked: revocation.is_cancelled()
+                            || service_for_completion.check_trust().is_err(),
+                    },
                 );
             },
         );
@@ -398,15 +461,14 @@ impl ExternalSystemService {
         Ok(generation)
     }
 
-    fn finish_sync(
-        &self,
-        generation: u64,
-        system_id: &str,
-        system_name: &str,
-        result: Option<ImportResult>,
-        outcome: &TaskOutcome,
-        import_error: Option<ImportError>,
-    ) {
+    fn finish_sync(&self, system_id: &str, system_name: &str, completion: SyncCompletion<'_>) {
+        let SyncCompletion {
+            generation,
+            result,
+            outcome,
+            import_error,
+            trust_revoked,
+        } = completion;
         let active = {
             let mut active = self.inner.active.borrow_mut();
             match active.as_ref() {
@@ -420,14 +482,16 @@ impl ExternalSystemService {
 
         let attempt = self.inner.state.borrow().attempt;
         let cancelling = self.inner.state.borrow().status == SyncStatus::Cancelling;
-        let cancelled = cancelling || matches!(outcome, TaskOutcome::Cancelled);
+        let cancelled = trust_revoked || cancelling || matches!(outcome, TaskOutcome::Cancelled);
         let progress = self.inner.progress.borrow().clone();
         let logs = self.inner.application.logs();
 
         let (status, diagnostics, error_message, artifacts, generated_dirs, excluded_dirs) =
             if cancelled {
                 progress.set_stage("已取消");
-                self.inner.model.clear();
+                if !trust_revoked {
+                    self.inner.model.clear();
+                }
                 let _ = logs.log_with_fields(
                     LogLevel::Info,
                     "external.sync",

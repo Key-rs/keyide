@@ -1,5 +1,6 @@
 //! INF-P2.1a 产品集成测试：窗口会话持久化 + 重启恢复活动工程/窗口几何 + 工程布局落盘。
 
+use crate::app::Startup;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 
@@ -20,7 +21,15 @@ fn window_session_restores_project_geometry_and_layout_after_restart(cx: &mut Te
 
     // 第一阶段：CLI 打开工程 A，开窗口后调整尺寸。
     cx.update(|cx| {
-        crate::app::launch_in(cx, Some(root_a.clone()), None, config.clone(), &[]);
+        crate::app::launch_in(
+            cx,
+            Startup::Restore {
+                cli_folder: Some(root_a.clone()),
+                env_folder: None,
+            },
+            config.clone(),
+            &[],
+        );
     });
     cx.run_until_parked();
     let handle: AnyWindowHandle = cx
@@ -81,7 +90,15 @@ fn window_session_restores_project_geometry_and_layout_after_restart(cx: &mut Te
 
     // 第二阶段：模拟重启，无 CLI/env；应从窗口会话恢复工程 A。
     cx.update(|cx| {
-        crate::app::launch_in(cx, None, None, config.clone(), &[]);
+        crate::app::launch_in(
+            cx,
+            Startup::Restore {
+                cli_folder: None,
+                env_folder: None,
+            },
+            config.clone(),
+            &[],
+        );
     });
     cx.run_until_parked();
     let project = cx.update(|cx| {
@@ -131,7 +148,7 @@ fn window_session_restores_project_geometry_and_layout_after_restart(cx: &mut Te
     );
     assert!(restored.load_error().is_none());
 
-    assert!(config.join("window-sessions.json").exists());
+    assert!(config.join("workspace/window-sessions.json").exists());
     cx.update_window(handle2, |_, window, _| window.remove_window())
         .expect("关闭恢复窗口");
     cx.run_until_parked();

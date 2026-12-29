@@ -835,7 +835,7 @@ impl NotificationsUiState {
                             }),
                     );
                 }
-                column = column.child(menu);
+                column = column.child(controls::choice_popup(menu));
             }
             column.into_any_element()
         };
@@ -1014,7 +1014,7 @@ impl NotificationsUiState {
                             .child(popup_type_label(choice)),
                     );
                 }
-                column = column.child(menu);
+                column = column.child(controls::choice_popup(menu));
             }
             column.into_any_element()
         };

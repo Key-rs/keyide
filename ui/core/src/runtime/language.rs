@@ -112,7 +112,12 @@ struct ServerSlot {
     /// 启动/初始化期间持有工程级 `Indexing`；进入 Running/Failed/Stopped 或槽位销毁时释放。
     readiness: Option<ReadinessGuard>,
     /// 本服务器最近一次发布的诊断（多服务器按语言聚合后写回编辑器）。
-    diagnostics: HashMap<PathBuf, Vec<PlatformDiagnostic>>,
+    diagnostics: HashMap<PathBuf, PublishedDiagnostics>,
+}
+
+struct PublishedDiagnostics {
+    version: Option<i64>,
+    items: Vec<PlatformDiagnostic>,
 }
 
 pub struct LanguageRuntime {
@@ -140,6 +145,7 @@ pub struct LanguageRuntime {
     restart_policy: RestartPolicy,
     workspace_symbol_generation: u64,
     _model_task: Option<Task<()>>,
+    _facet_task: Option<Task<()>>,
 }
 
 impl LanguageRuntime {
@@ -171,6 +177,7 @@ impl LanguageRuntime {
             restart_policy: RestartPolicy::default(),
             workspace_symbol_generation: 0,
             _model_task: None,
+            _facet_task: None,
         }
     }
 
@@ -178,6 +185,89 @@ impl LanguageRuntime {
         self.project
             .clone()
             .or_else(|| crate::host::host_project(cx))
+    }
+
+    fn allows_external(&self, cx: &gpui_kit::App) -> bool {
+        self.project(cx).is_none_or(|project| project.is_trusted())
+    }
+
+    fn can_run_external(&self, cx: &gpui_kit::App) -> bool {
+        self.lsp_enabled && self.root.is_some() && self.allows_external(cx)
+    }
+
+    fn resume_open_servers(&mut self, compile_commands_only: bool, cx: &mut Context<Self>) {
+        if !self.can_run_external(cx) {
+            return;
+        }
+        let open_languages: HashSet<_> = self
+            .editor
+            .read(cx)
+            .tabs()
+            .iter()
+            .filter_map(|tab| tab.language_id())
+            .filter(|language| {
+                !compile_commands_only
+                    || self
+                        .options
+                        .compile_commands_languages
+                        .iter()
+                        .any(|id| id.as_str() == *language)
+            })
+            .map(str::to_owned)
+            .collect();
+        for language in open_languages {
+            if let Some(descriptor) = self.descriptors.get(&language).cloned() {
+                // The Running event rebinds the open tabs, including restored ones.
+                let _ = self.ensure_server(&descriptor, cx);
+            }
+        }
+    }
+
+    pub(crate) fn trust_changed(
+        &mut self,
+        project: &Project,
+        trusted: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if trusted {
+            self.resume_open_servers(false, cx);
+        } else {
+            self.workspace_symbol_generation = self.workspace_symbol_generation.wrapping_add(1);
+            let external: Vec<_> = self
+                .health
+                .iter()
+                .filter(|(id, health)| {
+                    id.strip_prefix("builtin:") != Some(health.language_id.as_str())
+                })
+                .map(|(id, health)| (id.clone(), health.language_id.clone()))
+                .collect();
+            let reason = if project.application().i18n().locale().starts_with("zh") {
+                "工作区不受信任"
+            } else {
+                "Workspace is not trusted"
+            };
+            let mut affected = HashSet::new();
+            for (id, language) in external {
+                self.stop_server(&id, reason, cx);
+                self.reported_failures.remove(&language);
+                if let Some(health) = self.health.get_mut(&id) {
+                    health.failures = 0;
+                    health.retries = 0;
+                }
+                affected.insert(language);
+            }
+            for language in affected {
+                let service = self.language_service_for(&language);
+                self.editor.update(cx, |session, cx| {
+                    session.clear_language_service_for_language(&language, cx);
+                    if let Some(service) = service {
+                        session.rebind_language_service_for_language(&language, service, cx);
+                    }
+                });
+                self.request_pull_diagnostics(&builtin_server_id(&language), cx);
+            }
+        }
+        cx.notify();
     }
 
     /// 当前工程根（用于诊断/测试）。
@@ -205,6 +295,7 @@ impl LanguageRuntime {
     /// 切换工程根：关停旧服务器并清空健康/失败/重试状态。
     pub fn set_root(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
         self._model_task = None;
+        self._facet_task = None;
         if self.root == root {
             return;
         }
@@ -232,6 +323,19 @@ impl LanguageRuntime {
     ) {
         self.project = Some(project.clone());
         self.set_root(root, cx);
+        let facets = project.facets();
+        facets.refresh();
+        let mut facet_events = facets.event_stream();
+        self._facet_task = Some(cx.spawn(async move |weak, cx| {
+            while facet_events.next().await.is_some() {
+                if weak
+                    .update(cx, |runtime, cx| runtime.reconcile_facets(cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
         let workspace = project.model().workspace();
         let folders = workspace_folders_for(self.root.as_deref(), &workspace);
         self.set_workspace_folders(folders, cx);
@@ -294,13 +398,16 @@ impl LanguageRuntime {
         if self.compile_commands_dir == dir {
             return;
         }
-        self.compile_commands_dir = dir.clone();
+        self.compile_commands_dir = dir;
         self.workspace_symbol_generation = self.workspace_symbol_generation.wrapping_add(1);
         let configured = &self.options.compile_commands_languages;
         let mut affected: Vec<String> = self
             .servers
             .iter()
-            .filter(|(_, slot)| configured.contains(&slot.language_id))
+            .filter(|(id, slot)| {
+                configured.contains(&slot.language_id)
+                    && id.strip_prefix("builtin:") != Some(slot.language_id.as_str())
+            })
             .map(|(id, _)| id.clone())
             .collect();
         for descriptor in self.descriptors.values() {
@@ -312,14 +419,21 @@ impl LanguageRuntime {
                 }
             }
         }
+        let mut restart_open_servers = false;
         for server_id in affected {
-            self.servers.remove(&server_id);
+            restart_open_servers |= self
+                .servers
+                .remove(&server_id)
+                .is_some_and(|slot| slot._server.is_some());
             self.retry_tasks.remove(&server_id);
             self.health.remove(&server_id);
             self.resolved_configs.remove(&server_id);
         }
         for language_id in configured {
             self.reported_failures.remove(language_id);
+        }
+        if restart_open_servers {
+            self.resume_open_servers(true, cx);
         }
         cx.notify();
     }
@@ -331,6 +445,12 @@ impl LanguageRuntime {
         language_id: &str,
         cx: &mut Context<Self>,
     ) -> Result<Option<Arc<dyn LanguageService>>, String> {
+        if !self.allows_external(cx) {
+            return Ok(self
+                .servers
+                .get(&builtin_server_id(language_id))
+                .map(|slot| slot.service.clone()));
+        }
         self.reported_failures.remove(language_id);
         self.workspace_symbol_generation = self.workspace_symbol_generation.wrapping_add(1);
         let mut ids: Vec<String> = self
@@ -361,6 +481,9 @@ impl LanguageRuntime {
         server_id: &str,
         cx: &mut Context<Self>,
     ) -> Result<Option<Arc<dyn LanguageService>>, String> {
+        if !self.can_run_external(cx) {
+            return Ok(None);
+        }
         let Some((language_id, descriptor)) =
             self.descriptors.iter().find_map(|(lang, descriptor)| {
                 descriptor
@@ -458,7 +581,17 @@ impl LanguageRuntime {
         }
         self.descriptors
             .insert(language_id.clone(), descriptor.clone());
-        let can_spawn = self.lsp_enabled && self.root.is_some();
+        let project_facets = self.project(cx).map(|project| {
+            let facets = project.facets();
+            if entries.iter().any(|(_, base)| {
+                !base.required_facets.is_empty() && !facets.has_all(&base.required_facets)
+            }) {
+                facets.refresh();
+            }
+            facets
+        });
+        let external_allowed = self.allows_external(cx);
+        let can_spawn = external_allowed && self.lsp_enabled && self.root.is_some();
 
         let mut services: Vec<Arc<dyn LanguageService>> = Vec::new();
         if let Some(service) = existing_builtin {
@@ -468,6 +601,18 @@ impl LanguageRuntime {
         }
         let mut first_error: Option<String> = None;
         for (server_id, base) in entries {
+            if !base.required_facets.is_empty()
+                && !project_facets
+                    .as_ref()
+                    .is_some_and(|facets| facets.has_all(&base.required_facets))
+            {
+                if self.servers.contains_key(&server_id)
+                    || self.retry_tasks.contains_key(&server_id)
+                {
+                    self.stop_server(&server_id, "当前工程未启用所需语言能力", cx);
+                }
+                continue;
+            }
             let config = self.configured_server(&language_id, &server_id, &base, cx);
             self.resolved_configs
                 .insert(server_id.clone(), config.clone());
@@ -475,6 +620,9 @@ impl LanguageRuntime {
 
             if !config.enabled {
                 self.stop_server(&server_id, "设置中已禁用", cx);
+                continue;
+            }
+            if !external_allowed {
                 continue;
             }
             if let Some(slot) = self.servers.get(&server_id) {
@@ -508,10 +656,7 @@ impl LanguageRuntime {
                 .health
                 .get(&server_id)
                 .is_some_and(|health| health.failures > 0);
-            if already_failed && self.reported_failures.contains(&language_id) {
-                continue;
-            }
-            if !can_spawn {
+            if !can_spawn || (already_failed && self.reported_failures.contains(&language_id)) {
                 continue;
             }
             match self.spawn_slot(&language_id, &server_id, config.clone(), cx) {
@@ -695,7 +840,7 @@ impl LanguageRuntime {
         let Some(health) = self.health.get(server_id) else {
             return;
         };
-        if !self.lsp_enabled || self.root.is_none() || !health.enabled {
+        if !self.can_run_external(cx) || !health.enabled {
             return;
         }
         let failures = health.failures;
@@ -746,7 +891,8 @@ impl LanguageRuntime {
         let Some(health) = self.health.get(server_id).cloned() else {
             return;
         };
-        if !health.enabled
+        if !self.can_run_external(cx)
+            || !health.enabled
             || matches!(
                 health.state,
                 LanguageState::Running | LanguageState::Starting
@@ -768,6 +914,10 @@ impl LanguageRuntime {
             return;
         };
         let config = self.configured_server(&health.language_id, server_id, &base, cx);
+        if !self.facet_requirements_met(cx, &config.required_facets) {
+            self.stop_server(server_id, "当前工程未启用所需语言能力", cx);
+            return;
+        }
         self.resolved_configs
             .insert(server_id.to_string(), config.clone());
         self.sync_health_config(server_id, &health.language_id, &config);
@@ -828,6 +978,42 @@ impl LanguageRuntime {
         }
     }
 
+    fn facet_requirements_met(&self, cx: &gpui_kit::App, required: &[String]) -> bool {
+        if required.is_empty() {
+            return true;
+        }
+        self.project(cx).is_some_and(|project| {
+            let facets = project.facets();
+            facets.refresh();
+            facets.has_all(required)
+        })
+    }
+
+    fn reconcile_facets(&mut self, cx: &mut Context<Self>) {
+        let descriptors: Vec<LanguageDescriptor> = self.descriptors.values().cloned().collect();
+        let mut retry = Vec::new();
+        for descriptor in &descriptors {
+            for (server_id, base) in descriptor.server_configs() {
+                if base.required_facets.is_empty() {
+                    continue;
+                }
+                if !self.facet_requirements_met(cx, &base.required_facets) {
+                    if self.servers.contains_key(&server_id)
+                        || self.retry_tasks.contains_key(&server_id)
+                    {
+                        self.stop_server(&server_id, "工程语言特性已停用", cx);
+                    }
+                } else if !self.servers.contains_key(&server_id) && !retry.contains(descriptor) {
+                    retry.push(descriptor.clone());
+                }
+            }
+        }
+        for descriptor in retry {
+            let _ = self.ensure_server(&descriptor, cx);
+        }
+        cx.notify();
+    }
+
     fn push_server_log(&mut self, server_id: &str, line: impl Into<String>) {
         let line = line.into();
         keyide_platform::debug_log::info(format!("语言服务 [{server_id}]: {line}"));
@@ -856,21 +1042,33 @@ impl LanguageRuntime {
         merge_language_services(services)
     }
 
-    fn aggregate_diagnostics(&self, language_id: &str, path: &Path) -> Vec<PlatformDiagnostic> {
-        let mut out = Vec::new();
+    fn aggregate_diagnostics(
+        &self,
+        language_id: &str,
+        path: &Path,
+        document_version: Option<i64>,
+    ) -> (Vec<PlatformDiagnostic>, Vec<PlatformDiagnostic>) {
+        let mut unversioned = Vec::new();
+        let mut versioned = Vec::new();
         for slot in self.servers.values() {
             if slot.language_id != language_id {
                 continue;
             }
-            if let Some(diagnostics) = slot.diagnostics.get(path) {
-                for diagnostic in diagnostics {
-                    if !out.contains(diagnostic) {
-                        out.push(diagnostic.clone());
-                    }
+            let Some(diagnostics) = slot.diagnostics.get(path) else {
+                continue;
+            };
+            let out = match diagnostics.version {
+                None => &mut unversioned,
+                Some(version) if Some(version) == document_version => &mut versioned,
+                Some(_) => continue,
+            };
+            for diagnostic in &diagnostics.items {
+                if !out.contains(diagnostic) {
+                    out.push(diagnostic.clone());
                 }
             }
         }
-        out
+        (unversioned, versioned)
     }
 
     /// 设置页应用后热重载：比较已解析配置，配置变化或启停切换的服务器槽位立即重启。
@@ -1029,6 +1227,7 @@ impl LanguageRuntime {
             .read(cx)
             .tabs()
             .iter()
+            .filter(|tab| tab.language_id() == Some(slot.language_id.as_str()))
             .map(|tab| tab.path().to_path_buf())
             .collect();
         if paths.is_empty() {
@@ -1147,21 +1346,42 @@ impl LanguageRuntime {
             }
             LanguageEvent::Diagnostics {
                 path,
-                version: _,
+                version,
                 diagnostics,
             } => {
+                let editor = self.editor.clone();
+                let document_version = editor
+                    .read(cx)
+                    .documents()
+                    .and_then(|documents| documents.get(&path))
+                    .and_then(|document| i64::try_from(document.borrow().version()).ok());
+                if version.is_some() && version != document_version {
+                    return;
+                }
                 let Some(slot) = self.servers.get_mut(server_id) else {
                     return;
                 };
                 if diagnostics.is_empty() {
                     slot.diagnostics.remove(&path);
                 } else {
-                    slot.diagnostics.insert(path.clone(), diagnostics);
+                    slot.diagnostics.insert(
+                        path.clone(),
+                        PublishedDiagnostics {
+                            version,
+                            items: diagnostics,
+                        },
+                    );
                 }
-                let aggregated = self.aggregate_diagnostics(language_id, &path);
-                let editor = self.editor.clone();
+                let (unversioned, versioned) =
+                    self.aggregate_diagnostics(language_id, &path, document_version);
                 editor.update(cx, |session, cx| {
-                    session.apply_diagnostics(&path, &aggregated, cx);
+                    session.apply_published_diagnostics(
+                        &path,
+                        document_version,
+                        unversioned,
+                        versioned,
+                        cx,
+                    );
                 });
             }
             LanguageEvent::Log(line) => {

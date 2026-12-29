@@ -2989,7 +2989,7 @@ impl OwnedPageState for LiveTemplatesUiState {
                         },
                     ));
                 }
-                overlays.push(menu.into_any_element());
+                overlays.push(controls::choice_popup(menu));
             }
             Some(OpenMenu::Add) => {
                 let weak_template = cx.weak_entity();
@@ -3031,7 +3031,7 @@ impl OwnedPageState for LiveTemplatesUiState {
                             });
                         },
                     ));
-                overlays.push(menu.into_any_element());
+                overlays.push(controls::choice_popup(menu));
             }
             Some(OpenMenu::ExpandWith) => {
                 let current_shortcut = selected_template
@@ -3080,7 +3080,7 @@ impl OwnedPageState for LiveTemplatesUiState {
                         },
                     ));
                 }
-                overlays.push(menu.into_any_element());
+                overlays.push(controls::choice_popup(menu));
             }
             Some(OpenMenu::Context) => {
                 let has_context = selected_template

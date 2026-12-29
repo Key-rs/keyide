@@ -108,8 +108,8 @@ fn persisted_explicit(cx: &gpui_kit::App, field: &str) -> Option<Value> {
 fn write_raw_setting(cx: &gpui_kit::App, field: &str, value: Value) {
     let application = keyide_ui::api::host::host_application(cx).expect("应用");
     let path = application
-        .config_dir()
-        .join("settings")
+        .settings()
+        .root()
         .join(format!("{}.json", storage_key(field)));
     std::fs::create_dir_all(path.parent().expect("设置目录")).unwrap();
     std::fs::write(

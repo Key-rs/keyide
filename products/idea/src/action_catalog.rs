@@ -14,12 +14,13 @@ use keyide_platform::ui::action::{
     ActionContribution, ActionGroupContribution, ActionMember, ActionUpdateThread,
 };
 use keyide_ui::api::actions::builtin::{
-    BuildProjectAction, CleanProjectAction, CloseProjectAction, DebugActiveAction,
-    DebugContinueAction, DebugStepInAction, DebugStepOutAction, DebugStepOverAction, GotoAction,
-    HighlightUsagesInFileAction, OpenFolderAction, RebuildProjectAction, RenameSymbolAction,
+    BuildProjectAction, CheckForUpdatesAction, CleanProjectAction, CloseProjectAction,
+    DebugActiveAction, DebugContinueAction, DebugStepInAction, DebugStepOutAction,
+    DebugStepOverAction, FindInPathAction, GotoAction, HighlightUsagesInFileAction,
+    OpenFolderAction, RebuildProjectAction, RenameSymbolAction, ReplaceInPathAction,
     ResetToolWindowLayoutAction, RunActiveConfigAction, RunTestsAction, SaveAllAction,
-    ShowLocalHistoryAction, ShowParameterInfoAction, ShowSettingsAction, StopActiveRunAction,
-    ToggleLineBreakpointAction, ToggleViewModeAction,
+    SearchEverywhereAction, ShowLocalHistoryAction, ShowParameterInfoAction, ShowSettingsAction,
+    StopActiveRunAction, ToggleLineBreakpointAction, ToggleViewModeAction, UndoWorkspaceEditAction,
 };
 pub use keyide_ui::api::actions::builtin::{MENU_ONLY, MENU_SEARCH};
 use keyide_ui::api::actions::kernel::{
@@ -88,8 +89,11 @@ fn live_action(entry_id: &str) -> Option<fn() -> Box<dyn keyide_ui::api::kit::Ac
         | "LocalHistory.ShowProjectHistory" => || Box::new(ShowLocalHistoryAction),
         "CompileDirty" => || Box::new(BuildProjectAction),
         "CompileProject" => || Box::new(RebuildProjectAction),
-        "SearchEverywhere" => || Box::new(GotoAction),
+        "SearchEverywhere" => || Box::new(SearchEverywhereAction),
+        "CheckForUpdate" => || Box::new(CheckForUpdatesAction),
         "GotoAction" => || Box::new(GotoAction),
+        "FindInPath" => || Box::new(FindInPathAction),
+        "ReplaceInPath" => || Box::new(ReplaceInPathAction),
         "ToggleViewMode" => || Box::new(ToggleViewModeAction),
         _ => return None,
     };
@@ -187,6 +191,14 @@ fn push_extras(out: &mut Vec<(ActionId, Entry)>) {
         Entry::live("重命名符号", &[Place::EditorPopup], || {
             Box::new(RenameSymbolAction)
         }),
+    ));
+    out.push((
+        id("UndoWorkspaceEdit"),
+        Entry::live(
+            "撤销工作区修改",
+            &[Place::EditorPopup, Place::ActionSearch],
+            || Box::new(UndoWorkspaceEditAction),
+        ),
     ));
     out.push((
         id("ShowParameterInfoAction"),

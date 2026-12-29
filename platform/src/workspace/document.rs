@@ -9,12 +9,19 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use futures::channel::mpsc;
+use serde::{Deserialize, Serialize};
 
 use crate::bus::{MessageBus, Subscription, Topic};
 use crate::vfs::{FileKind, FileMetadata, VfsError, VfsService};
+
+mod recovery;
+mod workspace_edit;
+use recovery::RecoveryStore;
+pub use workspace_edit::{WorkspaceEditError, WorkspaceEditGuard};
 
 /// 文档操作失败的分类；VFS 错误原样透传。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +43,10 @@ pub enum DocumentError {
     },
     NotOpen {
         path: PathBuf,
+    },
+    Recovery {
+        path: PathBuf,
+        message: String,
     },
 }
 
@@ -60,6 +71,9 @@ impl fmt::Display for DocumentError {
                 )
             }
             Self::NotOpen { path } => write!(f, "文档未打开: {}", path.display()),
+            Self::Recovery { path, message } => {
+                write!(f, "无法清理 {} 的恢复草稿: {message}", path.display())
+            }
         }
     }
 }
@@ -79,13 +93,13 @@ impl From<VfsError> for DocumentError {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TextEncoding {
     Utf8,
     Utf8Bom,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LineEnding {
     Lf,
     CrLf,
@@ -124,17 +138,44 @@ impl LineEnding {
     }
 }
 
-/// 单个文本文件的编辑模型；`text != saved_text` 即视为脏。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Buffer<T> {
+    text: T,
+    encoding: TextEncoding,
+    line_ending: LineEnding,
+}
+
+impl<T> Buffer<T> {
+    fn map<U>(self, map: impl FnOnce(T) -> U) -> Buffer<U> {
+        Buffer {
+            text: map(self.text),
+            encoding: self.encoding,
+            line_ending: self.line_ending,
+        }
+    }
+}
+
+impl Buffer<Arc<String>> {
+    fn as_text(&self) -> Buffer<&str> {
+        Buffer {
+            text: self.text.as_str(),
+            encoding: self.encoding,
+            line_ending: self.line_ending,
+        }
+    }
+}
+
+/// 单个文本文件的编辑模型。当前内容与磁盘基线可共享至后台恢复日志。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Document {
     path: PathBuf,
     name: String,
-    text: String,
-    saved_text: String,
+    current: Buffer<Arc<String>>,
+    saved: Buffer<Arc<String>>,
     version: u64,
-    encoding: TextEncoding,
-    line_ending: LineEnding,
     readonly: bool,
+    recovered: bool,
+    recovery_conflict: bool,
 }
 
 impl Document {
@@ -149,15 +190,40 @@ impl Document {
             TextEncoding::Utf8
         };
         let line_ending = LineEnding::detect(&text);
+        let current = Buffer {
+            text: Arc::new(text),
+            encoding,
+            line_ending,
+        };
         Self {
             path,
             name,
-            saved_text: text.clone(),
-            text,
+            saved: current.clone(),
+            current,
             version: 1,
-            encoding,
-            line_ending,
             readonly: false,
+            recovered: false,
+            recovery_conflict: false,
+        }
+    }
+
+    fn recovered(
+        path: &Path,
+        saved: Buffer<Arc<String>>,
+        current: Buffer<Arc<String>>,
+        recovery_conflict: bool,
+    ) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            name: file_name_for_path(path),
+            current,
+            saved,
+            version: 1,
+            // Even a missing or newly read-only source may be recovered into an editable buffer.
+            // Saving still checks the real source, independently of this editor state.
+            readonly: false,
+            recovered: true,
+            recovery_conflict,
         }
     }
 
@@ -167,16 +233,20 @@ impl Document {
             None => (TextEncoding::Utf8, raw),
         };
         let line_ending = LineEnding::detect(body);
-        let text = normalize_line_endings(body);
+        let current = Buffer {
+            text: Arc::new(normalize_line_endings(body)),
+            encoding,
+            line_ending,
+        };
         Self {
             path: path.to_path_buf(),
             name: file_name_for_path(path),
-            saved_text: text.clone(),
-            text,
+            saved: current.clone(),
+            current,
             version: 1,
-            encoding,
-            line_ending,
             readonly,
+            recovered: false,
+            recovery_conflict: false,
         }
     }
 
@@ -189,7 +259,7 @@ impl Document {
     }
 
     pub fn text(&self) -> &str {
-        &self.text
+        self.current.text.as_str()
     }
 
     pub fn version(&self) -> u64 {
@@ -197,11 +267,19 @@ impl Document {
     }
 
     pub fn encoding(&self) -> TextEncoding {
-        self.encoding
+        self.current.encoding
     }
 
     pub fn line_ending(&self) -> LineEnding {
-        self.line_ending
+        self.current.line_ending
+    }
+
+    pub fn was_recovered(&self) -> bool {
+        self.recovered
+    }
+
+    pub fn recovery_conflicts_with_disk(&self) -> bool {
+        self.recovery_conflict
     }
 
     pub fn is_readonly(&self) -> bool {
@@ -209,15 +287,15 @@ impl Document {
     }
 
     pub fn set_encoding(&mut self, encoding: TextEncoding) {
-        if self.encoding != encoding {
-            self.encoding = encoding;
+        if self.current.encoding != encoding {
+            self.current.encoding = encoding;
             self.version += 1;
         }
     }
 
     pub fn set_line_ending(&mut self, line_ending: LineEnding) {
-        if self.line_ending != line_ending {
-            self.line_ending = line_ending;
+        if self.current.line_ending != line_ending {
+            self.current.line_ending = line_ending;
             self.version += 1;
         }
     }
@@ -226,18 +304,17 @@ impl Document {
         self.readonly = readonly;
     }
 
-    /// 当前文本与上次保存文本不同。
     pub fn is_dirty(&self) -> bool {
-        self.text != self.saved_text
+        self.current != self.saved || self.recovery_conflict
     }
 
     /// 替换当前文本；内容确有变化返回 `true`，相同内容返回 `false`。
     pub fn set_text(&mut self, text: impl Into<String>) -> bool {
         let text = text.into();
-        if self.text == text {
+        if *self.current.text == text {
             return false;
         }
-        self.text = text;
+        self.current.text = Arc::new(text);
         self.version = self.version.wrapping_add(1).max(1);
         true
     }
@@ -245,37 +322,25 @@ impl Document {
     /// 把当前文本标记为已保存（不写盘）。
     pub fn mark_clean(&mut self) {
         if self.is_dirty() {
-            self.saved_text.clone_from(&self.text);
+            self.saved = self.current.clone();
             self.version = self.version.wrapping_add(1).max(1);
         }
+        self.recovered = false;
+        self.recovery_conflict = false;
     }
 
     /// 按当前编码/换行设置生成写盘文本（逻辑文本为 LF，落盘按选定换行与 BOM 编码）。
     pub fn disk_text(&self) -> String {
-        let normalized = normalize_line_endings(&self.text);
-        let converted = match self.line_ending {
-            LineEnding::Lf => normalized,
-            LineEnding::CrLf => normalized.replace('\n', "\r\n"),
-            LineEnding::Cr => normalized.replace('\n', "\r"),
-        };
-        match self.encoding {
-            TextEncoding::Utf8 => converted,
-            TextEncoding::Utf8Bom => {
-                let mut with_bom = String::with_capacity(converted.len() + 3);
-                with_bom.push('\u{feff}');
-                with_bom.push_str(&converted);
-                with_bom
-            }
-        }
+        self.current.disk_text()
     }
 
     fn apply_disk_read(&mut self, raw: &str, readonly: bool) {
         let decoded = Self::decoded(&self.path, raw, readonly);
-        self.encoding = decoded.encoding;
-        self.line_ending = decoded.line_ending;
         self.readonly = decoded.readonly;
-        self.saved_text.clone_from(&decoded.saved_text);
-        self.text = decoded.text;
+        self.saved = decoded.saved;
+        self.current = decoded.current;
+        self.recovered = false;
+        self.recovery_conflict = false;
         self.version = self.version.wrapping_add(1).max(1);
     }
 
@@ -306,8 +371,53 @@ fn file_name_for_path(path: &Path) -> String {
     }
 }
 
+/// Canonical logical text used by search, fingerprints and versioned range checks.
+pub fn logical_text_from_disk(raw: &str) -> String {
+    let body = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    normalize_line_endings(body)
+}
+
+/// Stable content fingerprint for stale-edit checks. This is not a cryptographic signature.
+pub fn content_fingerprint(text: &str) -> u128 {
+    const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+    const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
+    let mut hash = OFFSET;
+    for byte in text.bytes() {
+        hash ^= u128::from(byte);
+        hash = hash.wrapping_mul(PRIME);
+    }
+    hash ^= text.len() as u128;
+    hash.wrapping_mul(PRIME)
+}
+
 fn normalize_line_endings(text: &str) -> String {
-    text.replace("\r\n", "\n").replace('\r', "\n")
+    if text.contains('\r') {
+        text.replace("\r\n", "\n").replace('\r', "\n")
+    } else {
+        text.to_owned()
+    }
+}
+
+impl LineEnding {
+    fn encode(self, text: &str) -> String {
+        let normalized = normalize_line_endings(text);
+        match self {
+            Self::Lf => normalized,
+            Self::CrLf => normalized.replace('\n', "\r\n"),
+            Self::Cr => normalized.replace('\n', "\r"),
+        }
+    }
+}
+
+impl Buffer<Arc<String>> {
+    fn disk_text(&self) -> String {
+        let body = self.line_ending.encode(&self.text);
+        if self.encoding == TextEncoding::Utf8Bom {
+            format!("\u{feff}{body}")
+        } else {
+            body
+        }
+    }
 }
 
 pub type DocumentHandle = Rc<RefCell<Document>>;
@@ -387,6 +497,8 @@ struct DocumentServiceInner {
     limits: DocumentLimits,
     documents: RefCell<BTreeMap<PathBuf, DocumentHandle>>,
     stamps: RefCell<BTreeMap<PathBuf, DiskStamp>>,
+    recovery: Option<RecoveryStore>,
+    workspace_history: RefCell<workspace_edit::History>,
     bus: MessageBus,
     streams: RefCell<Vec<mpsc::UnboundedSender<DocumentEvent>>>,
 }
@@ -403,6 +515,14 @@ impl DocumentService {
     }
 
     pub fn with_limits(vfs: VfsService, limits: DocumentLimits) -> Self {
+        Self::with_storage(vfs, limits, None)
+    }
+
+    fn with_storage(
+        vfs: VfsService,
+        limits: DocumentLimits,
+        recovery: Option<RecoveryStore>,
+    ) -> Self {
         let bus = vfs.message_bus().clone();
         Self {
             inner: Rc::new(DocumentServiceInner {
@@ -410,6 +530,8 @@ impl DocumentService {
                 limits,
                 documents: RefCell::new(BTreeMap::new()),
                 stamps: RefCell::new(BTreeMap::new()),
+                recovery,
+                workspace_history: RefCell::default(),
                 bus,
                 streams: RefCell::new(Vec::new()),
             }),
@@ -475,17 +597,46 @@ impl DocumentService {
         if let Some(existing) = self.get(path) {
             return Ok(existing);
         }
-        let (raw, metadata) = self.read_disk(path)?;
-        let document = Document::decoded(path, &raw, metadata.readonly);
+        let disk = self.read_disk(path).map(|(raw, metadata)| {
+            let document = Document::decoded(path, &raw, metadata.readonly);
+            (document, DiskStamp::from_metadata(&metadata))
+        });
+        let draft = self
+            .inner
+            .recovery
+            .as_ref()
+            .and_then(|recovery| recovery.get(path));
+        let (document, stamp) = if let Some((base, edit)) = draft {
+            match disk {
+                Ok((document, stamp)) if document.current == edit => {
+                    // A crash between saving the source and removing the journal is harmless.
+                    self.finished_recovery(path);
+                    (document, Some(stamp))
+                }
+                Ok((document, stamp)) => {
+                    let conflicted = document.current != base;
+                    (
+                        Document::recovered(path, base, edit, conflicted),
+                        Some(stamp),
+                    )
+                }
+                Err(_) => (Document::recovered(path, base, edit, true), None),
+            }
+        } else {
+            let (document, stamp) = disk?;
+            (document, Some(stamp))
+        };
         let handle = Rc::new(RefCell::new(document));
         self.inner
             .documents
             .borrow_mut()
             .insert(path.to_path_buf(), Rc::clone(&handle));
-        self.inner
-            .stamps
-            .borrow_mut()
-            .insert(path.to_path_buf(), DiskStamp::from_metadata(&metadata));
+        if let Some(stamp) = stamp {
+            self.inner
+                .stamps
+                .borrow_mut()
+                .insert(path.to_path_buf(), stamp);
+        }
         let version = handle.borrow().version();
         self.emit(path, version, DocumentEventKind::Opened);
         Ok(handle)
@@ -507,10 +658,65 @@ impl DocumentService {
         };
         let changed = handle.borrow_mut().set_text(text);
         if changed {
-            let version = handle.borrow().version();
+            let version = {
+                let document = handle.borrow();
+                self.stage_document_recovery(path, &document);
+                document.version()
+            };
             self.emit(path, version, DocumentEventKind::Changed);
         }
         Ok(changed)
+    }
+
+    fn stage_document_recovery(&self, path: &Path, document: &Document) {
+        let Some(recovery) = &self.inner.recovery else {
+            return;
+        };
+        if document.is_dirty() {
+            if let Err(error) = recovery.stage(path, &document.saved, &document.current) {
+                crate::debug_log::warn(format!("无法保存 {} 的恢复草稿: {error}", path.display()));
+            }
+        } else {
+            self.finished_recovery(path);
+        }
+    }
+
+    /// 未完成的草稿路径；磁盘原文件已删除的草稿也应交给编辑器恢复。
+    pub fn recovery_paths(&self) -> Vec<PathBuf> {
+        self.inner
+            .recovery
+            .as_ref()
+            .map_or_else(Vec::new, RecoveryStore::paths)
+    }
+
+    /// 仅用于明确放弃草稿。普通关闭文档或销毁工程不会清除它。
+    pub fn discard_recovery(&self, path: &Path) -> Result<(), DocumentError> {
+        if let Some(recovery) = &self.inner.recovery {
+            recovery
+                .remove(path)
+                .map_err(|error| DocumentError::Recovery {
+                    path: path.to_path_buf(),
+                    message: error.to_string(),
+                })?;
+        }
+        Ok(())
+    }
+
+    fn finished_recovery(&self, path: &Path) {
+        if let Err(error) = self.discard_recovery(path) {
+            crate::debug_log::warn(error.to_string());
+        }
+    }
+
+    /// Export a buffer to a new file without overwriting either the source or an existing copy.
+    pub fn save_copy(&self, original: &Path, destination: &Path) -> Result<(), DocumentError> {
+        let document = self.get(original).ok_or_else(|| DocumentError::NotOpen {
+            path: original.to_path_buf(),
+        })?;
+        self.inner
+            .vfs
+            .create_file(destination, &document.borrow().disk_text())?;
+        Ok(())
     }
 
     pub fn save(&self, path: &Path) -> Result<(), DocumentError> {
@@ -532,28 +738,42 @@ impl DocumentService {
                 path: path.to_path_buf(),
             });
         }
-        let metadata = self.inner.vfs.metadata(path)?;
-        let current_stamp = DiskStamp::from_metadata(&metadata);
-        if policy == SavePolicy::FailOnConflict
-            && self
-                .inner
-                .stamps
-                .borrow()
-                .get(path)
-                .is_some_and(|stamp| stamp != &current_stamp)
-        {
-            return Err(DocumentError::Conflict {
+        let conflict = || DocumentError::Conflict {
+            path: path.to_path_buf(),
+        };
+        let metadata = match self.inner.vfs.metadata(path) {
+            Ok(metadata) => Some(metadata),
+            Err(VfsError::NotFound { .. }) if policy == SavePolicy::Overwrite => None,
+            Err(VfsError::NotFound { .. }) => return Err(conflict()),
+            Err(error) => return Err(error.into()),
+        };
+        if metadata.as_ref().is_some_and(|metadata| metadata.readonly) {
+            return Err(DocumentError::ReadOnly {
                 path: path.to_path_buf(),
             });
+        }
+        if policy == SavePolicy::FailOnConflict {
+            let current_stamp = metadata.as_ref().map(DiskStamp::from_metadata);
+            if handle.borrow().recovery_conflict
+                || self.inner.stamps.borrow().get(path) != current_stamp.as_ref()
+            {
+                return Err(conflict());
+            }
         }
         let disk_text = handle.borrow().disk_text();
         self.inner.vfs.write_text(path, &disk_text)?;
         handle.borrow_mut().mark_clean();
-        let metadata_after = self.inner.vfs.metadata(path)?;
-        self.inner.stamps.borrow_mut().insert(
-            path.to_path_buf(),
-            DiskStamp::from_metadata(&metadata_after),
-        );
+        let mut stamps = self.inner.stamps.borrow_mut();
+        match self.inner.vfs.metadata(path) {
+            Ok(metadata) => {
+                stamps.insert(path.to_path_buf(), DiskStamp::from_metadata(&metadata));
+            }
+            Err(_) => {
+                stamps.remove(path);
+            }
+        }
+        drop(stamps);
+        self.finished_recovery(path);
         let version = handle.borrow().version();
         self.emit(path, version, DocumentEventKind::Saved);
         Ok(())
@@ -566,6 +786,7 @@ impl DocumentService {
             });
         };
         let (raw, metadata) = self.read_disk(path)?;
+        self.discard_recovery(path)?;
         handle.borrow_mut().apply_disk_read(&raw, metadata.readonly);
         self.inner
             .stamps
@@ -605,12 +826,26 @@ impl DocumentService {
     }
 }
 
+pub(crate) fn has_project_recovery(dir: &Path) -> bool {
+    RecoveryStore::has_abandoned_drafts(dir)
+}
+
 pub(crate) fn install_project_services(context: &crate::application::ProjectInstallContext<'_>) {
     let vfs = context.require::<VfsService>();
-    let documents = DocumentService::new(vfs.as_ref().clone());
+    let dir = context
+        .application
+        .recovery_dir(context.root.map(|_| context.id));
+    let documents = DocumentService::with_storage(
+        vfs.as_ref().clone(),
+        DocumentLimits::default(),
+        Some(RecoveryStore::new(dir)),
+    );
     context.services.register(documents);
 }
 
+#[cfg(test)]
+#[path = "document/recovery_tests.rs"]
+mod recovery_tests;
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;

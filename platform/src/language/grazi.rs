@@ -11,7 +11,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
 
-use harper_core::linting::{Lint, LintGroup, Linter, StructuredConfig, Suggestion};
+use harper_core::linting::{Lint, LintGroup, LintKind, Linter, StructuredConfig, Suggestion};
 use harper_core::parsers::PlainEnglish;
 use harper_core::spell::{FstDictionary, MergedDictionary, MutableDictionary};
 use harper_core::{Dialect, DictWordMetadata, Document};
@@ -19,9 +19,14 @@ use serde_json::{Value, json};
 
 use super::text::byte_offset_to_line_column;
 use super::types::{
-    CodeAction, Diagnostic, DiagnosticSeverity, DocumentSnapshot, LanguageCapabilities,
+    CodeAction, Diagnostic, DiagnosticSeverity, DocumentSnapshot, FileEdit, LanguageCapabilities,
     LanguageFuture, LanguageService, LineColumn, TextDocumentSyncKind, TextEdit, TextRange,
+    WorkspaceEdit,
 };
+
+mod dictionaries;
+
+use dictionaries::{LoadedDictionaries, SpellingDictionaries};
 
 pub const GRAZI_DIAGNOSTIC_SOURCE: &str = "Grazi";
 
@@ -97,6 +102,7 @@ struct RuleChanges {
 #[derive(Clone, Debug, Default)]
 struct LanguageSpec {
     line: Vec<String>,
+    comment_directives: Vec<String>,
     block: Option<(String, String)>,
     strings: bool,
     whole_document: bool,
@@ -172,6 +178,7 @@ fn parse_languages(value: Option<&Value>) -> BTreeMap<String, LanguageSpec> {
             id.trim().to_ascii_lowercase(),
             LanguageSpec {
                 line,
+                comment_directives: string_list(object.get("comment_directives")),
                 block,
                 strings: object
                     .get("strings")
@@ -208,12 +215,14 @@ pub struct GraziLanguageService {
 
 struct GraziInner {
     config: RwLock<GraziConfig>,
+    spelling: SpellingDictionaries,
     documents: RwLock<BTreeMap<PathBuf, CachedDocument>>,
 }
 
 #[derive(Clone, Debug)]
 struct CachedDocument {
     language_id: String,
+    version: i64,
     text: String,
     diagnostics: Vec<Diagnostic>,
     findings: Vec<Finding>,
@@ -235,12 +244,12 @@ struct FindingSuggestion {
 }
 
 impl GraziLanguageService {
-    /// 从三个设置值的组合对象构造服务：
-    /// `{ "checking_context": ..., "suppressed": [...], "rule_changes": ... }`。
+    /// 从校对设置与 `spelling` 词典配置构造服务。词典文件路径由调用方解析。
     pub fn new(config: &Value) -> Self {
         Self {
             inner: Arc::new(GraziInner {
                 config: RwLock::new(GraziConfig::from_value(config)),
+                spelling: SpellingDictionaries::new(config.get("spelling")),
                 documents: RwLock::new(BTreeMap::new()),
             }),
         }
@@ -286,11 +295,11 @@ impl LanguageService for GraziLanguageService {
     }
 
     fn open_document(&self, document: DocumentSnapshot) {
-        self.inner.cache_document(&document);
+        self.inner.cache_document(document);
     }
 
     fn change_document(&self, document: DocumentSnapshot) {
-        self.inner.cache_document(&document);
+        self.inner.cache_document(document);
     }
 
     fn close_document(&self, path: &Path) {
@@ -340,35 +349,32 @@ impl LanguageService for GraziLanguageService {
 }
 
 impl GraziInner {
-    fn cache_document(&self, document: &DocumentSnapshot) {
-        let diagnostics = self
-            .documents
-            .read()
-            .ok()
-            .and_then(|documents| {
-                documents
-                    .get(&document.path)
-                    .map(|doc| doc.diagnostics.clone())
-            })
-            .unwrap_or_default();
-        if let Ok(mut documents) = self.documents.write() {
-            documents.insert(
-                document.path.clone(),
-                CachedDocument {
-                    language_id: document.language_id.clone(),
-                    text: document.text.clone(),
-                    diagnostics,
-                    findings: Vec::new(),
-                },
-            );
-        }
+    fn cache_document(&self, document: DocumentSnapshot) {
+        let Ok(mut documents) = self.documents.write() else {
+            return;
+        };
+        let diagnostics = match documents.get_mut(&document.path) {
+            Some(current) if current.version >= document.version => return,
+            Some(current) => std::mem::take(&mut current.diagnostics),
+            None => Vec::new(),
+        };
+        documents.insert(
+            document.path,
+            CachedDocument {
+                language_id: document.language_id,
+                version: document.version,
+                text: document.text,
+                diagnostics,
+                findings: Vec::new(),
+            },
+        );
     }
 
     fn compute_diagnostics(&self, path: &Path) -> Vec<Diagnostic> {
-        let Some((language_id, text)) = self.documents.read().ok().and_then(|documents| {
+        let Some((language_id, version, text)) = self.documents.read().ok().and_then(|documents| {
             documents
                 .get(path)
-                .map(|doc| (doc.language_id.clone(), doc.text.clone()))
+                .map(|doc| (doc.language_id.clone(), doc.version, doc.text.clone()))
         }) else {
             return Vec::new();
         };
@@ -376,8 +382,15 @@ impl GraziInner {
         if let Ok(mut documents) = self.documents.write()
             && let Some(document) = documents.get_mut(path)
         {
-            document.diagnostics = diagnostics.clone();
-            document.findings = findings;
+            if document.version == version
+                && document.language_id == language_id
+                && document.text == text
+            {
+                document.diagnostics = diagnostics.clone();
+                document.findings = findings;
+            } else {
+                return document.diagnostics.clone();
+            }
         }
         diagnostics
     }
@@ -402,7 +415,8 @@ impl GraziInner {
         if segments.is_empty() {
             return (Vec::new(), Vec::new());
         }
-        let dictionary = build_dictionary(&config.suppressed);
+        let spelling = self.spelling.load();
+        let dictionary = build_dictionary(&config.suppressed, spelling);
         let mut linter = LintGroup::new_curated(Arc::clone(&dictionary), Dialect::American);
         for rule in &config.rules.disabled {
             if linter.config.has_rule(rule) {
@@ -433,6 +447,11 @@ impl GraziInner {
                 ) else {
                     continue;
                 };
+                if lint.lint_kind == LintKind::Spelling
+                    && spelling.accepts_hunspell(text[finding.range.clone()].trim())
+                {
+                    continue;
+                }
                 let start = line_column_at(text, &line_starts, finding.range.start);
                 let mut end = line_column_at(text, &line_starts, finding.range.end);
                 if end <= start {
@@ -479,22 +498,22 @@ impl GraziInner {
     }
 
     fn code_actions(&self, path: &Path, range: TextRange) -> Vec<CodeAction> {
-        let Some((text, findings)) = self.documents.read().ok().and_then(|documents| {
-            documents
-                .get(path)
-                .map(|doc| (doc.text.clone(), doc.findings.clone()))
-        }) else {
+        let Ok(documents) = self.documents.read() else {
             return Vec::new();
         };
-        let range_start = line_column_to_byte(&text, range.start);
-        let range_end = line_column_to_byte(&text, range.end);
+        let Some(document) = documents.get(path) else {
+            return Vec::new();
+        };
+        let text = &document.text;
+        let range_start = line_column_to_byte(text, range.start);
+        let range_end = line_column_to_byte(text, range.end);
         let mut actions = Vec::new();
-        for finding in findings {
+        for finding in &document.findings {
             if finding.range.end < range_start || finding.range.start > range_end {
                 continue;
             }
-            let start = byte_offset_to_line_column(&text, finding.range.start);
-            let end = byte_offset_to_line_column(&text, finding.range.end);
+            let start = byte_offset_to_line_column(text, finding.range.start);
+            let end = byte_offset_to_line_column(text, finding.range.end);
             for suggestion in &finding.suggestions {
                 let edit_range = if suggestion.after {
                     TextRange::new(end, end)
@@ -508,13 +527,21 @@ impl GraziInner {
                 } else {
                     format!("替换为 “{}”", suggestion.new_text)
                 };
-                actions.push(CodeAction {
-                    title,
-                    kind: Some("quickfix".to_string()),
-                    edits: vec![TextEdit {
+                let mut edit = FileEdit::new(
+                    path,
+                    vec![TextEdit {
                         range: edit_range,
                         new_text: suggestion.new_text.clone(),
                     }],
+                );
+                edit.version = Some(document.version);
+                actions.push(CodeAction {
+                    title,
+                    kind: Some("quickfix".to_string()),
+                    workspace_edit: Some(WorkspaceEdit {
+                        changes: vec![edit],
+                    }),
+                    disabled_reason: None,
                     is_preferred: true,
                     data: None,
                 });
@@ -523,7 +550,8 @@ impl GraziInner {
                 actions.push(CodeAction {
                     title: format!("将 “{}” 添加到例外", finding.word),
                     kind: Some("quickfix".to_string()),
-                    edits: Vec::new(),
+                    workspace_edit: None,
+                    disabled_reason: None,
                     is_preferred: false,
                     data: Some(json!({ "grazi_exception": finding.word }).to_string()),
                 });
@@ -533,9 +561,12 @@ impl GraziInner {
     }
 }
 
-fn build_dictionary(suppressed: &[String]) -> Arc<MergedDictionary> {
+fn build_dictionary(suppressed: &[String], spelling: &LoadedDictionaries) -> Arc<MergedDictionary> {
     let mut merged = MergedDictionary::new();
     merged.add_dictionary(FstDictionary::curated());
+    if let Some(words) = &spelling.words {
+        merged.add_dictionary(words.clone());
+    }
     if !suppressed.is_empty() {
         let mut words = MutableDictionary::new();
         for word in suppressed {
@@ -733,7 +764,12 @@ fn scan_segments(text: &str, spec: &LanguageSpec, checking: &CheckingContext) ->
             };
             if enabled {
                 let trimmed = trim_segment(text, content_start, end);
-                if trimmed.start < trimmed.end {
+                if trimmed.start < trimmed.end
+                    && !spec
+                        .comment_directives
+                        .iter()
+                        .any(|prefix| text[trimmed.clone()].starts_with(prefix))
+                {
                     segments.push(Segment {
                         start: trimmed.start,
                         end: trimmed.end,
@@ -930,6 +966,21 @@ mod tests {
     }
 
     #[test]
+    fn comment_directives_do_not_produce_spelling_warnings() {
+        let mut config = default_config();
+        config["languages"]["config"] = json!({
+            "line": ["#"],
+            "comment_directives": ["yaml-language-server:"],
+        });
+        let diagnostics = GraziLanguageService::new(&config).check_text(
+            "config",
+            "# yaml-language-server: $schema=./local.schema.json\n# This is an test.\n",
+        );
+        assert!(!diagnostics.is_empty());
+        assert!(diagnostics.iter().all(|d| d.range.start.line == 1));
+    }
+
+    #[test]
     fn suppressed_exceptions_filter_lints_and_are_added_as_dictionary_words() {
         let mut config = default_config();
         config["suppressed"] = json!(["an test"]);
@@ -956,6 +1007,52 @@ mod tests {
         service.apply_code_action_data(r#"{"grazi_exception":"an test"}"#);
         let diagnostics = block_on(service.pull_diagnostics(Path::new("a.code"))).unwrap();
         assert!(diagnostics.is_empty());
+    }
+
+    #[test]
+    fn spelling_dictionaries_recognize_words_and_hunspell_affixes_without_disabling_grammar() {
+        let dir = tempfile::tempdir().unwrap();
+        let words = dir.path().join("words.txt");
+        let dic = dir.path().join("custom.dic");
+        std::fs::write(&words, "\u{feff}# vocabulary\nzorbix\n").unwrap();
+        std::fs::write(&dic, "1\nsnarfle/S\n").unwrap();
+        std::fs::write(
+            dic.with_extension("aff"),
+            "SET UTF-8\nSFX S Y 1\nSFX S 0 s .\n",
+        )
+        .unwrap();
+        let text = "Zorbix, quorblax, frobnox, and snarfles. This is an test.";
+        let misspellings = |service: &GraziLanguageService| {
+            service
+                .check_text("doc", text)
+                .into_iter()
+                .filter(|d| d.code.as_deref() == Some("Spelling"))
+                .map(|d| {
+                    text[d.range.start.character as usize..d.range.end.character as usize]
+                        .to_owned()
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let mut config = default_config();
+        assert_eq!(
+            misspellings(&GraziLanguageService::new(&config)),
+            ["Zorbix", "quorblax", "frobnox", "snarfles"]
+        );
+        config["spelling"] = json!({
+            "application_words": ["quorblax"],
+            "project_words": ["frobnox"],
+            "custom_dictionaries": [dir.path().join("missing.txt"), words, dic]
+        });
+        let service = GraziLanguageService::new(&config);
+        assert!(misspellings(&service).is_empty());
+        assert!(
+            service
+                .check_text("doc", text)
+                .iter()
+                .any(|d| d.range.start.character >= 41),
+            "an test still gets a grammar diagnostic"
+        );
     }
 
     #[test]
@@ -994,7 +1091,13 @@ mod tests {
         let range = diagnostics[0].range;
         let actions = block_on(service.code_actions(&path, range)).unwrap();
         assert!(actions.iter().any(|action| action.data.is_some()));
-        assert!(actions.iter().any(|action| !action.edits.is_empty()));
+        assert!(actions.iter().any(|action| {
+            action.workspace_edit.as_ref().is_some_and(|edit| {
+                edit.changes.iter().any(|change| {
+                    change.path == path && change.version == Some(1) && !change.edits.is_empty()
+                })
+            })
+        }));
         let exception = actions
             .iter()
             .find(|action| action.data.is_some())

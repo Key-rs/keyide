@@ -1,6 +1,6 @@
 //! `lsp_types` ↔ 平台中性类型的转换层；所有 LSP 类型依赖都关在 `language::lsp` 内部。
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -402,57 +402,55 @@ pub fn formatting_from_lsp(edits: Option<Vec<lsp::TextEdit>>) -> Vec<TextEdit> {
 
 pub fn code_actions_from_lsp(
     response: Option<lsp::CodeActionResponse>,
-    current_uri: &lsp::Uri,
+    open_versions: &HashMap<PathBuf, i64>,
 ) -> Vec<CodeAction> {
-    let mut actions = Vec::new();
-    for item in response.unwrap_or_default() {
-        let lsp::CodeActionOrCommand::CodeAction(action) = item else {
-            continue;
-        };
-        let mut edits = Vec::new();
-        if let Some(workspace_edit) = action.edit.as_ref() {
-            if let Some(changes) = &workspace_edit.changes
-                && let Some(file_edits) = changes.get(current_uri)
-            {
-                edits.extend(file_edits.iter().map(|edit| TextEdit {
-                    range: from_lsp_range(edit.range),
-                    new_text: edit.new_text.clone(),
-                }));
-            }
-            if let Some(document_changes) = &workspace_edit.document_changes {
-                match document_changes {
-                    lsp::DocumentChanges::Edits(edits_list) => {
-                        for text_document_edit in edits_list {
-                            if &text_document_edit.text_document.uri != current_uri {
-                                continue;
-                            }
-                            for edit in &text_document_edit.edits {
-                                match edit {
-                                    lsp::OneOf::Left(edit) => edits.push(TextEdit {
-                                        range: from_lsp_range(edit.range),
-                                        new_text: edit.new_text.clone(),
-                                    }),
-                                    lsp::OneOf::Right(edit) => edits.push(TextEdit {
-                                        range: from_lsp_range(edit.text_edit.range),
-                                        new_text: edit.text_edit.new_text.clone(),
-                                    }),
-                                }
-                            }
-                        }
+    response
+        .unwrap_or_default()
+        .into_iter()
+        .map(|item| match item {
+            lsp::CodeActionOrCommand::Command(command) => CodeAction {
+                title: command.title,
+                kind: None,
+                workspace_edit: None,
+                disabled_reason: Some(unsupported_code_action_command(&command.command)),
+                is_preferred: false,
+                data: None,
+            },
+            lsp::CodeActionOrCommand::CodeAction(action) => {
+                let mut disabled_reason = action.disabled.map(|disabled| disabled.reason);
+                let workspace_edit = match action
+                    .edit
+                    .map(|edit| workspace_edit_from_lsp(edit, open_versions))
+                    .transpose()
+                {
+                    Ok(edit) => edit,
+                    Err(error) => {
+                        disabled_reason.get_or_insert_with(|| error.to_string());
+                        None
                     }
-                    lsp::DocumentChanges::Operations(_) => {}
+                };
+                if let Some(command) = action.command {
+                    disabled_reason
+                        .get_or_insert_with(|| unsupported_code_action_command(&command.command));
+                } else if workspace_edit.as_ref().is_none_or(WorkspaceEdit::is_empty) {
+                    disabled_reason.get_or_insert_with(|| "语言服务器未提供可应用的编辑".into());
+                }
+                CodeAction {
+                    title: action.title,
+                    kind: action.kind.map(|kind| kind.as_str().to_string()),
+                    workspace_edit,
+                    disabled_reason,
+                    is_preferred: action.is_preferred.unwrap_or(false),
+                    // Server data belongs to codeAction/resolve, not the host-action channel.
+                    data: None,
                 }
             }
-        }
-        actions.push(CodeAction {
-            title: action.title,
-            kind: action.kind.map(|kind| kind.as_str().to_string()),
-            edits,
-            is_preferred: action.is_preferred.unwrap_or(false),
-            data: action.data.map(|value| value.to_string()),
-        });
-    }
-    actions
+        })
+        .collect()
+}
+
+fn unsupported_code_action_command(command: &str) -> String {
+    format!("不支持代码操作的语言服务器命令: {command}")
 }
 
 fn text_edit_from_lsp(edit: lsp::TextEdit) -> TextEdit {
@@ -472,60 +470,101 @@ pub fn prepare_rename_from_lsp(response: Option<lsp::PrepareRenameResponse>) -> 
     }
 }
 
-pub fn workspace_edit_from_lsp(edit: lsp::WorkspaceEdit) -> WorkspaceEdit {
-    let mut files: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
-    let mut add_edits = |uri: &lsp::Uri, edits: Vec<TextEdit>| {
-        if let Some(path) = file_uri_to_path(uri.as_str()) {
-            files.entry(path).or_default().extend(edits);
-        }
-    };
-    if let Some(changes) = edit.changes {
-        for (uri, edits) in changes {
-            add_edits(&uri, edits.into_iter().map(text_edit_from_lsp).collect());
-        }
-    }
+pub fn workspace_edit_from_lsp(
+    edit: lsp::WorkspaceEdit,
+    open_versions: &HashMap<PathBuf, i64>,
+) -> Result<WorkspaceEdit, LanguageError> {
+    let mut changes = Vec::new();
+
+    // LSP specifies documentChanges as the authoritative form when both are present.
     if let Some(document_changes) = edit.document_changes {
+        let annotations = edit.change_annotations.as_ref();
+        let mut add_document_edit = |edit: lsp::TextDocumentEdit| {
+            let mut edits = Vec::with_capacity(edit.edits.len());
+            for edit in edit.edits {
+                let edit = match edit {
+                    lsp::OneOf::Left(edit) => edit,
+                    lsp::OneOf::Right(annotated) => {
+                        let Some(annotation) = annotations
+                            .and_then(|annotations| annotations.get(&annotated.annotation_id))
+                        else {
+                            return Err(LanguageError::WorkspaceEditRejected(format!(
+                                "找不到编辑注解: {}",
+                                annotated.annotation_id
+                            )));
+                        };
+                        if annotation.needs_confirmation == Some(true) {
+                            return Err(LanguageError::WorkspaceEditRejected(format!(
+                                "不支持需要确认的编辑注解: {}",
+                                annotated.annotation_id
+                            )));
+                        }
+                        annotated.text_edit
+                    }
+                };
+                edits.push(text_edit_from_lsp(edit));
+            }
+            let mut file = FileEdit::new(workspace_edit_path(&edit.text_document.uri)?, edits);
+            file.version = edit.text_document.version.map(i64::from);
+            file.disk_base = file.version.is_none();
+            changes.push(file);
+            Ok(())
+        };
         match document_changes {
-            lsp::DocumentChanges::Edits(edits_list) => {
-                for text_document_edit in edits_list {
-                    let uri = text_document_edit.text_document.uri;
-                    let edits = text_document_edit
-                        .edits
-                        .into_iter()
-                        .map(|edit| match edit {
-                            lsp::OneOf::Left(edit) => text_edit_from_lsp(edit),
-                            lsp::OneOf::Right(annotated) => text_edit_from_lsp(annotated.text_edit),
-                        })
-                        .collect();
-                    add_edits(&uri, edits);
+            lsp::DocumentChanges::Edits(document_edits) => {
+                for document_edit in document_edits {
+                    add_document_edit(document_edit)?;
                 }
             }
             lsp::DocumentChanges::Operations(operations) => {
                 for operation in operations {
-                    if let lsp::DocumentChangeOperation::Edit(text_document_edit) = operation {
-                        let uri = text_document_edit.text_document.uri;
-                        let edits = text_document_edit
-                            .edits
-                            .into_iter()
-                            .map(|edit| match edit {
-                                lsp::OneOf::Left(edit) => text_edit_from_lsp(edit),
-                                lsp::OneOf::Right(annotated) => {
-                                    text_edit_from_lsp(annotated.text_edit)
-                                }
-                            })
-                            .collect();
-                        add_edits(&uri, edits);
+                    match operation {
+                        lsp::DocumentChangeOperation::Edit(document_edit) => {
+                            add_document_edit(document_edit)?;
+                        }
+                        lsp::DocumentChangeOperation::Op(operation) => {
+                            let kind = match operation {
+                                lsp::ResourceOp::Create(_) => "create",
+                                lsp::ResourceOp::Rename(_) => "rename",
+                                lsp::ResourceOp::Delete(_) => "delete",
+                            };
+                            return Err(LanguageError::WorkspaceEditRejected(format!(
+                                "不支持资源操作 ({kind})"
+                            )));
+                        }
                     }
                 }
             }
         }
+    } else if let Some(unversioned) = edit.changes {
+        for (uri, edits) in unversioned {
+            let path = workspace_edit_path(&uri)?;
+            let version = open_versions.get(&path).copied();
+            let mut file = FileEdit::new(path, edits.into_iter().map(text_edit_from_lsp).collect());
+            file.version = version;
+            changes.push(file);
+        }
     }
-    WorkspaceEdit {
-        changes: files
-            .into_iter()
-            .map(|(path, edits)| FileEdit { path, edits })
-            .collect(),
+    changes.sort_unstable_by(|left, right| left.path.cmp(&right.path));
+    for adjacent in changes.windows(2) {
+        if adjacent[0].path == adjacent[1].path {
+            return Err(LanguageError::WorkspaceEditRejected(format!(
+                "不支持对同一目标文件的多次独立编辑: {}",
+                adjacent[0].path.display()
+            )));
+        }
     }
+    Ok(WorkspaceEdit { changes })
+}
+
+fn workspace_edit_path(uri: &lsp::Uri) -> Result<PathBuf, LanguageError> {
+    Url::parse(uri.as_str())
+        .ok()
+        .filter(|url| url.scheme() == "file" && url.query().is_none() && url.fragment().is_none())
+        .and_then(|url| url.to_file_path().ok())
+        .ok_or_else(|| {
+            LanguageError::WorkspaceEditRejected(format!("不支持目标 URI: {}", uri.as_str()))
+        })
 }
 
 pub fn document_highlights_from_lsp(
@@ -822,47 +861,87 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::mutable_key_type)]
-    fn formatting_and_code_action_edits_keep_current_document_only() {
-        let path = std::env::temp_dir().join("edit.rs");
-        let uri = path_to_uri(&path).expect("URI");
+    fn formatting_edits_preserve_replacement_text() {
         let edits = formatting_from_lsp(Some(vec![lsp::TextEdit {
             range: lsp::Range::new(lsp::Position::new(0, 0), lsp::Position::new(1, 0)),
             new_text: "fn main() {}\n".into(),
         }]));
         assert_eq!(edits.len(), 1);
         assert_eq!(edits[0].new_text, "fn main() {}\n");
+    }
 
-        let mut changes = std::collections::HashMap::new();
-        changes.insert(
-            uri.clone(),
-            vec![lsp::TextEdit {
-                range: lsp::Range::new(lsp::Position::new(0, 0), lsp::Position::new(0, 3)),
-                new_text: "pub".into(),
-            }],
-        );
-        let other_uri = path_to_uri(&std::env::temp_dir().join("other.rs")).unwrap();
-        changes.insert(other_uri, vec![]);
-        let response: lsp::CodeActionResponse =
-            vec![lsp::CodeActionOrCommand::CodeAction(lsp::CodeAction {
-                title: "make public".into(),
-                kind: Some(lsp::CodeActionKind::REFACTOR),
-                diagnostics: None,
-                edit: Some(lsp::WorkspaceEdit {
-                    changes: Some(changes),
-                    document_changes: None,
-                    change_annotations: None,
-                }),
-                command: None,
-                is_preferred: Some(true),
-                disabled: None,
-                data: None,
-            })];
-        let actions = code_actions_from_lsp(Some(response), &uri);
-        assert_eq!(actions.len(), 1);
-        assert_eq!(actions[0].title, "make public");
+    #[test]
+    fn code_actions_preserve_all_target_versions_and_disabled_reasons() {
+        let path = std::env::temp_dir().join("edit.rs");
+        let other = std::env::temp_dir().join("other.rs");
+        let range = serde_json::json!({
+            "start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 3},
+        });
+        let response = serde_json::from_value(serde_json::json!([
+            {
+                "title": "make public",
+                "isPreferred": true,
+                "edit": {"documentChanges": [
+                    {
+                        "textDocument": {"uri": path_to_file_uri(&path).unwrap(), "version": 7},
+                        "edits": [{"range": range, "newText": "pub"}],
+                    },
+                    {
+                        "textDocument": {"uri": path_to_file_uri(&other).unwrap(), "version": null},
+                        "edits": [{"range": range, "newText": "use"}],
+                    },
+                ]},
+            },
+            {
+                "title": "not applicable",
+                "disabled": {"reason": "would change the public API"},
+            },
+        ]))
+        .unwrap();
+        let open_versions = HashMap::from([(path.clone(), 8), (other.clone(), 9)]);
+        let actions = code_actions_from_lsp(Some(response), &open_versions);
+        let edit = actions[0].workspace_edit.as_ref().unwrap();
+        for (path, version, new_text) in [(path, Some(7), "pub"), (other, None, "use")] {
+            let file = edit.changes.iter().find(|file| file.path == path).unwrap();
+            assert_eq!(file.version, version);
+            assert_eq!(file.disk_base, version.is_none());
+            assert_eq!(file.edits[0].new_text, new_text);
+        }
         assert!(actions[0].is_preferred);
-        assert_eq!(actions[0].edits.len(), 1);
-        assert_eq!(actions[0].edits[0].new_text, "pub");
+        assert!(actions[0].disabled_reason.is_none());
+        assert_eq!(
+            actions[1].disabled_reason.as_deref(),
+            Some("would change the public API")
+        );
+    }
+
+    #[test]
+    fn command_only_and_unsupported_workspace_actions_are_not_applicable() {
+        let uri = path_to_file_uri(&std::env::temp_dir().join("keep.rs")).unwrap();
+        let response = serde_json::from_value(serde_json::json!([
+            {"title": "run command", "command": "server.command"},
+            {
+                "title": "cannot apply the text part by itself",
+                "command": {"title": "complete the edit", "command": "server.command"},
+                "edit": {"changes": {uri.as_str(): [{
+                    "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}},
+                    "newText": "text part",
+                }]}},
+            },
+            {
+                "title": "unsupported resource operation",
+                "edit": {"documentChanges": [{"kind": "create", "uri": uri}]},
+            },
+            {"title": "unresolved", "data": {"grazi_exception": "server-supplied"}},
+        ]))
+        .unwrap();
+        let actions = code_actions_from_lsp(Some(response), &HashMap::new());
+        for (index, command) in [(0, "server.command"), (1, "server.command"), (2, "create")] {
+            let reason = actions[index].disabled_reason.as_deref().unwrap();
+            assert!(reason.contains(command), "{reason}");
+        }
+        assert!(actions[2].workspace_edit.is_none());
+        assert!(actions[3].disabled_reason.is_some());
+        assert!(actions[3].data.is_none());
     }
 }

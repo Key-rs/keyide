@@ -14,12 +14,13 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{AppContext as _, TestAppContext};
+    use gpui_kit::{AppContext as _, Entity, TestAppContext};
     use keyide_platform::Application;
     use keyide_platform::SourceRootKind;
     use keyide_platform::external_system::SyncDiagnosticSeverity;
     use keyide_platform::external_system::{
-        self, ExternalProjectSystem, ImportError, ImportOptions, ImportRequest, ImportResult,
+        self, BuildAction, BuildStatus, ExternalProjectSystem, ImportError, ImportOptions,
+        ImportRequest, ImportResult,
     };
     use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
     use keyide_platform::project_model::{
@@ -27,6 +28,8 @@ mod tests {
     };
     use keyide_platform::readiness::ReadinessKind;
     use keyide_platform::tasks::CancelToken;
+    use keyide_ui::api::runtime::build::BuildRuntime;
+    use keyide_ui::api::runtime::run::{RunRuntime, RunStatus};
 
     use super::*;
 
@@ -132,6 +135,90 @@ mod tests {
             }),
         };
         (plugin, log)
+    }
+
+    fn wait_for_build_terminal_status(
+        cx: &mut TestAppContext,
+        build: &Entity<BuildRuntime>,
+    ) -> BuildStatus {
+        use std::time::{Duration, Instant};
+
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            cx.run_until_parked();
+            let status = cx.read(|cx| build.read(cx).status());
+            if status.is_terminal() {
+                return status;
+            }
+            if Instant::now() >= deadline {
+                panic!("等待 Cargo 构建超时: {status:?}");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn wait_for_run_terminal_status(
+        cx: &mut TestAppContext,
+        run: &Entity<RunRuntime>,
+    ) -> RunStatus {
+        use std::time::{Duration, Instant};
+
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            cx.run_until_parked();
+            let status = cx.read(|cx| run.read(cx).status().clone());
+            if matches!(
+                status,
+                RunStatus::Exited { .. } | RunStatus::Failed { .. } | RunStatus::Stopped { .. }
+            ) {
+                return status;
+            }
+            if Instant::now() >= deadline {
+                panic!("等待 Cargo 运行超时: {status:?}");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn wait_for_run_configuration(cx: &mut TestAppContext, run: &Entity<RunRuntime>) {
+        use std::time::{Duration, Instant};
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            cx.run_until_parked();
+            if cx.read(|cx| !run.read(cx).configurations().configurations.is_empty()) {
+                return;
+            }
+            if Instant::now() >= deadline {
+                panic!("等待自动运行配置超时");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn wait_for_cargo_terminal_status(
+        cx: &mut TestAppContext,
+        import: &Entity<ProjectImportState>,
+    ) -> ImportStatus {
+        use std::time::{Duration, Instant};
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            cx.run_until_parked();
+            let status = cx.read(|cx| import.read(cx).status().clone());
+            if matches!(
+                status,
+                ImportStatus::Ready { .. }
+                    | ImportStatus::Failed { .. }
+                    | ImportStatus::Cancelled { .. }
+            ) {
+                return status;
+            }
+            if Instant::now() >= deadline {
+                panic!("等待 Cargo 导入超时: {status:?}");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[gpui_kit::test]
@@ -663,5 +750,326 @@ mod tests {
             assert!(rows.iter().any(|row| row.label == "src"));
         });
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[gpui_kit::test]
+    fn cargo_external_system_imports_workspace_into_project_model(cx: &mut TestAppContext) {
+        let base =
+            std::env::temp_dir().join(format!("keyide-p5-cargo-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("project");
+        std::fs::create_dir_all(root.join("src")).expect("建 src");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"cargo_demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .expect("写 Cargo.toml");
+        std::fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("写 main.rs");
+        let config = base.join("config");
+        cx.update(|cx| {
+            crate::app::launch_in(
+                cx,
+                crate::app::Startup::Restore {
+                    cli_folder: Some(root.clone()),
+                    env_folder: None,
+                },
+                config,
+                &[],
+            );
+        });
+        let project = cx.update(|cx| {
+            crate::workspace_runtime::active_project(cx)
+                .expect("工程")
+                .clone()
+        });
+        let import_entity =
+            cx.update(|cx| crate::workspace_session::import(cx).expect("导入状态实体"));
+        cx.run_until_parked();
+        assert!(!project.is_trusted());
+        cx.read(|cx| assert_eq!(import_entity.read(cx).status(), &ImportStatus::Idle));
+        assert!(
+            project
+                .run_manager()
+                .configurations()
+                .configurations
+                .is_empty()
+        );
+
+        cx.update(|_| project.set_trusted(true).unwrap());
+        let status = wait_for_cargo_terminal_status(cx, &import_entity);
+        assert!(
+            matches!(status, ImportStatus::Ready { ref system, .. } if system == "Cargo"),
+            "Cargo 导入应成功: {status:?}"
+        );
+        assert!(project.readiness().is_ready());
+        let run_entity = cx.update(|cx| crate::workspace_session::run(cx).expect("运行运行时"));
+        wait_for_run_configuration(cx, &run_entity);
+        let saved_configs = project.run_manager().configurations();
+        assert_eq!(saved_configs.configurations.len(), 1);
+        assert_eq!(
+            saved_configs.configurations[0].id,
+            "cargo:cargo_demo:cargo_demo"
+        );
+        assert_eq!(saved_configs.configurations[0].name, "cargo_demo");
+        assert_eq!(saved_configs.configurations[0].args[0], "run");
+        assert_eq!(
+            saved_configs.active.as_deref(),
+            Some("cargo:cargo_demo:cargo_demo")
+        );
+        cx.read(|cx| {
+            let run = run_entity.read(cx);
+            assert_eq!(run.configurations(), &saved_configs);
+            assert_eq!(
+                run.active_configuration().map(|config| config.id.as_str()),
+                Some("cargo:cargo_demo:cargo_demo")
+            );
+            let state = import_entity.read(cx);
+            assert!(matches!(
+                state.status(),
+                ImportStatus::Ready { system, .. } if system == "Cargo"
+            ));
+            assert!(state.diagnostics().is_empty());
+            assert_eq!(state.excluded_dirs(), &[root.join("target")]);
+            let module = state
+                .model()
+                .module("cargo:cargo_demo")
+                .expect("Cargo 包映射为模块");
+            assert_eq!(module.name, "cargo_demo");
+            assert_eq!(module.kind, ModuleKind::Executable);
+            assert_eq!(module.content_roots[0].path, root);
+            assert!(
+                module.content_roots[0]
+                    .source_roots
+                    .iter()
+                    .any(|source| source.path == root.join("src"))
+            );
+            assert_eq!(project.model().workspace().origin.as_deref(), Some("Cargo"));
+            let tree = crate::workspace_session::tree(cx).expect("树状态");
+            let rows = tree.read(cx).visible_rows();
+            assert!(
+                rows.iter().any(|row| {
+                    row.module.as_deref() == Some("cargo:cargo_demo") && row.label == "cargo_demo"
+                }),
+                "Project 树应显示导入的 Cargo 包: {rows:?}"
+            );
+        });
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[gpui_kit::test]
+    fn invalid_cargo_manifest_reports_import_diagnostic(cx: &mut TestAppContext) {
+        let base =
+            std::env::temp_dir().join(format!("keyide-p5-cargo-invalid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("project");
+        std::fs::create_dir_all(root.join("src")).expect("建 src");
+        std::fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("写 main.rs");
+        std::fs::write(root.join("Cargo.toml"), "[package\nname = \"broken\"\n")
+            .expect("写损坏的 Cargo.toml");
+        let config = base.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("初始化工程");
+        });
+        let project = cx.update(|cx| {
+            crate::workspace_runtime::active_project(cx)
+                .expect("工程")
+                .clone()
+        });
+        let import_entity =
+            cx.update(|cx| crate::workspace_session::import(cx).expect("导入状态实体"));
+        let status = wait_for_cargo_terminal_status(cx, &import_entity);
+        assert!(
+            matches!(status, ImportStatus::Failed { ref system, .. } if system == "Cargo"),
+            "损坏的 Cargo.toml 应让导入失败: {status:?}"
+        );
+        assert!(project.readiness().is_ready());
+        cx.read(|cx| {
+            let state = import_entity.read(cx);
+            assert!(state.can_retry());
+            assert!(state.model().is_empty());
+            assert!(
+                state.diagnostics().iter().any(|diagnostic| {
+                    diagnostic.code == "cargo.failed"
+                        && diagnostic.severity == SyncDiagnosticSeverity::Error
+                }),
+                "失败应带 cargo.failed 结构化诊断: {:?}",
+                state.diagnostics()
+            );
+            let tree = crate::workspace_session::tree(cx).expect("树状态");
+            assert!(
+                tree.read(cx)
+                    .visible_rows()
+                    .iter()
+                    .all(|row| row.module.is_none()),
+                "失败时不得写入伪造的工程模型"
+            );
+        });
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[gpui_kit::test]
+    fn creating_cargo_manifest_in_plain_folder_starts_cargo_import(cx: &mut TestAppContext) {
+        let base =
+            std::env::temp_dir().join(format!("keyide-p5-cargo-activate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("project");
+        std::fs::create_dir_all(root.join("src")).expect("建 src");
+        std::fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("写 main.rs");
+        let config = base.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("初始化普通文件夹");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| {
+            crate::workspace_runtime::active_project(cx)
+                .expect("工程")
+                .clone()
+        });
+        let import_entity =
+            cx.update(|cx| crate::workspace_session::import(cx).expect("导入状态实体"));
+        cx.read(|cx| {
+            assert_eq!(import_entity.read(cx).status(), &ImportStatus::Idle);
+        });
+        project
+            .vfs()
+            .create_file(
+                &root.join("Cargo.toml"),
+                "[package]\nname = \"cargo_late\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            )
+            .expect("创建 Cargo.toml");
+        let status = wait_for_cargo_terminal_status(cx, &import_entity);
+        assert!(
+            matches!(status, ImportStatus::Ready { ref system, .. } if system == "Cargo"),
+            "新建 Cargo.toml 后应自动启动 Cargo 导入: {status:?}"
+        );
+        assert!(project.facets().has_kind("rust"));
+        cx.read(|cx| {
+            let state = import_entity.read(cx);
+            assert!(
+                state.model().module("cargo:cargo_late").is_some(),
+                "新建 manifest 后应导入模块模型: {:?}",
+                state.model()
+            );
+        });
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[gpui_kit::test]
+    fn cargo_build_rebuild_run_and_clean_use_real_cargo_project(cx: &mut TestAppContext) {
+        let base =
+            std::env::temp_dir().join(format!("keyide-p5-cargo-build-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("project");
+        std::fs::create_dir_all(root.join("src")).expect("建 src");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"cargo_exec\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .expect("写 Cargo.toml");
+        std::fs::write(
+            root.join("src/main.rs"),
+            "fn main() {\n    println!(\"cargo-run-ok\");\n}\n",
+        )
+        .expect("写 main.rs");
+        let config = base.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("初始化 Cargo 工程");
+        });
+        let project = cx.update(|cx| {
+            crate::workspace_runtime::active_project(cx)
+                .expect("工程")
+                .clone()
+        });
+        let import_entity =
+            cx.update(|cx| crate::workspace_session::import(cx).expect("导入状态实体"));
+        let status = wait_for_cargo_terminal_status(cx, &import_entity);
+        assert!(
+            matches!(status, ImportStatus::Ready { ref system, .. } if system == "Cargo"),
+            "Cargo 导入应成功: {status:?}"
+        );
+        let run_entity = cx.update(|cx| crate::workspace_session::run(cx).expect("运行运行时"));
+        wait_for_run_configuration(cx, &run_entity);
+        let build_entity = cx.update(|cx| crate::workspace_session::build(cx).expect("构建运行时"));
+        cx.update(|cx| {
+            build_entity
+                .update(cx, |build, cx| {
+                    build.select_target(&project, Some("cargo:cargo_exec"), cx)
+                })
+                .expect("选择 Cargo 目标");
+        });
+
+        cx.update(|cx| {
+            build_entity
+                .update(cx, |build, cx| {
+                    build.run_action(&project, BuildAction::Build, cx)
+                })
+                .expect("启动 Cargo 构建");
+        });
+        let status = wait_for_build_terminal_status(cx, &build_entity);
+        assert_eq!(status, BuildStatus::Succeeded, "Cargo 构建应成功");
+        let exe = root
+            .join("target")
+            .join("debug")
+            .join(format!("cargo_exec{}", std::env::consts::EXE_SUFFIX));
+        assert!(exe.is_file(), "构建应产出可执行文件: {}", exe.display());
+        cx.read(|cx| {
+            let text = build_entity.read(cx).console().text();
+            assert!(text.contains("构建完成"), "构建控制台应显示完成: {text}");
+        });
+
+        cx.update(|cx| {
+            build_entity
+                .update(cx, |build, cx| {
+                    build.run_action(&project, BuildAction::Rebuild, cx)
+                })
+                .expect("启动 Cargo 重新构建");
+        });
+        let status = wait_for_build_terminal_status(cx, &build_entity);
+        assert_eq!(status, BuildStatus::Succeeded, "Cargo 重新构建应成功");
+        cx.read(|cx| {
+            let text = build_entity.read(cx).console().text();
+            assert!(
+                text.contains("clean") && text.contains("build"),
+                "重新构建应先清理再构建: {text}"
+            );
+            assert!(
+                text.contains("构建完成"),
+                "重新构建控制台应显示完成: {text}"
+            );
+        });
+
+        cx.update(|cx| {
+            run_entity
+                .update(cx, |run, cx| run.start_active(cx))
+                .expect("启动 Cargo 运行");
+        });
+        let status = wait_for_run_terminal_status(cx, &run_entity);
+        assert!(
+            matches!(status, RunStatus::Exited { code: Some(0), .. }),
+            "Cargo 运行应正常退出: {status:?}"
+        );
+        cx.read(|cx| {
+            let text = run_entity.read(cx).console().text();
+            assert!(
+                text.contains("cargo-run-ok"),
+                "运行控制台应包含程序输出: {text}"
+            );
+            assert!(
+                text.contains("运行 cargo_exec"),
+                "运行控制台应显示配置与命令: {text}"
+            );
+        });
+
+        cx.update(|cx| {
+            build_entity
+                .update(cx, |build, cx| {
+                    build.run_action(&project, BuildAction::Clean, cx)
+                })
+                .expect("启动 Cargo 清理");
+        });
+        let status = wait_for_build_terminal_status(cx, &build_entity);
+        assert_eq!(status, BuildStatus::Succeeded, "Cargo 清理应成功");
+        assert!(!exe.exists(), "清理后不应保留可执行文件: {}", exe.display());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

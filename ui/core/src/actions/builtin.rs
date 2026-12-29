@@ -65,6 +65,18 @@ pub struct RenameSymbolAction;
 
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
 #[action(namespace = editor, no_json)]
+pub struct UndoWorkspaceEditAction;
+
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = editor, no_json)]
+pub struct FindInPathAction;
+
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = editor, no_json)]
+pub struct ReplaceInPathAction;
+
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = editor, no_json)]
 pub struct ShowParameterInfoAction;
 
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +106,14 @@ pub struct ShowSettingsAction;
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
 #[action(namespace = settings, no_json)]
 pub struct ToggleSettingsEntryMenuAction;
+
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = action, no_json)]
+pub struct SearchEverywhereAction;
+
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = settings, no_json)]
+pub struct CheckForUpdatesAction;
 
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
 #[action(namespace = action, no_json)]

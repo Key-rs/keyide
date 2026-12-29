@@ -34,7 +34,8 @@ pub use contracts::{
 #[cfg(any(test, feature = "test-support"))]
 pub use core::test_support;
 pub use core::{
-    application, crash, debug_log, diagnostics, logging, readiness, scan_policy, telemetry, updater,
+    application, crash, debug_log, diagnostics, installed_data, logging, project_trust, readiness,
+    scan_policy, telemetry, updater,
 };
 pub use execution::{debugger, external_system, test_runner};
 pub use extension_host::{contribution, extensions, plugin};
@@ -98,7 +99,7 @@ pub use disposer::{Disposable, Disposer};
 pub use document::{
     DOCUMENT_EVENTS, Document, DocumentError, DocumentEvent, DocumentEventKind,
     DocumentEventStream, DocumentHandle, DocumentLimits, DocumentService, LineEnding, SavePolicy,
-    TextEncoding,
+    TextEncoding, content_fingerprint, logical_text_from_disk,
 };
 pub use execution::{
     BEFORE_RUN_TASK_EP, BeforeRunTask, BeforeRunTaskContribution, ConfigurationFactory,
@@ -167,14 +168,17 @@ pub use plugin::{
 };
 pub use project_model::{
     BuildTarget, ContentRoot, DependencyScope, FileLocation, Library, Module, ModuleKind,
-    OrderEntry, PROJECT_MODEL_CHANGED, ProjectFileIndex, ProjectModel, ProjectModelChange,
-    ProjectModelError, ProjectModelEventStream, ProjectModelSnapshot, Sdk, SourceRoot,
-    SourceRootKind, Toolchain, ToolchainRegistry, WORKSPACE_MODEL_KEY, WorkspaceModel,
-    workspace_model_key,
+    OrderEntry, PROJECT_FACET_EP, PROJECT_MODEL_CHANGED, ProjectFacet, ProjectFacetChange,
+    ProjectFacetContribution, ProjectFacetDetector, ProjectFacetEventStream, ProjectFacets,
+    ProjectFileIndex, ProjectModel, ProjectModelChange, ProjectModelError, ProjectModelEventStream,
+    ProjectModelSnapshot, Sdk, SourceRoot, SourceRootKind, Toolchain, ToolchainRegistry,
+    WORKSPACE_MODEL_KEY, WorkspaceModel, workspace_model_key,
 };
 pub use runtime::{Runtime, RuntimeContext, RuntimeExecutor, RuntimeTask};
 pub use scan_policy::WorkspaceScanPolicy;
 pub use search::{
+    DEFAULT_FILE_SEARCH_MAX_FILES, DEFAULT_FILE_SEARCH_MAX_RESULTS, FileSearchError,
+    FileSearchFile, FileSearchMatch, FileSearchPlan, FileSearchQuery, FileSearchResponse,
     SEARCH_EVERYWHERE_EP, SEARCH_EVERYWHERE_LIMIT, SearchAction, SearchContributor,
     SearchContributorDescriptor, SearchEverywhereContributor, SearchGroup, SearchHighlight,
     SearchHost, SearchRequest, SearchResponse, SearchResult, SearchScope, SearchService,

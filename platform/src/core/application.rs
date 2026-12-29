@@ -70,6 +70,15 @@ pub struct ProjectEvent {
 pub const PROJECT_OPENED: Topic<ProjectEvent> = Topic::new("keyide.project.opened");
 pub const PROJECT_CLOSED: Topic<ProjectEvent> = Topic::new("keyide.project.closed");
 
+pub(crate) const OPTIONS_DIR: &str = "options";
+pub(crate) const WORKSPACE_DIR: &str = "workspace";
+
+pub(crate) fn project_data_dir(data_root: &Path, category: &str, id: ProjectId) -> PathBuf {
+    let mut dir = data_root.join(category);
+    dir.push(id.to_string());
+    dir
+}
+
 #[derive(Clone)]
 pub struct Application {
     inner: Rc<ApplicationInner>,
@@ -107,7 +116,7 @@ fn stable_project_id(root: &Path) -> ProjectId {
 
 impl Application {
     /// 创建不含宿主运行时的应用作用域（平台单测/无头嵌入；需要调度时由调用方显式传运行时）。
-    /// `config_dir` 是产品配置根（settings 在其 `settings/` 子目录）。
+    /// `config_dir` 是产品数据根（设置在其 `options/` 子目录）。
     /// 本调用不创建磁盘目录；首次保存设置时才落盘。
     pub fn new(config_dir: impl Into<PathBuf>) -> Self {
         Self::build(config_dir.into(), None)
@@ -123,7 +132,7 @@ impl Application {
         let services = Rc::new(ServiceContainer::new(Rc::clone(&disposer)));
         let tasks = Rc::new(TaskService::new());
         services.register_rc(Rc::clone(&tasks));
-        let settings = SettingsStore::new(config_dir.join("settings"));
+        let settings = SettingsStore::new(config_dir.join(OPTIONS_DIR));
         let settings_service = SettingsService::new();
         settings_service.attach_store(SettingScope::Application, settings.clone());
         let application = Self {
@@ -156,6 +165,20 @@ impl Application {
 
     pub fn config_dir(&self) -> &Path {
         &self.inner.config_dir
+    }
+
+    /// 应用数据目录内的崩溃报告目录。
+    pub fn crash_reports_dir(&self) -> PathBuf {
+        self.config_dir().join("log").join("crashes")
+    }
+
+    pub(crate) fn recovery_dir(&self, project: Option<ProjectId>) -> PathBuf {
+        let mut dir = self.config_dir().join("recovery");
+        match project {
+            Some(id) => dir.push(id.to_string()),
+            None => dir.push("standalone"),
+        }
+        dir
     }
 
     pub fn disposer(&self) -> &Rc<Disposer> {
@@ -360,7 +383,7 @@ impl Application {
             .count()
     }
 
-    /// 打开一个占位工程作用域（无根路径）；状态/设置目录为 `config_dir/projects/<ProjectId>`。
+    /// 打开一个占位工程作用域（无根路径）；状态目录为 `workspace/<ProjectId>`。
     pub fn open_project(&self, name: impl Into<String>) -> Project {
         self.open_project_inner(name.into(), None)
     }
@@ -369,6 +392,15 @@ impl Application {
     pub fn project_for_root(&self, path: &Path) -> Option<Project> {
         let root = normalize_folder(path).ok()?;
         self.project(stable_project_id(&root))
+    }
+
+    /// True only for a saved project with a recovery journal whose writer is no longer running.
+    pub fn project_has_recoverable_documents(&self, path: &Path) -> bool {
+        normalize_folder(path).is_ok_and(|root| {
+            crate::document::has_project_recovery(
+                &self.recovery_dir(Some(stable_project_id(&root))),
+            )
+        })
     }
 
     /// 打开一个真实文件夹作为单文件夹工程（P2 最小工程模型：一个内容根 = 文件夹）。
@@ -396,7 +428,7 @@ impl Application {
                 id
             }
         };
-        let state_dir = self.inner.config_dir.join("projects").join(id.to_string());
+        let state_dir = project_data_dir(self.config_dir(), WORKSPACE_DIR, id);
         let disposer = self.inner.disposer.create_child();
         let builder = ProjectServicesBuilder::new(
             self.clone(),
@@ -480,7 +512,7 @@ impl Project {
         self.inner.id
     }
 
-    /// 工程状态目录：`config_dir/projects/<project-id>`（设置目录为其下 `settings/`）。
+    /// 工程状态目录：`workspace/<project-id>`（设置目录为其下 `options/`）。
     pub fn state_dir(&self) -> &Path {
         &self.inner.state_dir
     }
@@ -500,6 +532,34 @@ impl Project {
 
     pub fn is_folder(&self) -> bool {
         self.inner.root.is_some()
+    }
+
+    /// Whether tools may execute with this project as their input or working directory.
+    pub fn is_trusted(&self) -> bool {
+        self.service::<crate::project_trust::ProjectTrust>()
+            .is_trusted()
+    }
+
+    /// Save an exact, machine-local trust decision in the IDE's application settings.
+    pub fn set_trusted(&self, trusted: bool) -> Result<(), crate::settings::SettingsError> {
+        self.service::<crate::project_trust::ProjectTrust>()
+            .set_trusted(trusted)
+    }
+
+    pub fn subscribe_trust_changes(
+        &self,
+        handler: impl Fn(&Project) + 'static,
+    ) -> crate::settings::SettingsSubscription {
+        let project = Rc::downgrade(&self.inner);
+        self.service::<crate::project_trust::ProjectTrust>()
+            .subscribe(move || {
+                if let Some(inner) = project.upgrade() {
+                    let project = Project { inner };
+                    if !project.is_disposed() {
+                        handler(&project);
+                    }
+                }
+            })
     }
 
     pub fn vfs(&self) -> VfsService {
@@ -536,6 +596,13 @@ impl Project {
     /// 工程级模型服务（WorkspaceModel 持久化、模型编辑与事件流）。
     pub fn model(&self) -> Rc<ProjectModel> {
         self.service::<ProjectModel>()
+    }
+
+    /// 工程级 Facet 服务（语言/技术激活状态、工作区根与变更事件流）。
+    pub fn facets(&self) -> crate::project_model::ProjectFacets {
+        self.service::<crate::project_model::ProjectFacets>()
+            .as_ref()
+            .clone()
     }
 
     /// 工程级 External System 同步服务（状态机、任务、进度、取消/重试、诊断、生成/排除目录）。
@@ -698,10 +765,15 @@ fn normalize_folder(path: &Path) -> Result<PathBuf, ProjectError> {
     })?;
     #[cfg(windows)]
     {
-        if let Some(text) = canonical.to_str()
-            && let Some(stripped) = text.strip_prefix(r"\\?\")
-        {
-            return Ok(PathBuf::from(stripped));
+        if let Some(text) = canonical.to_str() {
+            if let Some(network) = text.strip_prefix(r"\\?\UNC\") {
+                return Ok(PathBuf::from(format!(r"\\{network}")));
+            }
+            if let Some(disk) = text.strip_prefix(r"\\?\")
+                && disk.as_bytes().get(1) == Some(&b':')
+            {
+                return Ok(PathBuf::from(disk));
+            }
         }
     }
     Ok(canonical)
@@ -724,8 +796,7 @@ mod tests {
         let root = temp_root("owns");
         let app = Application::new(&root);
         assert_eq!(app.config_dir(), root.as_path());
-        assert!(app.settings().root().ends_with("settings"));
-        assert_eq!(app.settings().root(), root.join("settings"));
+        assert_eq!(app.settings().root(), root.join("options"));
         assert!(app.services().get::<TaskService>().is_some());
         assert!(app.extensions().descriptors().is_empty());
         // MessageBus 是独立实例：用它发布/订阅一次即可证明可用。
@@ -749,9 +820,9 @@ mod tests {
         let project = app.open_project("keyide");
         assert_eq!(project.name(), "keyide");
         assert_eq!(project.application().config_dir(), root.as_path());
-        let expected_state = root.join("projects").join(project.id().to_string());
+        let expected_state = root.join("workspace").join(project.id().to_string());
         assert_eq!(project.state_dir(), expected_state.as_path());
-        assert_eq!(project.settings().root(), expected_state.join("settings"));
+        assert_eq!(project.settings().root(), expected_state.join("options"));
         assert!(!project.is_disposed());
 
         let closed = Rc::new(Cell::new(false));
@@ -883,7 +954,7 @@ mod tests {
         assert_ne!(first.settings().root(), second.settings().root());
         assert_eq!(
             first.state_dir(),
-            config.join("projects").join(first.id().to_string())
+            config.join("workspace").join(first.id().to_string())
         );
 
         let key = SettingKey::new("test.owner", "core", SettingScope::Project, String::new());
@@ -1149,10 +1220,10 @@ mod tests {
             Some("super-secret-token".to_owned())
         );
         assert_eq!(store.len(), 1);
-        // 普通 settings 目录不应出现秘密。
-        let settings_root = root.join("settings");
+        // 普通设置目录不应出现秘密。
+        let settings_root = app.settings().root();
         if settings_root.exists() {
-            for entry in std::fs::read_dir(&settings_root).expect("读设置目录") {
+            for entry in std::fs::read_dir(settings_root).expect("读设置目录") {
                 let entry = entry.expect("目录项");
                 let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
                 assert!(!text.contains("super-secret-token"));

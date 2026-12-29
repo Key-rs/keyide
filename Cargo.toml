@@ -16,7 +16,10 @@ members = [
     "plugins/vcs",
     "plugins/platform",
     "language-packs/core",
+    "language-packs/rust",
     "language-packs/ui",
+    "tools/keyide-updater",
+    "tools/keyide-update-sign",
 ]
 default-members = [
     "app",
@@ -35,6 +38,7 @@ default-members = [
     "plugins/vcs",
     "plugins/platform",
     "language-packs/core",
+    "language-packs/rust",
     "language-packs/ui",
 ]
 resolver = "3"

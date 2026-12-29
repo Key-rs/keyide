@@ -78,7 +78,15 @@ fn open_trusted_locations_window(
     let config = base.join("config");
     std::fs::create_dir_all(&root).unwrap();
     cx.update(|cx| {
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配");
+        crate::app::launch_in(
+            cx,
+            crate::app::Startup::Restore {
+                cli_folder: Some(root),
+                env_folder: None,
+            },
+            config,
+            &[],
+        );
     });
     cx.run_until_parked();
     add_trusted_locations_window(cx, width, height)

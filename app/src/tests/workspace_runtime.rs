@@ -41,13 +41,15 @@ pub fn create_runtime(
         runtime_options(),
     );
     let session = runtime.read(cx).session.clone();
-    crate::workspace_session::install_services(cx, &session);
+    let project = runtime.read(cx).project();
+    crate::workspace_session::install_services(cx, &session, &project);
     runtime
 }
 
 fn install_active_services(cx: &mut App, runtime: &Entity<WorkspaceRuntime>) {
     let session = runtime.read(cx).session.clone();
-    crate::workspace_session::install_services(cx, &session);
+    let project = runtime.read(cx).project();
+    crate::workspace_session::install_services(cx, &session, &project);
 }
 
 /// 启动装配：重置显式窗口运行时注册表，写入主运行时与待开窗口队列。

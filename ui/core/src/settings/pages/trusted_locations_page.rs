@@ -13,8 +13,8 @@
 //!   `max(len-1, 0)`；`−` 删除选中行；↑/↓ 移动选中行（首/尾禁用对应方向）；
 //! - 两个应用级 raw key 模拟源码双存储：
 //!   `idea.settings.trusted-locations.trusted_paths`（用户管理列表，保持顺序）与
-//!   `idea.settings.trusted-locations.explicit_trusted_paths`（确认对话框明确信任列表，排序）；
-//!   页面展示合并列表（settings 顺序 + explicit 中不在 settings 的路径，按源码
+//!   `idea.settings.trusted-locations.explicit_trusted_paths`（确认对话框明确信任列表）；
+//!   页面展示合并列表（settings 顺序 + 排序后不在 settings 的 explicit 路径，按源码
 //!   `getMergedTrustedPaths`）。Apply 按源码 `applyMergedTrustedPaths` 将既有条目留在原存储、
 //!   新条目写入用户管理存储，回写后重新合并草稿；Reset/放弃重新读两存储。
 //!
@@ -31,15 +31,13 @@ use crate::api::kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
 use crate::api::settings::ui::controls;
+use keyide_platform::project_trust::{TRUSTED_LOCATIONS_KEY, TRUSTED_PROJECTS_KEY};
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
 use super::owned_page::{OwnedPage, OwnedPageState};
 use super::{PageInitContext, SettingsPagesHost};
 
-const PREFIX: &str = keyide_platform::product_settings_key_prefix!("trusted-locations");
-const KEY_TRUSTED_PATHS: &str = "trusted_paths";
-const KEY_EXPLICIT_TRUSTED_PATHS: &str = "explicit_trusted_paths";
 const TOOLBAR_DISABLED: u32 = 0x5A_5A_5A;
 
 const PAGE_WIDTH: f32 = 596.;
@@ -71,29 +69,33 @@ fn hsla(hex: u32) -> Hsla {
     })
 }
 
-fn storage_key(key: &str) -> String {
-    format!("{PREFIX}.{key}")
-}
-
 fn load_strings(settings: Option<&SettingsService>, key: &str) -> Vec<String> {
     settings
-        .and_then(|service| service.get_raw(&storage_key(key)).ok())
-        .and_then(|value| value.as_array().cloned())
-        .map(|entries| {
-            entries
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
+        .and_then(|service| {
+            service
+                .get_raw_in(key, SettingScope::Application)
+                .ok()
+                .flatten()
+        })
+        .and_then(|value| match value {
+            Value::Array(entries) => Some(
+                entries
+                    .into_iter()
+                    .filter_map(|entry| match entry {
+                        Value::String(path) => Some(path),
+                        _ => None,
+                    })
+                    .collect(),
+            ),
+            _ => None,
         })
         .unwrap_or_default()
 }
 
-fn normalize_explicit(paths: Vec<String>) -> Vec<String> {
-    let mut sorted = paths;
-    sorted.sort();
-    sorted.dedup();
-    sorted
+fn normalize_explicit(mut paths: Vec<String>) -> Vec<String> {
+    paths.sort();
+    paths.dedup();
+    paths
 }
 
 fn merge_trusted_paths(settings_paths: &[String], explicit_paths: &[String]) -> Vec<String> {
@@ -123,30 +125,6 @@ fn expand_user_home(text: &str) -> String {
     text.to_string()
 }
 
-fn register_schema(settings: Option<&SettingsService>) {
-    let Some(settings) = settings else {
-        return;
-    };
-    let owner = super::generic::STORAGE_PREFIX;
-    for key in [KEY_TRUSTED_PATHS, KEY_EXPLICIT_TRUSTED_PATHS] {
-        let _ = settings.register_raw(
-            storage_key(key),
-            owner,
-            SettingScope::Application,
-            Value::Array(Vec::new()),
-            |value| {
-                let Some(entries) = value.as_array() else {
-                    return Err("受信任位置列表需要字符串数组".to_string());
-                };
-                if entries.iter().any(|entry| !entry.is_string()) {
-                    return Err("受信任位置条目必须为字符串".to_string());
-                }
-                Ok(())
-            },
-        );
-    }
-}
-
 struct AddLocationDialogState {
     path_input: Entity<InputState>,
 }
@@ -173,9 +151,8 @@ pub(super) fn init_page(
 impl TrustedLocationsUiState {
     fn new(init: &PageInitContext) -> Self {
         let settings = init.settings.as_ref();
-        register_schema(settings);
-        let trusted_paths = load_strings(settings, KEY_TRUSTED_PATHS);
-        let explicit_paths = normalize_explicit(load_strings(settings, KEY_EXPLICIT_TRUSTED_PATHS));
+        let trusted_paths = load_strings(settings, TRUSTED_LOCATIONS_KEY);
+        let explicit_paths = normalize_explicit(load_strings(settings, TRUSTED_PROJECTS_KEY));
         let items = merge_trusted_paths(&trusted_paths, &explicit_paths);
         Self {
             settings: init.settings.clone(),
@@ -192,7 +169,7 @@ impl TrustedLocationsUiState {
         merge_trusted_paths(&self.baseline_trusted_paths, &self.baseline_explicit_paths)
     }
 
-    fn split_stores(&self) -> (Vec<String>, Vec<String>) {
+    fn split_stores(&self) -> (Vec<String>, BTreeSet<&str>) {
         let settings_before: BTreeSet<&str> = self
             .baseline_trusted_paths
             .iter()
@@ -212,13 +189,18 @@ impl TrustedLocationsUiState {
             })
             .cloned()
             .collect();
-        let new_explicit: Vec<String> = self
-            .baseline_explicit_paths
-            .iter()
-            .filter(|path| after.contains(path.as_str()))
-            .cloned()
-            .collect();
-        (new_trusted, new_explicit)
+        let removed_explicit = explicit_before.difference(&after).copied().collect();
+        (new_trusted, removed_explicit)
+    }
+
+    fn reload(&mut self) {
+        let settings = self.settings.as_ref();
+        self.baseline_trusted_paths = load_strings(settings, TRUSTED_LOCATIONS_KEY);
+        self.baseline_explicit_paths =
+            normalize_explicit(load_strings(settings, TRUSTED_PROJECTS_KEY));
+        self.items = self.baseline_merged();
+        self.selected = None;
+        self.dialog = None;
     }
 
     fn trusted_locations_open_add_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -387,6 +369,7 @@ impl OwnedPageState for TrustedLocationsUiState {
     const PAGE_ID: &'static str = "trusted-locations";
     const KEY_PREFIX: &'static str =
         keyide_platform::product_settings_key_prefix!("trusted-locations.");
+    const RELOAD_ON_SETTINGS_CHANGE: bool = true;
 
     fn input_entities(&self) -> Vec<Entity<InputState>> {
         match &self.dialog {
@@ -400,11 +383,11 @@ impl OwnedPageState for TrustedLocationsUiState {
     }
 
     fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
-        let (new_trusted, new_explicit) = self.split_stores();
+        let (new_trusted, removed_explicit) = self.split_stores();
         let mut updates = Vec::new();
         if new_trusted != self.baseline_trusted_paths {
             updates.push((
-                storage_key(KEY_TRUSTED_PATHS),
+                TRUSTED_LOCATIONS_KEY.to_owned(),
                 SettingScope::Application,
                 Value::Array(
                     new_trusted
@@ -414,39 +397,34 @@ impl OwnedPageState for TrustedLocationsUiState {
                 ),
             ));
         }
-        if new_explicit != self.baseline_explicit_paths {
-            updates.push((
-                storage_key(KEY_EXPLICIT_TRUSTED_PATHS),
-                SettingScope::Application,
-                Value::Array(
-                    new_explicit
-                        .into_iter()
-                        .map(Value::String)
-                        .collect::<Vec<_>>(),
-                ),
-            ));
+        if !removed_explicit.is_empty() {
+            // Confirmations and revocations in project windows may change this store while
+            // Settings is open. Only apply the removals made in this draft.
+            let mut explicit = load_strings(self.settings.as_ref(), TRUSTED_PROJECTS_KEY);
+            let before = explicit.len();
+            explicit.retain(|path| !removed_explicit.contains(path.as_str()));
+            if explicit.len() != before {
+                updates.push((
+                    TRUSTED_PROJECTS_KEY.to_owned(),
+                    SettingScope::Application,
+                    Value::Array(
+                        normalize_explicit(explicit)
+                            .into_iter()
+                            .map(Value::String)
+                            .collect(),
+                    ),
+                ));
+            }
         }
         updates
     }
 
     fn mark_saved(&mut self, _cx: &App) {
-        let (new_trusted, new_explicit) = self.split_stores();
-        self.baseline_explicit_paths = new_explicit.clone();
-        self.baseline_trusted_paths = new_trusted.clone();
-        self.items = merge_trusted_paths(&new_trusted, &new_explicit);
-        self.selected = None;
-        self.dialog = None;
+        self.reload();
     }
 
     fn discard(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.settings.as_ref();
-        let trusted_paths = load_strings(settings, KEY_TRUSTED_PATHS);
-        let explicit_paths = normalize_explicit(load_strings(settings, KEY_EXPLICIT_TRUSTED_PATHS));
-        self.items = merge_trusted_paths(&trusted_paths, &explicit_paths);
-        self.baseline_trusted_paths = trusted_paths;
-        self.baseline_explicit_paths = explicit_paths;
-        self.selected = None;
-        self.dialog = None;
+        self.reload();
         cx.notify();
     }
 

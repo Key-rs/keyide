@@ -11,9 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use keyide_base::atomic_file::atomic_write;
 use serde_json::{Value, json};
 
-use crate::application::Application;
+use crate::application::{Application, Project, ProjectId};
 use crate::commands::{self, CommandContext, CommandContribution, CommandPlace};
 use crate::contribution::{
     ContributionBatch, ContributionOwner, ContributionReceipt, SettingContribution,
@@ -112,9 +113,16 @@ pub struct AppliedContributions {
 }
 
 /// 宿主激活回调（由产品 Extension Host Runtime 安装；平台自身不依赖 GPUI）。
-/// 参数：应用、插件 id、触发器、宿主产品侧不透明上下文（通常为 GPUI `App`）。
-pub type ActivationHook =
-    Rc<dyn Fn(&Application, &str, ActivationTrigger, Option<&mut dyn Any>) -> Result<(), String>>;
+/// The project is the command's project, not whichever window happens to be active.
+pub type ActivationHook = Rc<
+    dyn Fn(
+        &Application,
+        Option<&Project>,
+        &str,
+        ActivationTrigger,
+        Option<&mut dyn Any>,
+    ) -> Result<(), String>,
+>;
 
 pub const EXTENSIONS_STATE_FILE: &str = "extensions-state.json";
 pub const EXTENSIONS_STATE_VERSION: u32 = 1;
@@ -149,7 +157,7 @@ struct ServiceState {
     hosts: BTreeMap<String, HostSnapshot>,
     applied: BTreeMap<String, AppliedHostRecord>,
     static_receipts: BTreeMap<String, ContributionReceipt>,
-    pending_commands: BTreeMap<String, Vec<CommandExecuteParams>>,
+    pending_commands: BTreeMap<String, Vec<(Option<ProjectId>, CommandExecuteParams)>>,
     activation_hook: Option<ActivationHook>,
     installed: BTreeMap<String, InstalledRuntimeVersion>,
     updates: Vec<manifest::RuntimePluginUpdate>,
@@ -178,7 +186,7 @@ impl ExtensionHostService {
         Self::with_optional_state_path(None)
     }
 
-    /// 带持久化状态文件的运行时插件服务（`<config>/extensions-state.json`）。
+    /// 带持久化状态文件的运行时插件服务（应用中为 `data/options/extensions-state.json`）。
     /// 文件损坏/版本不符/读取失败时退回空状态并保留 `state_error` 可观测。
     pub fn with_state_path(path: impl Into<PathBuf>) -> Self {
         Self::with_optional_state_path(Some(path.into()))
@@ -306,10 +314,9 @@ impl ExtensionHostService {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            let temp = path.with_extension("json.tmp");
-            std::fs::write(&temp, json)?;
-            std::fs::rename(&temp, &path)?;
-            Ok(())
+            atomic_write(&path, |file| {
+                std::io::Write::write_all(file, json.as_bytes())
+            })
         })();
         if let Err(error) = result {
             self.inner.state.borrow_mut().state_error = Some(format!(
@@ -461,6 +468,7 @@ impl ExtensionHostService {
     pub fn request_activation(
         &self,
         application: &Application,
+        project: Option<&Project>,
         plugin_id: &str,
         trigger: ActivationTrigger,
         native_context: Option<&mut dyn Any>,
@@ -469,17 +477,21 @@ impl ExtensionHostService {
         let Some(hook) = hook else {
             return Err("Extension Host 激活器未安装".to_string());
         };
-        hook(application, plugin_id, trigger, native_context)
+        hook(application, project, plugin_id, trigger, native_context)
     }
 
     /// 静态命令 handler 入口：先排队命令参数，再触发插件激活/重试；宿主就绪后由运行时冲刷。
     pub fn dispatch_plugin_command(
         &self,
         application: &Application,
+        project: Option<&Project>,
         plugin_id: &str,
         params: CommandExecuteParams,
         native_context: Option<&mut dyn Any>,
     ) -> Result<(), String> {
+        if project.is_some_and(|project| !project.is_trusted()) {
+            return Err("工作区处于受限模式，已阻止项目插件命令".to_owned());
+        }
         let command = params.command.clone();
         self.inner
             .state
@@ -487,9 +499,10 @@ impl ExtensionHostService {
             .pending_commands
             .entry(plugin_id.to_string())
             .or_default()
-            .push(params);
+            .push((project.map(Project::id), params));
         let result = self.request_activation(
             application,
+            project,
             plugin_id,
             ActivationTrigger::Command(command),
             native_context,
@@ -506,13 +519,37 @@ impl ExtensionHostService {
         result
     }
 
-    pub fn take_pending_commands(&self, plugin_id: &str) -> Vec<CommandExecuteParams> {
-        self.inner
+    pub fn take_pending_commands(
+        &self,
+        application: &Application,
+        plugin_id: &str,
+    ) -> Vec<CommandExecuteParams> {
+        let mut pending = self
+            .inner
             .state
             .borrow_mut()
             .pending_commands
             .remove(plugin_id)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        pending.retain(|(project, _)| {
+            project.is_none_or(|id| {
+                application
+                    .project(id)
+                    .is_some_and(|project| !project.is_disposed() && project.is_trusted())
+            })
+        });
+        pending.into_iter().map(|(_, params)| params).collect()
+    }
+
+    pub fn discard_pending_project_commands(&self, project: ProjectId) {
+        self.inner
+            .state
+            .borrow_mut()
+            .pending_commands
+            .retain(|_, pending| {
+                pending.retain(|(id, _)| *id != Some(project));
+                !pending.is_empty()
+            });
     }
 
     pub fn pending_command_count(&self, plugin_id: &str) -> usize {
@@ -1467,9 +1504,11 @@ fn build_static_command_contributions(
                 move |context: &mut dyn CommandContext| {
                     let params = collect_command_params(&command_id, &plugin_name, context);
                     let application = context.application().clone();
+                    let project = context.project().cloned();
                     let native = context.native_app_mut();
                     if let Err(error) = application.extension_hosts().dispatch_plugin_command(
                         &application,
+                        project.as_ref(),
                         &plugin_name,
                         params,
                         native,
@@ -1514,6 +1553,16 @@ fn build_command_contributions(
                 command.text.clone(),
                 places,
                 move |context: &mut dyn CommandContext| {
+                    if context
+                        .project()
+                        .is_some_and(|project| !project.is_trusted())
+                    {
+                        let _ = context
+                            .application()
+                            .logs()
+                            .warn("extension-host", "工作区处于受限模式，已阻止项目插件命令");
+                        return;
+                    }
                     let params = collect_command_params(&command_id, &plugin_name, context);
                     let params = match serde_json::to_value(params) {
                         Ok(params) => params,

@@ -357,9 +357,9 @@ fn project_registers_local_history_service_and_diff_source_reads_snapshots() {
     assert_eq!(baseline[0].kind, HistoryChangeKind::Initial);
     assert_eq!(baseline[0].content, "fn main() {}\n");
     assert!(
-        project
-            .state_dir()
-            .join("local-history")
+        app.config_dir()
+            .join("LocalHistory")
+            .join(project.id().to_string())
             .join("history.json")
             .is_file()
     );

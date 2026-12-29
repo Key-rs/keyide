@@ -1275,7 +1275,7 @@ impl OwnedPageState for PresentationAssistantUiState {
                     },
                 ));
             }
-            overlays.push(menu.into_any_element());
+            overlays.push(controls::choice_popup(menu));
         } else if open_menu == Some(MENU_POSITION) {
             let mut menu = div()
                 .id("settings-presentation-assistant-position-menu")
@@ -1310,7 +1310,7 @@ impl OwnedPageState for PresentationAssistantUiState {
                     },
                 ));
             }
-            overlays.push(menu.into_any_element());
+            overlays.push(controls::choice_popup(menu));
         } else if open_menu == Some(MENU_MAIN_KEYMAP) {
             let mut menu = div()
                 .id("settings-presentation-assistant-main-keymap-menu")
@@ -1347,7 +1347,7 @@ impl OwnedPageState for PresentationAssistantUiState {
                     },
                 ));
             }
-            overlays.push(menu.into_any_element());
+            overlays.push(controls::choice_popup(menu));
         } else if open_menu == Some(MENU_ALTERNATIVE_KEYMAP) && show_alternative_keymap {
             let mut menu = div()
                 .id("settings-presentation-assistant-alternative-keymap-menu")
@@ -1384,7 +1384,7 @@ impl OwnedPageState for PresentationAssistantUiState {
                     },
                 ));
             }
-            overlays.push(menu.into_any_element());
+            overlays.push(controls::choice_popup(menu));
         }
 
         let mut page = div()

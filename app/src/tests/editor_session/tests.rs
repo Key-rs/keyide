@@ -102,6 +102,83 @@ fn opening_a_real_file_creates_a_clean_tab_and_saving_round_trips(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn restore_merges_deleted_file_draft_and_discard_targets_its_original_tab(cx: &mut TestAppContext) {
+    let root = temp_root("restore-draft");
+    let ordinary = root.join("ordinary.txt");
+    let recovered = root.join("recovered.txt");
+    std::fs::write(&ordinary, "ordinary\n").unwrap();
+    std::fs::write(&recovered, "original\n").unwrap();
+    let app = Application::new(root.join("config"));
+    let project = app.open_folder(&root).expect("打开工程");
+    let documents = project.documents();
+    let vfs = project.vfs();
+    documents.open(&recovered).expect("打开原文件");
+    documents.set_text(&recovered, "draft\n").expect("更新草稿");
+    documents.close(&recovered);
+    std::fs::remove_file(&recovered).expect("删除草稿的原文件");
+
+    cx.update(crate::app::init);
+    let root_view = |window: &mut Window, cx: &mut Context<gpui_kit::component::Root>| {
+        let host = cx.new(|_| Host);
+        gpui_kit::component::Root::new(host, window, cx)
+    };
+    let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), root_view).into();
+    let other_window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), root_view).into();
+    let (session, other_session) = cx.update(|cx| {
+        (
+            cx.new(|cx| EditorSession::new_with_project(&project, cx)),
+            cx.new(|cx| EditorSession::new_with_project(&project, cx)),
+        )
+    });
+    let mut target = None;
+    cx.update_window(window, |_, window, cx| {
+        session.update(cx, |session, cx| {
+            session.open_file(&ordinary, &vfs, window, cx).unwrap();
+            session.clear(cx);
+            session.restore_session(window, cx);
+
+            assert_eq!(session.tabs().len(), 2);
+            assert_eq!(session.active_tab().unwrap().path(), ordinary.as_path());
+            let tab = &session.tabs()[1];
+            assert_eq!(tab.path(), recovered.as_path());
+            assert!(tab.document().was_recovered());
+            assert!(tab.is_dirty());
+            assert_eq!(tab.editor().read(cx).value().to_string(), "draft\n");
+            session.set_active(1, cx);
+            target = session.active_tab_id();
+            session.close_tab(0, cx);
+        });
+    })
+    .unwrap();
+    let target = target.expect("确认关闭时保存的标签标识");
+    cx.update_window(other_window, |_, window, cx| {
+        other_session.update(cx, |session, cx| {
+            session.open_file(&recovered, &vfs, window, cx).unwrap();
+        });
+    })
+    .unwrap();
+    cx.update(|cx| {
+        session.update(cx, |session, cx| {
+            assert!(session.discard_and_close_tab(target, cx).is_err());
+            assert_eq!(session.active_tab_id(), Some(target));
+        });
+        assert!(documents.recovery_paths().contains(&recovered));
+
+        other_session.update(cx, |session, cx| session.clear(cx));
+        assert!(documents.recovery_paths().contains(&recovered));
+        assert!(documents.get(&recovered).is_some());
+
+        session.update(cx, |session, cx| {
+            session.discard_and_close_tab(target, cx).unwrap();
+            assert!(session.tabs().is_empty());
+        });
+    });
+    assert!(!documents.recovery_paths().contains(&recovered));
+    assert!(!recovered.exists());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[gpui_kit::test]
 fn editor_area_state_projects_tabs_into_generic_editor_container(cx: &mut TestAppContext) {
     let root = temp_root("editor-area-state");
     let first = root.join("first.txt");
@@ -894,8 +971,10 @@ fn rename_prompt_validates_and_applies_cross_file_workspace_edit(cx: &mut TestAp
         FileEdit, LanguageCapabilities, LanguageFuture, TextEdit, WorkspaceEdit,
     };
     use std::sync::Mutex;
+    use std::task::{Poll, Waker};
 
     struct RenameService {
+        reply: Arc<Mutex<(bool, Option<Waker>)>>,
         prepare_range: TextRange,
         edit: WorkspaceEdit,
         prepare_calls: Arc<Mutex<Vec<(PathBuf, LineColumn)>>>,
@@ -936,8 +1015,25 @@ fn rename_prompt_validates_and_applies_cross_file_workspace_edit(cx: &mut TestAp
                 position,
                 new_name.to_string(),
             ));
-            let edit = self.edit.clone();
-            Box::pin(async move { Ok(edit) })
+            let mut edit = self.edit.clone();
+            let changes = self.changes.lock().unwrap();
+            for file in &mut edit.changes {
+                file.version = changes
+                    .iter()
+                    .rev()
+                    .find(|snapshot| snapshot.path == file.path)
+                    .map(|snapshot| snapshot.version);
+            }
+            let reply = self.reply.clone();
+            Box::pin(std::future::poll_fn(move |cx| {
+                let mut reply = reply.lock().unwrap();
+                if reply.0 {
+                    Poll::Ready(Ok(edit.clone()))
+                } else {
+                    reply.1 = Some(cx.waker().clone());
+                    Poll::Pending
+                }
+            }))
         }
     }
 
@@ -962,19 +1058,35 @@ fn rename_prompt_validates_and_applies_cross_file_workspace_edit(cx: &mut TestAp
             .clone()
     });
     let vfs = project.vfs().clone();
-    let window = open_window(cx);
+    let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
+    let sibling_window: AnyWindowHandle =
+        cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
     let session = cx
-        .update_window(window, |_, _, cx| cx.new(EditorSession::new))
-        .expect("在窗口中创建会话");
+        .update_window(window, |_, _, cx| {
+            cx.new(|cx| EditorSession::new_with_project(&project, cx))
+        })
+        .unwrap();
+    let sibling = cx
+        .update_window(sibling_window, |_, _, cx| {
+            cx.new(|cx| EditorSession::new_with_project(&project, cx))
+        })
+        .unwrap();
+    cx.update_window(sibling_window, |_, window, cx| {
+        sibling.update(cx, |session, cx| {
+            session.open_file(&a, &vfs, window, cx).expect("打开共享 a");
+            session.open_file(&b, &vfs, window, cx).expect("打开共享 b");
+        });
+    })
+    .expect("打开兄弟窗口标签");
     let old_first = a_text.find("old_name").unwrap();
     let old_second = a_text.rfind("old_name").unwrap();
     let b_old = b_text.find("old_name").unwrap();
     let c_old = c_text.find("old_name").unwrap();
     let edit = WorkspaceEdit {
         changes: vec![
-            FileEdit {
-                path: a.clone(),
-                edits: vec![
+            FileEdit::new(
+                a.clone(),
+                vec![
                     TextEdit {
                         range: TextRange::new(
                             language::byte_offset_to_line_column(a_text, old_first),
@@ -990,33 +1102,35 @@ fn rename_prompt_validates_and_applies_cross_file_workspace_edit(cx: &mut TestAp
                         new_text: "renamed".into(),
                     },
                 ],
-            },
-            FileEdit {
-                path: b.clone(),
-                edits: vec![TextEdit {
+            ),
+            FileEdit::new(
+                b.clone(),
+                vec![TextEdit {
                     range: TextRange::new(
                         language::byte_offset_to_line_column(b_text, b_old),
                         language::byte_offset_to_line_column(b_text, b_old + 8),
                     ),
                     new_text: "renamed".into(),
                 }],
-            },
-            FileEdit {
-                path: c.clone(),
-                edits: vec![TextEdit {
+            ),
+            FileEdit::new(
+                c.clone(),
+                vec![TextEdit {
                     range: TextRange::new(
                         language::byte_offset_to_line_column(c_text, c_old),
                         language::byte_offset_to_line_column(c_text, c_old + 8),
                     ),
                     new_text: "renamed".into(),
                 }],
-            },
+            ),
         ],
     };
+    let reply = Arc::new(Mutex::new((false, None)));
     let prepare_calls = Arc::new(Mutex::new(Vec::new()));
     let rename_calls = Arc::new(Mutex::new(Vec::new()));
     let changes = Arc::new(Mutex::new(Vec::new()));
     let service: Arc<dyn LanguageService> = Arc::new(RenameService {
+        reply: reply.clone(),
         prepare_range: TextRange::new(
             language::byte_offset_to_line_column(a_text, old_first),
             language::byte_offset_to_line_column(a_text, old_first + 8),
@@ -1037,8 +1151,41 @@ fn rename_prompt_validates_and_applies_cross_file_workspace_edit(cx: &mut TestAp
             editor.update(cx, |state, cx| {
                 state.set_selected_range(old_first..old_first, cx)
             });
-            assert!(session.attach_language_service_for_test(&a, "rust", service.clone()));
+        });
+    })
+    .expect("打开重命名的主窗口");
+    cx.update_window(sibling_window, |_, window, cx| {
+        sibling.update(cx, |session, cx| {
             assert!(session.attach_language_service_for_test(&b, "rust", service.clone()));
+            let editor = session.tabs()[session.open_index(&a).unwrap()]
+                .editor()
+                .clone();
+            editor.update(cx, |state, cx| {
+                state.set_selected_range(a_text.len()..a_text.len(), cx);
+                state.insert("// source edit\n", window, cx);
+            });
+        });
+    })
+    .expect("兄弟窗口修改源文件");
+    let a_before = "fn old_name() {}\nfn main() { old_name(); }\n// source edit\n";
+    // Let the sibling's queued input reach the shared document before preparing the rename.
+    // The stale reply below instead changes a target deliberately while the request is pending.
+    cx.run_until_parked();
+    assert_eq!(
+        project.documents().get(&a).unwrap().borrow().text(),
+        a_before
+    );
+    let source_version = project.documents().get(&a).unwrap().borrow().version();
+    cx.update_window(window, |_, window, cx| {
+        session.update(cx, |session, cx| {
+            let tab = session.active_tab().unwrap();
+            assert_eq!(tab.path(), a);
+            assert_eq!(tab.editor().read(cx).value().as_ref(), a_before);
+            let editor = tab.editor().clone();
+            editor.update(cx, |state, cx| {
+                state.set_selected_range(old_first..old_first, cx)
+            });
+            assert!(session.attach_language_service_for_test(&a, "rust", service.clone()));
             assert!(session.begin_rename(window, cx));
         });
     })
@@ -1046,14 +1193,25 @@ fn rename_prompt_validates_and_applies_cross_file_workspace_edit(cx: &mut TestAp
     cx.run_until_parked();
     cx.update_window(window, |_, window, cx| window.render_frame(cx))
         .expect("刷新窗口任务");
-    let prompt = cx.read(|cx| {
-        let prompt = session.read(cx).rename_prompt_view().expect("重命名弹层");
-        assert_eq!(prompt.original_name, "old_name");
-        assert_eq!(prompt.input.read(cx).value().as_ref(), "old_name");
-        assert_eq!(prompt.source, FeatureSource::Lsp);
-        prompt
-    });
-    assert_eq!(prepare_calls.lock().unwrap().len(), 1);
+    cx.run_until_parked();
+    assert_eq!(
+        prepare_calls.lock().unwrap().len(),
+        1,
+        "准备请求应由已绑定的语言服务接收"
+    );
+    assert_eq!(
+        project.documents().get(&a).unwrap().borrow().version(),
+        source_version
+    );
+    let prompt = cx
+        .update_window(window, |_, _, cx| {
+            let prompt = session.read(cx).rename_prompt_view().expect("重命名弹层");
+            assert_eq!(prompt.original_name, "old_name");
+            assert_eq!(prompt.input.read(cx).value().as_ref(), "old_name");
+            assert_eq!(prompt.source, FeatureSource::Lsp);
+            prompt
+        })
+        .unwrap();
 
     // 空名称校验保留弹层并显示错误。
     cx.update_window(window, |_, window, cx| {
@@ -1068,7 +1226,7 @@ fn rename_prompt_validates_and_applies_cross_file_workspace_edit(cx: &mut TestAp
         assert_eq!(prompt.error.as_deref(), Some("新名称不能为空"));
     });
 
-    // 填写新名称并确认跨文件应用。
+    // Hold the first response while a target changes in the sibling window.
     cx.update_window(window, |_, window, cx| {
         prompt
             .input
@@ -1077,6 +1235,72 @@ fn rename_prompt_validates_and_applies_cross_file_workspace_edit(cx: &mut TestAp
     })
     .expect("确认重命名");
     cx.run_until_parked();
+    assert_eq!(rename_calls.lock().unwrap().len(), 1);
+    {
+        let changes = changes.lock().unwrap();
+        assert!(
+            changes
+                .iter()
+                .any(|snapshot| snapshot.path == a && snapshot.text == a_before)
+        );
+        assert!(
+            changes
+                .iter()
+                .any(|snapshot| snapshot.path == b && snapshot.text == b_text)
+        );
+    }
+    let sibling_b = cx.read(|cx| {
+        let sibling = sibling.read(cx);
+        sibling.tabs()[sibling.open_index(&b).unwrap()]
+            .editor()
+            .clone()
+    });
+    cx.update_window(sibling_window, |_, window, cx| {
+        sibling_b.update(cx, |state, cx| {
+            state.set_selected_range(b_text.len()..b_text.len(), cx);
+            state.insert("// newer\n", window, cx);
+        });
+    })
+    .expect("编辑兄弟窗口中的目标");
+    let wake = {
+        let mut reply = reply.lock().unwrap();
+        reply.0 = true;
+        reply.1.take().expect("请求正在等待响应")
+    };
+    wake.wake();
+    cx.run_until_parked();
+    let b_newer = "fn old_name() {}\n// newer\n";
+    cx.read(|cx| {
+        let session = session.read(cx);
+        let prompt = session
+            .rename_prompt_view()
+            .expect("拒绝过期编辑并保留弹层");
+        assert!(!prompt.pending);
+        assert!(prompt.error.is_some());
+        assert_eq!(
+            session.tabs()[session.open_index(&a).unwrap()].text(),
+            a_before
+        );
+        let tab = &session.tabs()[session.open_index(&b).unwrap()];
+        assert_eq!(tab.text(), b_newer);
+        assert_eq!(tab.editor().read(cx).value().as_ref(), b_newer);
+    });
+    assert_eq!(std::fs::read_to_string(&c).unwrap(), c_text);
+    assert!(!project.documents().has_workspace_edit_to_undo());
+
+    cx.update_window(window, |_, window, cx| {
+        session.update(cx, |session, cx| session.confirm_rename(window, cx));
+    })
+    .expect("用最新版本重试");
+    cx.run_until_parked();
+    assert!(
+        changes
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|snapshot| snapshot.path == b && snapshot.text == b_newer),
+        "重试前也要将兄弟窗口的最新内容同步到重命名服务"
+    );
     cx.update_window(window, |_, window, cx| window.render_frame(cx))
         .expect("刷新窗口任务");
     // 文档变更触发 120ms 节流后的增量 didChange 同步。
@@ -1092,7 +1316,7 @@ fn rename_prompt_validates_and_applies_cross_file_workspace_edit(cx: &mut TestAp
                 .find(|tab| tab.path() == a)
                 .unwrap()
                 .text(),
-            "fn renamed() {}\nfn main() { renamed(); }\n"
+            "fn renamed() {}\nfn main() { renamed(); }\n// source edit\n"
         );
         assert_eq!(
             session
@@ -1101,16 +1325,16 @@ fn rename_prompt_validates_and_applies_cross_file_workspace_edit(cx: &mut TestAp
                 .find(|tab| tab.path() == b)
                 .unwrap()
                 .text(),
-            "fn renamed() {}\n"
+            "fn renamed() {}\n// newer\n"
         );
         assert!(
             session.tabs().iter().all(|tab| tab.path() != c),
             "未打开的 c.rs 不应被自动加标签"
         );
         let calls = rename_calls.lock().unwrap();
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].0, a);
-        assert_eq!(calls[0].2, "renamed");
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[1].0, a);
+        assert_eq!(calls[1].2, "renamed");
     });
     assert_eq!(
         std::fs::read_to_string(&c).expect("读回未打开的 c.rs"),
@@ -1132,6 +1356,29 @@ fn rename_prompt_validates_and_applies_cross_file_workspace_edit(cx: &mut TestAp
         assert!(caret > 0, "重命名后光标应保留在符号位置");
     })
     .expect("读取光标");
+    cx.read(|cx| {
+        assert_eq!(
+            sibling_b.read(cx).value().as_ref(),
+            "fn renamed() {}\n// newer\n"
+        );
+    });
+    cx.update_window(window, |_, window, cx| {
+        session.update(cx, |session, cx| {
+            assert_eq!(session.undo_workspace_edit(window, cx).unwrap(), 3);
+        });
+    })
+    .expect("撤销多文件编辑");
+    cx.run_until_parked();
+    cx.read(|cx| {
+        assert_eq!(sibling_b.read(cx).value().as_ref(), b_newer);
+        for entity in [&session, &sibling] {
+            let session = entity.read(cx);
+            let tab = &session.tabs()[session.open_index(&a).unwrap()];
+            assert_eq!(tab.editor().read(cx).value().as_ref(), a_before);
+            assert_eq!(tab.text(), a_before);
+        }
+    });
+    assert_eq!(std::fs::read_to_string(&c).unwrap(), c_text);
     std::fs::remove_dir_all(&root).ok();
 }
 

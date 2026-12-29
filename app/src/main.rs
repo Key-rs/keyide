@@ -1,4 +1,5 @@
 #![cfg_attr(test, allow(dead_code, unused_imports))]
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod app;
 mod plugins;
@@ -164,9 +165,12 @@ mod workspace_session;
 use gpui_kit::application;
 
 fn main() {
+    if let Err(error) = keyide_platform::installed_data::prepare() {
+        keyide_platform::installed_data::show_error(&error);
+        std::process::exit(1);
+    }
     keyide_platform::debug_log::startup();
-    // 首个 CLI 参数作为初始文件夹；不传时由 app::launch 依次回退 env / 上次文件夹 / 当前目录。
-    let cli_folder = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+    let first_arg = std::env::args_os().nth(1);
     // 竖条图标不再走组件的 Lucide 资产目录：它们是从 IDE 安装包逐字节提取的 SVG，
     // 由 `src/plugins/` 的四个内置单元直接 `include_bytes!` 内嵌（出处见
     // `tools/extract-platform-icons.py`）。组件默认资产只剩 workspace 状态条那枚
@@ -174,7 +178,7 @@ fn main() {
     application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
-            app::launch(cx, cli_folder);
+            app::launch(cx, first_arg);
             app::open_startup_windows(cx);
         });
 }

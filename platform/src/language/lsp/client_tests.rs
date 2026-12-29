@@ -111,6 +111,18 @@ fn initialize_negotiates_capabilities_and_flushes_buffered_documents() {
         1,
         "fn main() {}\n",
     ));
+    h.client.change_document(DocumentSnapshot::new(
+        path.clone(),
+        "rust",
+        3,
+        "fn latest() {}\n",
+    ));
+    h.client.open_document(DocumentSnapshot::new(
+        path.clone(),
+        "rust",
+        2,
+        "fn outdated() {}\n",
+    ));
     assert_eq!(h.client.state(), LanguageState::Starting);
     assert!(!h.service.capabilities().hover);
 
@@ -167,8 +179,8 @@ fn initialize_negotiates_capabilities_and_flushes_buffered_documents() {
     let did_open = &after[1]["params"]["textDocument"];
     assert_eq!(did_open["uri"], path_to_file_uri(&path).unwrap());
     assert_eq!(did_open["languageId"], "rust");
-    assert_eq!(did_open["version"], 1);
-    assert_eq!(did_open["text"], "fn main() {}\n");
+    assert_eq!(did_open["version"], 3);
+    assert_eq!(did_open["text"], "fn latest() {}\n");
 
     assert_eq!(
         block_on(h.events.next()),
@@ -216,9 +228,22 @@ fn document_change_and_close_send_full_sync_and_clear_diagnostics() {
     assert_eq!(h.service.diagnostic_snapshot(&path).len(), 1);
     assert!(matches!(
         block_on(h.events.next()),
-        Some(LanguageEvent::Diagnostics { ref diagnostics, .. }) if diagnostics.len() == 1
+        Some(LanguageEvent::Diagnostics { version: Some(2), ref diagnostics, .. })
+            if diagnostics.len() == 1
     ));
 
+    for version in [1, 3] {
+        h.client.handle_incoming(json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/publishDiagnostics",
+            "params": {
+                "uri": path_to_file_uri(&path).unwrap(),
+                "version": version,
+                "diagnostics": [],
+            },
+        }));
+        assert_eq!(h.service.diagnostic_snapshot(&path)[0].message, "unused");
+    }
     h.service.close_document(&path);
     let close = next_outgoing(&h.outgoing);
     assert_eq!(close["method"], "textDocument/didClose");
@@ -231,6 +256,46 @@ fn document_change_and_close_send_full_sync_and_clear_diagnostics() {
             diagnostics: vec![],
         })
     );
+}
+
+#[test]
+fn document_versions_only_advance_until_close_and_reopen() {
+    let path = std::env::temp_dir().join("keyide-lsp-version.rs");
+    let h = harness("rust", None);
+    h.client.start_initialize();
+    initialize(&h, all_caps());
+    drain(&h.outgoing);
+
+    let snapshot = |version, text| DocumentSnapshot::new(&path, "rust", version, text);
+    h.service.open_document(snapshot(10, "let a = 1;"));
+    assert_eq!(
+        next_outgoing(&h.outgoing)["params"]["textDocument"]["version"],
+        10
+    );
+    h.service.change_document(snapshot(10, "let a = 1;"));
+    h.service.open_document(snapshot(10, "let a = 1;"));
+    h.service.change_document(snapshot(9, "let a = 0;"));
+    assert!(drain(&h.outgoing).is_empty());
+
+    // Edits can advance the platform version without a change in the final text.
+    h.service.change_document(snapshot(12, "let a = 1;"));
+    let change = next_outgoing(&h.outgoing);
+    assert_eq!(change["method"], "textDocument/didChange");
+    assert_eq!(change["params"]["textDocument"]["version"], 12);
+
+    h.service.close_document(&path);
+    assert_eq!(
+        next_outgoing(&h.outgoing)["method"],
+        "textDocument/didClose"
+    );
+    h.service
+        .change_document(snapshot(13, "late edit to the closed document"));
+    assert!(drain(&h.outgoing).is_empty());
+    h.service.open_document(snapshot(1, "reopened"));
+    let reopened = next_outgoing(&h.outgoing);
+    assert_eq!(reopened["method"], "textDocument/didOpen");
+    assert_eq!(reopened["params"]["textDocument"]["version"], 1);
+    assert_eq!(reopened["params"]["textDocument"]["text"], "reopened");
 }
 
 #[test]
@@ -663,6 +728,87 @@ fn workspace_symbols_round_trip_into_neutral_locations() {
 }
 
 #[test]
+fn unversioned_rename_uses_open_target_versions_from_request_dispatch() {
+    let root = std::env::temp_dir().join("keyide-lsp-rename-version");
+    let source = root.join("source.rs");
+    let target = root.join("open.rs");
+    let closed = root.join("closed.rs");
+    let h = harness("rust", None);
+    h.client.start_initialize();
+    initialize(&h, all_caps());
+    h.service
+        .open_document(DocumentSnapshot::new(&target, "rust", 4, "old"));
+    drain(&h.outgoing);
+
+    let rename = h.service.rename(&source, LineColumn::new(0, 0), "new");
+    let request = next_outgoing(&h.outgoing);
+    h.service
+        .change_document(DocumentSnapshot::new(&target, "rust", 5, "newer text"));
+    h.service
+        .open_document(DocumentSnapshot::new(&closed, "rust", 1, "newly opened"));
+    let edit = json!({
+        "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 3}},
+        "newText": "new",
+    });
+    let open_uri = path_to_file_uri(&target).unwrap();
+    let closed_uri = path_to_file_uri(&closed).unwrap();
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "result": {"changes": {open_uri: [edit], closed_uri: [edit]}},
+    }));
+
+    let edit = block_on(rename).unwrap();
+    for (path, version) in [(&target, Some(4)), (&closed, None)] {
+        let file = edit.changes.iter().find(|file| &file.path == path).unwrap();
+        assert_eq!(file.version, version);
+        assert!(!file.disk_base);
+    }
+}
+
+#[test]
+fn rename_rejects_the_whole_edit_for_unsupported_resource_ops_or_target_uris() {
+    let path = std::env::temp_dir().join("keyide-lsp-rename.rs");
+    let uri = path_to_file_uri(&path).unwrap();
+    let h = harness("rust", None);
+    h.client.start_initialize();
+    initialize(&h, all_caps());
+    drain(&h.outgoing);
+
+    let range = json!({
+        "start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 3},
+    });
+    for (unsupported, expected) in [
+        (json!({"kind": "delete", "uri": uri}), "delete"),
+        (
+            json!({
+                "textDocument": {"uri": "untitled:other", "version": 3},
+                "edits": [{"range": range, "newText": "name"}],
+            }),
+            "untitled:other",
+        ),
+    ] {
+        let result = h.service.rename(&path, LineColumn::new(0, 0), "name");
+        let request = next_outgoing(&h.outgoing);
+        h.client.handle_incoming(json!({
+            "jsonrpc": "2.0",
+            "id": request["id"],
+            "result": {"documentChanges": [
+                {
+                    "textDocument": {"uri": uri, "version": 2},
+                    "edits": [{"range": range, "newText": "name"}],
+                },
+                unsupported,
+            ]},
+        }));
+        assert!(matches!(
+            block_on(result),
+            Err(LanguageError::WorkspaceEditRejected(reason)) if reason.contains(expected)
+        ));
+    }
+}
+
+#[test]
 fn extended_lsp_requests_round_trip_into_neutral_types() {
     let root = std::env::temp_dir().join("keyide-lsp-extended");
     let path = root.join("main.rs");
@@ -704,38 +850,48 @@ fn extended_lsp_requests_round_trip_into_neutral_types() {
     h.client.handle_incoming(json!({
         "jsonrpc": "2.0",
         "id": request["id"],
-        "result": {
-            "changes": {
-                uri: [
-                    {
-                        "range": {
-                            "start": {"line": 1, "character": 4},
-                            "end": {"line": 1, "character": 7},
-                        },
-                        "newText": "renamed_symbol",
-                    },
-                    {
-                        "range": {
-                            "start": {"line": 2, "character": 0},
-                            "end": {"line": 2, "character": 3},
-                        },
-                        "newText": "renamed_symbol",
-                    },
-                ],
-                target_uri: [{
-                    "range": {
-                        "start": {"line": 0, "character": 0},
-                        "end": {"line": 0, "character": 3},
-                    },
-                    "newText": "renamed_symbol",
-                }],
-            }
-        },
+       "result": {
+           "documentChanges": [
+               {
+                   "textDocument": {"uri": uri, "version": 11},
+                   "edits": [
+                       {
+                           "range": {
+                               "start": {"line": 1, "character": 4},
+                               "end": {"line": 1, "character": 7},
+                           },
+                           "newText": "renamed_symbol",
+                       },
+                       {
+                           "range": {
+                               "start": {"line": 2, "character": 0},
+                               "end": {"line": 2, "character": 3},
+                           },
+                           "newText": "renamed_symbol",
+                       },
+                   ],
+               },
+               {
+                   "textDocument": {"uri": target_uri, "version": 4},
+                   "edits": [{
+                       "range": {
+                           "start": {"line": 0, "character": 0},
+                           "end": {"line": 0, "character": 3},
+                       },
+                       "newText": "renamed_symbol",
+                   }],
+               },
+           ],
+       },
     }));
     let edit = block_on(rename).expect("rename");
     assert_eq!(edit.changes.len(), 2);
     assert_eq!(edit.edits_for(&path).len(), 2);
     assert_eq!(edit.edits_for(&target)[0].new_text, "renamed_symbol");
+    for (path, version) in [(&path, 11), (&target, 4)] {
+        let file = edit.changes.iter().find(|file| &file.path == path).unwrap();
+        assert_eq!(file.version, Some(version));
+    }
 
     // documentHighlight
     let highlights = h.service.document_highlights(&path, LineColumn::new(1, 4));

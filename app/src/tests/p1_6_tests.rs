@@ -40,7 +40,7 @@ fn product_diagnostic_bundle_includes_layout_extensions_settings_errors_and_cras
             .logs()
             .error_with_fields("index", "最近索引错误", [("path", "src/main.rs")]);
     let reporter = CrashReporter::new(
-        temp.config_dir().join("crashes"),
+        application.crash_reports_dir(),
         &application.logs(),
         &application.notifications(),
         "keyide",
@@ -49,7 +49,7 @@ fn product_diagnostic_bundle_includes_layout_extensions_settings_errors_and_cras
         .report("索引线程崩溃", Some("src/main.rs:1:1".to_string()))
         .expect("写崩溃报告");
     assert_eq!(crash.component, "keyide");
-    assert!(temp.base_dir().join("config/crashes").exists());
+    assert!(temp.config_dir().join("log/crashes").exists());
 
     let bundle = cx.update(|cx| crate::app::diagnostic_bundle(cx).expect("产品诊断包"));
     assert_eq!(bundle.schema_version, DIAGNOSTIC_BUNDLE_SCHEMA_VERSION);

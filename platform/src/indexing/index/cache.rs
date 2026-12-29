@@ -1,8 +1,10 @@
 //! 索引磁盘缓存：带 schema 版本信封的原子读写、校验与清理。
 
 use std::fmt;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use keyide_base::atomic_file::atomic_write;
 use serde::{Deserialize, Serialize};
 
 use super::model::{FileIndexEntry, IndexSnapshot, SymbolIndexEntry, TextIndexEntry};
@@ -211,25 +213,10 @@ impl CacheManager {
             path: self.dir.clone(),
             message: format!("创建目录失败: {err}"),
         })?;
-        let temp = self.dir.join(format!("{INDEX_CACHE_FILE}.tmp"));
-        std::fs::write(&temp, json).map_err(|err| {
-            let cleanup = match std::fs::remove_file(&temp) {
-                Ok(()) => String::new(),
-                Err(cleanup) if cleanup.kind() == std::io::ErrorKind::NotFound => String::new(),
-                Err(cleanup) => format!("；清理临时文件失败: {cleanup}"),
-            };
-            CacheError::Io {
-                path: temp.clone(),
-                message: format!("写入临时文件失败: {err}{cleanup}"),
-            }
-        })?;
-        match std::fs::rename(&temp, &path) {
-            Ok(()) => Ok(()),
-            Err(err) => Err(CacheError::Io {
-                path,
-                message: format!("替换目标失败，新内容留在 {}: {err}", temp.display()),
-            }),
-        }
+        atomic_write(&path, |file| file.write_all(json.as_bytes())).map_err(|err| CacheError::Io {
+            path: path.clone(),
+            message: format!("原子写入索引缓存失败: {err}"),
+        })
     }
 
     /// 删除缓存文件；不存在返回 `Ok(false)`。

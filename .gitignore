@@ -5,6 +5,7 @@
 # 构建产物与缓存。本工程曾是 programs/ 的子目录，靠父仓库的 **/target/ 一类规则兜底；
 # 迁成独立仓库后父规则不再覆盖这里，故自带一份。
 /target/
+/dist/
 /.idea/
 __pycache__/
 *.pyc

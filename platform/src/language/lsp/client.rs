@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use futures::channel::{mpsc, oneshot};
 use serde_json::{Value, json};
 
-use crate::language::lsp::convert::path_to_file_uri;
+use crate::language::lsp::convert::{file_uri_to_path, path_to_file_uri};
 use crate::language::lsp::documents::DocumentState;
 use crate::language::types::{
     LanguageCapabilities, LanguageClientInfo, LanguageError, LanguageEvent, LanguageEventStream,
@@ -361,6 +361,27 @@ impl LspClient {
 
     pub(crate) fn request_value(&self, method: &str, params: Value) -> LanguageFuture<Value> {
         self.send_request(method, params)
+    }
+
+    pub(super) fn request_workspace_edit(
+        &self,
+        method: &str,
+        params: Value,
+    ) -> (LanguageFuture<Value>, HashMap<PathBuf, i64>) {
+        // Snapshot the versions in the same critical section as enqueueing the
+        // request. Notifications after this point must not affect its base.
+        let documents = self.inner.documents.lock().expect("documents lock");
+        let request = self.send_request(method, params);
+        let versions = documents
+            .iter()
+            .filter(|(_, document)| document.opened)
+            .filter_map(|(path, document)| {
+                let uri = path_to_file_uri(path)?;
+                let path = file_uri_to_path(&uri)?;
+                Some((path, document.snapshot.version))
+            })
+            .collect();
+        (request, versions)
     }
 }
 

@@ -78,7 +78,9 @@ fn active_task_shows_progress_and_cancel_button_cancels_it(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-fn the_status_bar_fills_both_slots_at_the_measured_height(cx: &mut TestAppContext) {
+fn the_status_bar_keeps_left_content_centered_without_language_specific_product_items(
+    cx: &mut TestAppContext,
+) {
     cx.update(crate::app::init);
     let handle: gpui_kit::AnyWindowHandle = cx
         .open_window(size(px(900.), px(300.)), |window, cx| {
@@ -89,27 +91,14 @@ fn the_status_bar_fills_both_slots_at_the_measured_height(cx: &mut TestAppContex
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         let left = window.find("status-bar-left").bounds();
-        let right = window.find("status-bar-cargo-check").bounds();
-        let status_icon = window.find("status-bar-status-icon").bounds();
-        assert_eq!(f32::from(status_icon.size.width), 16.);
-        assert_eq!(f32::from(status_icon.size.height), 16.);
-        // 状态栏高 32 贴窗口底（y=268..300），左右内容在条内垂直居中。
-        let center = |bounds: gpui_kit::Bounds<gpui_kit::Pixels>| {
-            f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.
-        };
-        assert!(center(left) > 283. && center(left) < 285., "左侧内容居中");
-        assert!(center(right) > 283. && center(right) < 285., "右侧内容居中");
+        // 状态栏高 32 贴窗口底（y=268..300），左侧内容在条内垂直居中。
+        let center = f32::from(left.origin.y) + f32::from(left.size.height) / 2.;
+        assert!(center > 283. && center < 285., "左侧内容居中");
         assert!(f32::from(left.origin.y) >= 268.);
-        assert!(f32::from(right.origin.y) >= 268.);
-        assert_eq!(
-            window.find("status-bar-cargo-check").label(),
-            Some("Cargo Check")
-        );
         assert_eq!(window.find("status-bar-left").label(), Some("keyide"));
-        // 右侧齿轮+文字+预留 16px 槽位与右缘保持 20px 总留白（8 栏内距 + 12 item 右距）。
         assert!(
-            (f32::from(right.origin.x + right.size.width) - (900. - 8.)).abs() <= 1.,
-            "右侧 item 应贴状态栏右内距"
+            window.try_find("status-bar-cargo-check").is_none(),
+            "语言专属状态栏项不再由产品外壳硬编码"
         );
     })
     .unwrap();
@@ -152,16 +141,16 @@ fn status_bar_shows_editor_position_line_ending_encoding_and_indent(cx: &mut Tes
         assert_eq!(window.find("status-bar-encoding").label(), Some("UTF-8"));
         assert_eq!(window.find("status-bar-indent").label(), Some("4 个空格"));
         assert!(window.try_find("status-bar-build").is_none());
-        // 编辑器信息在右侧产品项之前；右端产品项仍贴状态栏右内距。
+        // 编辑器信息占据右侧，最右项仍贴状态栏右内距。
         let position = window.find("status-bar-position").bounds();
-        let cargo = window.find("status-bar-cargo-check").bounds();
+        let indent = window.find("status-bar-indent").bounds();
         assert!(
-            position.right() <= cargo.origin.x,
-            "编辑器信息应在产品项左侧"
+            position.right() <= indent.origin.x,
+            "行号列信息应在缩进信息左侧"
         );
         assert!(
-            (f32::from(cargo.origin.x + cargo.size.width) - (900. - 8.)).abs() <= 1.,
-            "右端产品项仍贴状态栏右内距"
+            (f32::from(indent.origin.x + indent.size.width) - (900. - 8.)).abs() <= 1.,
+            "右端编辑器信息项仍贴状态栏右内距"
         );
     })
     .unwrap();
@@ -408,7 +397,6 @@ fn status_bar_items_dispatch_real_toolwindow_and_build_actions(cx: &mut TestAppC
         window.click("status-bar-build", cx);
         window.click("status-bar-position", cx);
         window.click("status-bar-encoding", cx);
-        window.click("status-bar-cargo-check", cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -423,8 +411,8 @@ fn status_bar_items_dispatch_real_toolwindow_and_build_actions(cx: &mut TestAppC
         .filter(|entry| entry.as_str() == "focus:build")
         .count();
     assert_eq!(
-        build_focus, 2,
-        "构建状态与 Cargo Check 都走真实 FocusToolWindow(build)：{entries:?}"
+        build_focus, 1,
+        "构建状态走真实 FocusToolWindow(build)，产品外壳没有 Cargo Check 快捷项：{entries:?}"
     );
     assert!(
         entries

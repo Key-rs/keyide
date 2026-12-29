@@ -191,8 +191,8 @@ impl keyide_ui::api::editor::session::EditorHost for RootEditorHost {
         crate::workspace_runtime::active_project(cx)
     }
 
-    fn activate_language(&self, cx: &mut App, language_id: &str) {
-        crate::extension_host_runtime::activate_for_language(cx, language_id);
+    fn activate_language(&self, cx: &mut App, project: Option<&Project>, language_id: &str) {
+        crate::extension_host_runtime::activate_for_language(cx, project, language_id);
     }
 
     fn ensure_language_service(
@@ -1012,6 +1012,15 @@ impl keyide_ui::api::workbench::ide_frame::FrameHost for RootFrameHost {
             FrameAction::RenameSymbol => {
                 if let Some(editor) = session.map(|session| session.editor()) {
                     editor.update(cx, |session, cx| session.begin_rename(window, cx));
+                }
+            }
+            FrameAction::UndoWorkspaceEdit => {
+                if let Some(editor) = session.map(|session| session.editor()) {
+                    let result =
+                        editor.update(cx, |session, cx| session.undo_workspace_edit(window, cx));
+                    if let Err(message) = result {
+                        self.notify_workspace_warning(window, cx, message);
+                    }
                 }
             }
             FrameAction::ShowParameterInfo => {

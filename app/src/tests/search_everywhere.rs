@@ -59,7 +59,7 @@ mod tests {
         std::fs::create_dir_all(root.join("src")).expect("建工程目录");
         std::fs::write(
             root.join("src/main.rs"),
-            "fn alpha_symbol() {\n    let needle_token = 1;\n}\n",
+            "fn alpha_symbol() {\n    let needle_token = 1;\n}\n\nstruct Widget {}\n",
         )
         .expect("写 Rust 源码");
         std::fs::write(root.join("notes.txt"), "solo_word in notes\n").expect("写文本");
@@ -203,6 +203,101 @@ mod tests {
             SearchAction::Command("Fake.PluginAction".into())
         );
 
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[gpui_kit::test]
+    fn search_everywhere_tabs_restrict_and_classes_filter_symbol_kinds(cx: &mut TestAppContext) {
+        let (base, root) = temp_root("tabs");
+        let config = base.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入文件夹工程");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| {
+            crate::workspace_runtime::active_project(cx)
+                .expect("工程")
+                .clone()
+        });
+        let cancel = CancelToken::new();
+        cx.update(|cx| {
+            let host = ProductSearchHost::new(cx);
+            let classes = project.search().search_everywhere_in_tab(
+                "Widget",
+                &SearchScope::Project,
+                30,
+                &cancel,
+                &host,
+                Some("classes"),
+                false,
+            );
+            assert!(
+                classes
+                    .groups
+                    .iter()
+                    .all(|group| group.contributor_id == "symbols"),
+                "Classes tab must only run the symbol contributor: {classes:?}"
+            );
+            assert!(
+                classes
+                    .groups
+                    .iter()
+                    .flat_map(|group| group.results.iter())
+                    .any(|result| result.title == "Widget"
+                        && result.symbol_kind
+                            == Some(keyide_platform::language::OutlineKind::Struct)),
+                "Classes tab keeps class-like symbol kinds: {classes:?}"
+            );
+
+            let files = project.search().search_everywhere_in_tab(
+                "main",
+                &SearchScope::Project,
+                30,
+                &cancel,
+                &host,
+                Some("files"),
+                false,
+            );
+            assert!(
+                files
+                    .groups
+                    .iter()
+                    .all(|group| group.contributor_id == "files"),
+                "Files tab must only run the file contributor: {files:?}"
+            );
+
+            let text = project.search().search_everywhere_in_tab(
+                "solo_word",
+                &SearchScope::Project,
+                30,
+                &cancel,
+                &host,
+                Some("text"),
+                false,
+            );
+            assert!(
+                text.groups
+                    .iter()
+                    .all(|group| group.contributor_id == "text"),
+                "Text tab must only run the text contributor: {text:?}"
+            );
+
+            let actions = project.search().search_everywhere_in_tab(
+                "终端",
+                &SearchScope::Project,
+                30,
+                &cancel,
+                &host,
+                Some("actions"),
+                false,
+            );
+            assert!(
+                actions.groups.iter().all(|group| {
+                    group.contributor_id == "actions" || group.contributor_id == "settings"
+                }),
+                "Actions tab combines actions and settings: {actions:?}"
+            );
+        });
         std::fs::remove_dir_all(&base).ok();
     }
 }

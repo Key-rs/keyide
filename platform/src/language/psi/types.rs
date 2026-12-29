@@ -4,6 +4,7 @@
 //! 平台不依赖 tree-sitter/lsp-types/GPUI；语言相关节点 kind、符号、诊断由静态受信
 //! `PsiLanguageProvider` 贡献，消费者只读写这些中性 DTO。
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -195,6 +196,8 @@ pub struct PsiTextEdit {
 pub struct PsiRenamePlan {
     pub target: PsiTarget,
     pub edits: Vec<PsiTextEdit>,
+    /// Exact text used to determine byte ranges for every edited file.
+    pub expected_text: BTreeMap<PathBuf, String>,
     /// 当前只基于本地缓存/引用解析，不含跨文件完整搜索时为 true。
     pub is_local_only: bool,
 }

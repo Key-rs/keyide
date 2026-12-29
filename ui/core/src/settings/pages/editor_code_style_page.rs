@@ -16,7 +16,7 @@ use crate::design::{Settings, current_header};
 use keyide_platform::regex_support::Regex;
 use keyide_platform::serde::{Deserialize, Serialize};
 use keyide_platform::serde_json::{Value, from_value, json};
-use keyide_platform::settings::{SettingScope, SettingsService};
+use keyide_platform::settings::{SettingScope, SettingsService, SettingsSubscription};
 
 use super::form::elem_id;
 use super::owned_page::{OwnedPage, OwnedPageState};
@@ -34,6 +34,7 @@ const DEFAULT_NAME: &str = "Default";
 const APPLICATION: SettingScope = SettingScope::Application;
 const PROJECT: SettingScope = SettingScope::Project;
 const MAX_COLUMN: u16 = 1000;
+pub(crate) const DEFAULT_RIGHT_MARGIN: u16 = 120;
 const WIDTH: f32 = 596.;
 const HEIGHT: f32 = 540.;
 const SCHEME_X: f32 = 51.;
@@ -96,7 +97,7 @@ impl Default for Options {
             formatter_tags_accept_regexp: false,
             autodetect_indents: true,
             line_separator: None,
-            right_margin: 120,
+            right_margin: DEFAULT_RIGHT_MARGIN,
             visual_guides: Vec::new(),
             wrap_when_typing_reaches_right_margin: false,
         }
@@ -307,6 +308,51 @@ impl Saved {
             .map(|(scheme, options)| (scheme.clone(), Draft::from(options.clone())))
             .collect()
     }
+}
+
+fn setting_field(key: &str) -> Option<&str> {
+    key.strip_prefix(PREFIX)?.strip_prefix('.')
+}
+
+pub(crate) fn affects_editor_columns(key: &str) -> bool {
+    matches!(
+        setting_field(key),
+        Some(DEFAULT_SCHEME | PROJECT_SCHEME | IDE_SCHEMES | CONFIG)
+    )
+}
+
+/// Load the same saved scheme as the settings page, then keep the workbench
+/// up to date from this project's store, not the shared bus's event payload.
+pub(crate) fn observe_editor_columns(
+    service: &SettingsService,
+    has_project: bool,
+    update: impl Fn(u16, Vec<u16>) + 'static,
+) -> Result<SettingsSubscription, String> {
+    let keys = raw_keys();
+    keys.register(Some(service))?;
+    let scoped = service.clone();
+    let update = move || {
+        let mut saved = Saved::load(&keys, Some(&scoped));
+        let scheme = saved.selected(has_project);
+        let options = saved
+            .schemes
+            .remove(&scheme)
+            .expect("selected scheme exists");
+        update(options.right_margin, options.visual_guides);
+    };
+    update();
+    // Application and project services share a bus. Project events can
+    // concern another window, so resolution always uses our scoped store.
+    Ok(service.subscribe(move |event| {
+        let scope = match setting_field(&event.key) {
+            Some(DEFAULT_SCHEME | IDE_SCHEMES) => APPLICATION,
+            Some(PROJECT_SCHEME | CONFIG) if has_project => PROJECT,
+            _ => return,
+        };
+        if event.scope == scope {
+            update();
+        }
+    }))
 }
 
 fn column_error(text: &str) -> String {

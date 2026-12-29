@@ -208,6 +208,190 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn rust_server_requires_an_active_rust_project_facet(cx: &mut TestAppContext) {
+        use keyide_platform::language::LanguageDescriptor;
+        use keyide_platform::vfs::FileType;
+
+        for has_manifest in [false, true] {
+            let base = temp_root(if has_manifest {
+                "rust-facet-manifest"
+            } else {
+                "rust-facet-plain"
+            });
+            let root = base.join("project");
+            let config = base.join("config");
+            std::fs::create_dir_all(root.join("src")).expect("建工程目录");
+            std::fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("写 main.rs");
+            if has_manifest {
+                std::fs::write(
+                    root.join("Cargo.toml"),
+                    "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+                )
+                .expect("写 Cargo.toml");
+            }
+            cx.update(|cx| {
+                crate::app::launch_in(
+                    cx,
+                    crate::app::Startup::Restore {
+                        cli_folder: Some(root.clone()),
+                        env_folder: None,
+                    },
+                    config,
+                    &[],
+                )
+            });
+            cx.run_until_parked();
+            let project = cx.update(|cx| {
+                crate::workspace_runtime::active_project(cx)
+                    .expect("工程")
+                    .clone()
+            });
+            assert_eq!(
+                project.facets().has_kind("rust"),
+                has_manifest,
+                "只有存在 Cargo 标记时才激活 Rust Facet"
+            );
+            let editor = cx.update(|cx| crate::workspace_session::editor(cx).expect("编辑器"));
+            let runtime = cx.update(|cx| {
+                cx.new(|cx| LanguageRuntime::new_with_options(product_options(), editor, true, cx))
+            });
+            cx.update(|cx| {
+                runtime.update(cx, |runtime, cx| {
+                    runtime.open_project(Some(root.clone()), &project, cx);
+                });
+            });
+            let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::new("rust")])
+                .with_syntax("rust")
+                .with_server(
+                    LanguageServerConfig::new("keyide-missing-rust-lsp").requiring_facet("rust"),
+                );
+            let restricted = cx.update(|cx| {
+                runtime.update(cx, |runtime, cx| runtime.ensure_server(&descriptor, cx))
+            });
+            assert!(matches!(restricted, Ok(None)));
+            cx.update(|_| project.set_trusted(true).unwrap());
+
+            let result = cx.update(|cx| {
+                runtime.update(cx, |runtime, cx| runtime.ensure_server(&descriptor, cx))
+            });
+            if has_manifest {
+                assert!(
+                    result.is_err(),
+                    "Rust Facet 激活后才应尝试启动 rust-analyzer"
+                );
+                assert!(
+                    cx.read(|cx| runtime.read(cx).server_health("rust"))
+                        .is_some(),
+                    "启动尝试应留下健康快照"
+                );
+            } else {
+                assert!(
+                    matches!(result, Ok(None)),
+                    "未激活 Rust Facet 时不得启动服务器，实际返回 Err 或服务"
+                );
+                assert!(
+                    cx.read(|cx| runtime.read(cx).server_health("rust"))
+                        .is_none(),
+                    "未激活 Rust Facet 时不应创建服务器槽位"
+                );
+            }
+            std::fs::remove_dir_all(&base).ok();
+        }
+    }
+
+    #[gpui_kit::test]
+    fn removing_rust_marker_stops_facet_gated_server(cx: &mut TestAppContext) {
+        use keyide_platform::language::{LanguageDescriptor, LanguageService};
+        use keyide_platform::vfs::FileType;
+
+        struct DummyService;
+        impl LanguageService for DummyService {}
+
+        let base = temp_root("rust-facet-stop");
+        let root = base.join("project");
+        let config = base.join("config");
+        std::fs::create_dir_all(root.join("src")).expect("建工程目录");
+        std::fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("写 main.rs");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+        )
+        .expect("写 Cargo.toml");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入文件夹工程");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| {
+            crate::workspace_runtime::active_project(cx)
+                .expect("工程")
+                .clone()
+        });
+        let editor = cx.update(|cx| crate::workspace_session::editor(cx).expect("编辑器"));
+        let runtime = cx.update(|cx| {
+            cx.new(|cx| LanguageRuntime::new_with_options(product_options(), editor, true, cx))
+        });
+        cx.update(|cx| {
+            runtime.update(cx, |runtime, cx| {
+                runtime.open_project(Some(root.clone()), &project, cx);
+            });
+        });
+        let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::new("rust")])
+            .with_syntax("rust")
+            .with_server(
+                LanguageServerConfig::new("keyide-missing-rust-lsp").requiring_facet("rust"),
+            );
+        cx.update(|cx| {
+            runtime.update(cx, |runtime, _| {
+                runtime.install_test_server_for_descriptor(
+                    &descriptor,
+                    "rust",
+                    Arc::new(DummyService),
+                );
+            });
+        });
+        cx.read(|cx| {
+            assert_eq!(
+                runtime.read(cx).server_state("rust"),
+                Some(LanguageState::Starting)
+            );
+        });
+
+        project
+            .vfs()
+            .delete(&root.join("Cargo.toml"))
+            .expect("删除 Cargo.toml");
+        cx.run_until_parked();
+        assert!(
+            !project.facets().has_kind("rust"),
+            "VFS 删除标记后应重新识别工程 Facet"
+        );
+        cx.read(|cx| {
+            assert!(
+                runtime.read(cx).server_state("rust").is_none(),
+                "工程特性停用后服务器槽位必须停止并移除"
+            );
+        });
+
+        project
+            .vfs()
+            .create_file(
+                &root.join("Cargo.toml"),
+                "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+            )
+            .expect("恢复 Cargo.toml");
+        cx.run_until_parked();
+        assert!(project.facets().has_kind("rust"));
+        cx.read(|cx| {
+            let runtime = runtime.read(cx);
+            assert!(
+                runtime.server_health("rust").is_some(),
+                "Facet 恢复后应重新评估服务器启动"
+            );
+        });
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[gpui_kit::test]
     fn server_settings_override_command_layers_and_disable_launch(cx: &mut TestAppContext) {
         let base = temp_root("config-override");
         let root = base.join("project");
@@ -1032,11 +1216,35 @@ mod tests {
 
     #[gpui_kit::test]
     fn json_schema_mapping_validates_opened_document_and_reloads_settings(cx: &mut TestAppContext) {
+        assert_schema_mapping_updates_diagnostics(
+            cx,
+            "json",
+            "{\"name\": 1}\n",
+            "{\"name\": \"alice\"}\n",
+        );
+    }
+
+    #[gpui_kit::test]
+    fn yaml_schema_mapping_validates_opened_document_and_reloads_settings(cx: &mut TestAppContext) {
+        assert_schema_mapping_updates_diagnostics(
+            cx,
+            "yml",
+            "# config\nname: 1\n",
+            "# config\nname: alice\n",
+        );
+    }
+
+    fn assert_schema_mapping_updates_diagnostics(
+        cx: &mut TestAppContext,
+        extension: &str,
+        invalid: &str,
+        valid: &str,
+    ) {
         use keyide_platform::serde_json::json;
         use keyide_platform::settings::SettingScope;
         use std::time::Duration;
 
-        let root = temp_root("json-schema-runtime");
+        let root = temp_root(&format!("{extension}-schema-runtime"));
         let config = root.join("config");
         std::fs::create_dir_all(root.join("schemas")).expect("schema dir");
         std::fs::create_dir_all(root.join("data")).expect("data dir");
@@ -1050,8 +1258,9 @@ mod tests {
             r#"{"type":"object","required":["name","age"],"properties":{"name":{"type":"string"},"age":{"type":"integer"}}}"#,
         )
         .expect("strict schema");
-        let document = root.join("data").join("user.json");
-        std::fs::write(&document, "{\"name\": 1}\n").expect("document");
+        let relative = format!("data/user.{extension}");
+        let document = root.join(&relative);
+        std::fs::write(&document, invalid).expect("document");
         cx.update(|cx| {
             crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
         });
@@ -1062,7 +1271,7 @@ mod tests {
             "schema_path": "schemas/user.json",
             "schema_version": "SCHEMA_7",
             "application_defined": false,
-            "patterns": [{"path": "data/user.json", "kind": "File"}]
+            "patterns": [{"path": relative, "kind": "File"}]
         }]);
         let application = project.application().clone();
         // 模拟应用启动注册：schema::register_schema 已在 init 中注册该键。
@@ -1078,35 +1287,42 @@ mod tests {
             editor.update(cx, |session, cx| {
                 session
                     .open_file(&document, &project.vfs(), window, cx)
-                    .expect("打开 JSON");
+                    .expect("打开待校验文件");
             });
         })
         .expect("窗口更新");
+        let schema_diagnostics = |cx: &gpui_kit::App| {
+            editor
+                .read(cx)
+                .diagnostics_for_path(&document)
+                .into_iter()
+                .filter(|diagnostic| {
+                    diagnostic.source.as_deref()
+                        == Some(keyide_platform::language::JSON_SCHEMA_DIAGNOSTIC_SOURCE)
+                })
+                .collect::<Vec<_>>()
+        };
         cx.run_until_parked();
         cx.read(|cx| {
-            let diagnostics = editor.read(cx).diagnostics_for_path(&document);
+            let diagnostics = schema_diagnostics(cx);
             assert_eq!(diagnostics.len(), 1, "实际诊断: {diagnostics:?}");
             assert_eq!(diagnostics[0].code.as_deref(), Some("type"));
             assert!(diagnostics[0].message.contains("string"));
-            assert_eq!(
-                diagnostics[0].source.as_deref(),
-                Some(keyide_platform::language::JSON_SCHEMA_DIAGNOSTIC_SOURCE)
-            );
+            if extension == "yml" {
+                assert_eq!(diagnostics[0].range.start, LineColumn::new(1, 6));
+            }
         });
 
         // 编辑文档后 pull diagnostics 自动刷新。
         project
             .documents()
-            .set_text(&document, "{\"name\": \"alice\"}\n")
+            .set_text(&document, valid)
             .expect("写回文档");
         cx.run_until_parked();
         cx.executor().advance_clock(Duration::from_millis(250));
         cx.run_until_parked();
         cx.read(|cx| {
-            assert!(
-                editor.read(cx).diagnostics_for_path(&document).is_empty(),
-                "文档修改后应重新校验"
-            );
+            assert!(schema_diagnostics(cx).is_empty(), "文档修改后应重新校验");
         });
 
         // Apply 新映射后 reload_settings 重装内置服务并刷新打开文档。
@@ -1115,7 +1331,7 @@ mod tests {
             "schema_path": "schemas/strict-user.json",
             "schema_version": "SCHEMA_7",
             "application_defined": false,
-            "patterns": [{"path": "data/user.json", "kind": "File"}]
+            "patterns": [{"path": relative, "kind": "File"}]
         }]);
         project
             .settings_service()
@@ -1126,7 +1342,7 @@ mod tests {
         });
         cx.run_until_parked();
         cx.read(|cx| {
-            let diagnostics = editor.read(cx).diagnostics_for_path(&document);
+            let diagnostics = schema_diagnostics(cx);
             let messages: Vec<&str> = diagnostics
                 .iter()
                 .map(|diagnostic| diagnostic.message.as_str())
@@ -1151,7 +1367,7 @@ mod tests {
         });
         cx.run_until_parked();
         cx.read(|cx| {
-            assert!(editor.read(cx).diagnostics_for_path(&document).is_empty());
+            assert!(schema_diagnostics(cx).is_empty());
         });
         std::fs::remove_dir_all(root).ok();
     }
@@ -1175,6 +1391,9 @@ mod tests {
             keyide_platform::product_settings_key_prefix!("editor.grazi.suppressed");
         assert!(project.settings_service().is_registered(context_key));
         assert!(project.settings_service().is_registered(suppressed_key));
+        assert!(project.settings_service().is_registered(
+            keyide_platform::product_settings_key_prefix!("editor.spelling.application_words")
+        ));
         let editor = cx.update(|cx| crate::workspace_session::editor(cx).expect("编辑器会话"));
         let runtime = cx.update(|cx| crate::workspace_session::language(cx).expect("语言运行时"));
         let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();

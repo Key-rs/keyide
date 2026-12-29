@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use super::{Application, ProjectId, ProjectInner};
+use super::{Application, OPTIONS_DIR, ProjectId, ProjectInner, project_data_dir};
 use crate::bus::MessageBus;
 use crate::contribution::ContributionPipeline;
 use crate::disposer::Disposer;
@@ -30,7 +30,7 @@ pub(crate) struct ProjectInstallContext<'a> {
     pub(crate) application: &'a Application,
     pub(crate) name: &'a str,
     pub(crate) root: Option<&'a Path>,
-    pub(crate) state_dir: &'a Path,
+    pub(crate) id: ProjectId,
     pub(crate) services: &'a Rc<ServiceContainer>,
     pub(crate) bus: &'a MessageBus,
     pub(crate) settings_service: &'a SettingsService,
@@ -41,6 +41,10 @@ pub(crate) struct ProjectInstallContext<'a> {
 }
 
 impl ProjectInstallContext<'_> {
+    pub(crate) fn data_dir(&self, category: &str) -> PathBuf {
+        project_data_dir(self.application.config_dir(), category, self.id)
+    }
+
     /// 登记工程服务释放钩子；安装器按调用顺序收集，构建器统一按原 LIFO 语义落盘。
     pub(crate) fn on_dispose(&self, dispose: impl FnOnce() + 'static) {
         self.disposers.borrow_mut().push(Box::new(dispose));
@@ -96,6 +100,7 @@ impl PlatformServices {
         crate::file_types::install_application_services(application);
         crate::diff::external::install_application_services(application);
         crate::scan_policy::install_application_services(application);
+        crate::project_trust::install_application_services(application);
         crate::notifications::install_application_services(application);
         crate::logging::install_application_services(application);
         crate::keymap::install_application_services(application);
@@ -151,7 +156,11 @@ impl ProjectServicesBuilder {
             Rc::clone(&application.inner.services),
             Rc::clone(&disposer),
         ));
-        let settings = SettingsStore::new(state_dir.join("settings"));
+        services.register(crate::project_trust::ProjectTrust::new(
+            &application,
+            root.as_deref(),
+        ));
+        let settings = SettingsStore::new(state_dir.join(OPTIONS_DIR));
         let bus = MessageBus::new();
         let extensions = Rc::new(application.inner.extensions.fork_project());
         let settings_service = application
@@ -169,7 +178,7 @@ impl ProjectServicesBuilder {
                 application: &application,
                 name: &name,
                 root: root.as_deref(),
-                state_dir: &state_dir,
+                id,
                 services: &services,
                 bus: &bus,
                 settings_service: &settings_service,

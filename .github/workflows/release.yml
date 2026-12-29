@@ -1,0 +1,177 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_RELEASE_DEBUG: "0"
+  KEYIDE_UPDATE_SIGNING_KEY: ${{ secrets.KEYIDE_UPDATE_SIGNING_KEY }}
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis --no-progress -y
+          "${env:ProgramFiles(x86)}\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Build update signer
+        shell: pwsh
+        run: cargo build --locked -p keyide-update-sign
+
+      - name: Determine release metadata and public key
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ github.ref_name }}"
+          if (-not $tag.StartsWith('v')) { throw "Release tag must start with v: $tag" }
+          $version = $tag.Substring(1)
+          $appToml = Get-Content -LiteralPath app\Cargo.toml -Raw
+          $m = [regex]::Match($appToml, '(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"')
+          if (-not $m.Success) { throw "Cannot read version from app/Cargo.toml" }
+          $cargoVersion = $m.Groups[1].Value
+          if ($cargoVersion -ne $version) {
+            throw "Tag version $version does not match app/Cargo.toml version $cargoVersion"
+          }
+          $channel = 'stable'
+          if ($version -match '-nightly') { $channel = 'nightly' }
+          elseif ($version -match '-beta') { $channel = 'beta' }
+
+          if ([string]::IsNullOrWhiteSpace($env:KEYIDE_UPDATE_SIGNING_KEY)) {
+            throw "Repository secret KEYIDE_UPDATE_SIGNING_KEY is not configured"
+          }
+          $publicKey = (& target\debug\keyide-update-sign.exe public-key).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($publicKey)) {
+            throw "Failed to derive update public key from KEYIDE_UPDATE_SIGNING_KEY"
+          }
+
+          $base = "${{ vars.UPDATE_MANIFEST_BASE_URL }}"
+          if ([string]::IsNullOrWhiteSpace($base)) {
+            $owner = "${{ github.repository_owner }}".ToLowerInvariant()
+            $repo = "${{ github.event.repository.name }}".ToLowerInvariant()
+            $base = "https://$owner.github.io/$repo"
+          }
+          $manifestUrl = "$($base.TrimEnd('/'))/windows/x64/$channel.json"
+          $assetName = "KeyIDE-$version-windows-x64-Setup.exe"
+          $releaseAssetUrl = "https://github.com/${{ github.repository }}/releases/download/$tag/$assetName"
+
+          @(
+            "KEYIDE_UPDATE_PUBLIC_KEY=$publicKey",
+            "KEYIDE_UPDATE_MANIFEST_URL=$manifestUrl",
+            "RELEASE_TAG=$tag",
+            "RELEASE_VERSION=$version",
+            "RELEASE_CHANNEL=$channel",
+            "RELEASE_ASSET_NAME=$assetName",
+            "RELEASE_ASSET_URL=$releaseAssetUrl"
+          ) | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "version=$version channel=$channel"
+          Write-Host "manifest=$manifestUrl"
+
+      - name: Build installer with embedded update configuration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $packArgs = @(
+            '-File', 'tools\package-windows.ps1',
+            '-UpdateManifestUrl', $env:KEYIDE_UPDATE_MANIFEST_URL,
+            '-UpdatePublicKey', $env:KEYIDE_UPDATE_PUBLIC_KEY
+          )
+          $hosts = "${{ vars.KEYIDE_UPDATE_DOWNLOAD_HOSTS }}"
+          if (-not [string]::IsNullOrWhiteSpace($hosts)) {
+            $packArgs += @('-UpdateDownloadHosts', $hosts)
+          }
+          if ("${{ vars.KEYIDE_UPDATE_REQUIRE_AUTHENTICODE }}" -eq 'true') {
+            $packArgs += '-RequireAuthenticode'
+          }
+          & pwsh @packArgs
+          if ($LASTEXITCODE -ne 0) { throw "packaging failed" }
+
+      - name: Build signed manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $notesPath = 'dist\release-notes.md'
+          "KeyIDE $($env:RELEASE_VERSION) ($($env:RELEASE_CHANNEL))" | Set-Content -LiteralPath $notesPath -Encoding utf8
+          $publishedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+          $manifest = "dist\$($env:RELEASE_CHANNEL).json"
+          $signature = "$manifest.sig"
+          & target\debug\keyide-update-sign.exe build `
+            --version $env:RELEASE_VERSION `
+            --channel $env:RELEASE_CHANNEL `
+            --installer "dist\$($env:RELEASE_ASSET_NAME)" `
+            --url $env:RELEASE_ASSET_URL `
+            --manifest-out $manifest `
+            --signature-out $signature `
+            --notes-file $notesPath `
+            --published-at $publishedAt
+          if ($LASTEXITCODE -ne 0) { throw "manifest build failed" }
+          & target\debug\keyide-update-sign.exe verify `
+            --manifest $manifest `
+            --signature $signature `
+            --public-key $env:KEYIDE_UPDATE_PUBLIC_KEY
+          if ($LASTEXITCODE -ne 0) { throw "manifest verification failed" }
+
+      - name: Publish GitHub Release (draft then publish)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          $channel = $env:RELEASE_CHANNEL
+          $assets = @(
+            "dist\$($env:RELEASE_ASSET_NAME)",
+            "dist\$($env:RELEASE_ASSET_NAME).sha256",
+            "dist\$channel.json",
+            "dist\$channel.json.sig"
+          )
+          $createArgs = @('release', 'create', $tag) + $assets + @(
+            '--draft',
+            '--title', "KeyIDE $($env:RELEASE_VERSION)",
+            '--notes-file', 'dist\release-notes.md'
+          )
+          if ($channel -ne 'stable') { $createArgs += '--prerelease' }
+          & gh @createArgs
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          & gh release edit $tag --draft=false
+          if ($LASTEXITCODE -ne 0) { throw "gh release publish failed" }
+
+      - name: Update signed channel manifest on gh-pages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $channel = $env:RELEASE_CHANNEL
+          git fetch origin "+refs/heads/gh-pages:refs/remotes/origin/gh-pages" --depth=1
+          if ($LASTEXITCODE -eq 0) {
+            git worktree add -B gh-pages pages origin/gh-pages
+          } else {
+            git worktree add --orphan -b gh-pages pages
+          }
+          if ($LASTEXITCODE -ne 0) { throw "failed to create gh-pages worktree" }
+          $target = 'pages\windows\x64'
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          Copy-Item -LiteralPath "dist\$channel.json" -Destination "$target\$channel.json" -Force
+          Copy-Item -LiteralPath "dist\$channel.json.sig" -Destination "$target\$channel.json.sig" -Force
+          git -C pages add "windows/x64/$channel.json" "windows/x64/$channel.json.sig"
+          git -C pages -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "update $channel manifest to $($env:RELEASE_VERSION)"
+          if ($LASTEXITCODE -ne 0) { throw "failed to commit manifest" }
+          git -C pages push origin "HEAD:gh-pages"
+          if ($LASTEXITCODE -ne 0) { throw "failed to push gh-pages manifest" }

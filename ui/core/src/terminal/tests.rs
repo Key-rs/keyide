@@ -33,7 +33,7 @@ fn builtins_handle_cd_clear_and_empty_lines_without_spawning(cx: &mut TestAppCon
     let runtime = cx.update(|cx| cx.new(TerminalRuntime::new));
     cx.update(|cx| {
         runtime.update(cx, |runtime, cx| {
-            runtime.open_project(Some(root.clone()), cx);
+            runtime.open_global(root.clone(), cx);
             assert_eq!(runtime.status(), &TerminalStatus::Idle);
             assert_eq!(runtime.cwd(), Some(root.as_path()));
             assert!(
@@ -79,7 +79,7 @@ fn busy_terminal_rejects_new_commands_and_missing_cwd_fails_visibly(cx: &mut Tes
     let runtime = cx.update(|cx| cx.new(TerminalRuntime::new));
     cx.update(|cx| {
         runtime.update(cx, |runtime, cx| {
-            runtime.open_project(Some(root.clone()), cx);
+            runtime.open_global(root.clone(), cx);
             runtime.test_begin_command("sleeper", 42, cx);
             let error = runtime
                 .submit("echo hi", cx)
@@ -91,7 +91,7 @@ fn busy_terminal_rejects_new_commands_and_missing_cwd_fails_visibly(cx: &mut Tes
             ));
             assert!(runtime.console().text().contains("终端命令仍在运行"));
 
-            runtime.open_project(None, cx);
+            runtime.reset_directory(None, cx);
             let error = runtime
                 .submit("echo hi", cx)
                 .expect_err("没有工程目录应失败");
@@ -111,7 +111,7 @@ fn process_events_update_console_and_exited_or_stopped_status(cx: &mut TestAppCo
     let runtime = cx.update(|cx| cx.new(TerminalRuntime::new));
     cx.update(|cx| {
         runtime.update(cx, |runtime, cx| {
-            runtime.open_project(Some(root.clone()), cx);
+            runtime.open_global(root.clone(), cx);
             runtime.console.clear();
             runtime.test_begin_command("demo", 7, cx);
             runtime.test_process_event(ProcessEvent::Stdout("hello".into()), cx);
@@ -165,7 +165,7 @@ fn process_events_update_console_and_exited_or_stopped_status(cx: &mut TestAppCo
     let other = temp_root("reopen");
     cx.update(|cx| {
         runtime.update(cx, |runtime, cx| {
-            runtime.open_project(Some(other.clone()), cx);
+            runtime.open_global(other.clone(), cx);
             assert_eq!(runtime.status(), &TerminalStatus::Idle);
             assert_eq!(runtime.cwd(), Some(other.as_path()));
             assert_eq!(runtime.console().len(), 1);
@@ -177,13 +177,21 @@ fn process_events_update_console_and_exited_or_stopped_status(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 fn switching_project_terminates_running_shell_tree(cx: &mut TestAppContext) {
+    use crate::runtime::window_services::WindowService as _;
+    use keyide_platform::application::Application;
+
     let root = temp_root("cleanup");
     let other = temp_root("cleanup-other");
+    let settings = temp_root("cleanup-settings");
+    let app = Application::new(&settings);
+    let project = app.open_folder(&root).expect("打开工程");
+    project.set_trusted(true).expect("信任工程");
+    let restricted = app.open_folder(&other).expect("打开第二个工程");
     let marker = root.join("still-alive.txt");
     let runtime = cx.update(|cx| cx.new(TerminalRuntime::new));
     cx.update(|cx| {
         runtime.update(cx, |runtime, cx| {
-            runtime.open_project(Some(root.clone()), cx);
+            runtime.open_project(Some(root.clone()), &project, cx);
             runtime.console.clear();
             #[cfg(windows)]
             let command = "ping -n 30 127.0.0.1 > nul & echo alive > still-alive.txt";
@@ -191,8 +199,14 @@ fn switching_project_terminates_running_shell_tree(cx: &mut TestAppContext) {
             let command = "sleep 30; echo alive > still-alive.txt";
             runtime.submit(command, cx).expect("启动长命令");
             assert!(runtime.is_running());
-            runtime.open_project(Some(other.clone()), cx);
+            runtime.open_project(Some(other.clone()), &restricted, cx);
             assert_eq!(runtime.status(), &TerminalStatus::Idle);
+            runtime.open_global(root.clone(), cx);
+            let error = runtime
+                .submit("cd sub", cx)
+                .expect_err("受限工程终端不可用");
+            assert_eq!(runtime.cwd(), Some(other.as_path()));
+            assert!(runtime.console().text().contains(error.as_str()));
         });
     });
     std::thread::sleep(std::time::Duration::from_millis(150));
@@ -202,4 +216,5 @@ fn switching_project_terminates_running_shell_tree(cx: &mut TestAppContext) {
     );
     std::fs::remove_dir_all(&root).ok();
     std::fs::remove_dir_all(&other).ok();
+    std::fs::remove_dir_all(&settings).ok();
 }

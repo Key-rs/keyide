@@ -1145,7 +1145,7 @@ impl OwnedPageState for EditorFoldingUiState {
                     },
                 ));
             }
-            overlays.push(menu.into_any_element());
+            overlays.push(controls::choice_popup(menu));
         }
 
         let mut page = div()

@@ -10,15 +10,16 @@ use keyide_platform::external_system::{
 };
 use keyide_plugin_cmake::CMakeSystem;
 
-fn temp_root(tag: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("keyide-cmake-sync-{}-{tag}", std::process::id()));
-    if root.exists() {
-        std::fs::remove_dir_all(&root).ok();
+fn temp_project(tag: &str) -> (PathBuf, PathBuf) {
+    let base = std::env::temp_dir().join(format!("keyide-cmake-sync-{}-{tag}", std::process::id()));
+    if base.exists() {
+        std::fs::remove_dir_all(&base).ok();
     }
+    let root = base.join("project");
     std::fs::create_dir_all(root.join("include")).expect("建 include");
     std::fs::create_dir_all(root.join("src/lib")).expect("建 src/lib");
     std::fs::create_dir_all(root.join("src/app")).expect("建 src/app");
-    root
+    (base, root)
 }
 
 fn write_demo_cmake(root: &std::path::Path) {
@@ -43,9 +44,9 @@ add_subdirectory(src/app)
 fn cmake_sync_service_retries_configure_failure_and_applies_directories(
     cx: &mut gpui_kit::TestAppContext,
 ) {
-    let root = temp_root("sync-service");
+    let (base, root) = temp_project("sync-service");
     write_demo_cmake(&root);
-    let app = Application::new(root.join("config"));
+    let app = Application::new(base.join("config"));
     let project = app.open_folder(&root).expect("打开工程");
     let service = project.external_sync();
     let attempts = Arc::new(AtomicUsize::new(0));
@@ -76,6 +77,21 @@ fn cmake_sync_service_retries_configure_failure_and_applies_directories(
         },
     )));
 
+    cx.update(|cx| {
+        assert!(
+            service
+                .start_with(
+                    &keyide_ui::api::runtime::runtime(cx),
+                    system.clone(),
+                    ImportOptions::default(),
+                )
+                .is_err()
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(attempts.load(Ordering::SeqCst), 0);
+
+    project.set_trusted(true).unwrap();
     cx.update(|cx| {
         service
             .start_with(
@@ -128,5 +144,5 @@ fn cmake_sync_service_retries_configure_failure_and_applies_directories(
         Some(root.join("build/compile_commands.json").as_path())
     );
     assert_eq!(attempts.load(Ordering::SeqCst), 2);
-    std::fs::remove_dir_all(&root).ok();
+    std::fs::remove_dir_all(base).ok();
 }

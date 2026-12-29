@@ -1214,7 +1214,7 @@ impl OwnedPageState for DataEditorsUiState {
                     },
                 ));
             }
-            Some(menu.into_any_element())
+            Some(controls::choice_popup(menu))
         } else {
             None
         };
@@ -1250,7 +1250,7 @@ impl OwnedPageState for DataEditorsUiState {
                     },
                 ));
             }
-            Some(menu.into_any_element())
+            Some(controls::choice_popup(menu))
         } else {
             None
         };

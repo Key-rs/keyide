@@ -152,9 +152,31 @@ fn manifest_directory_scan_skips_non_json_and_reports_bad_files() {
     .unwrap();
     std::fs::write(root.join("bad.json"), "{not-json").unwrap();
     std::fs::write(root.join("notes.txt"), "ignored").unwrap();
+    let installed = root.join("installed.pack");
+    std::fs::create_dir(&installed).unwrap();
+    std::fs::write(
+        installed.join("plugin.json"),
+        serde_json::to_string(&RuntimePluginDescriptor::new(
+            "installed.pack",
+            "Installed",
+            "1.0.0",
+            "installed-host",
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let language_pack = root.join("translations").join("META-INF");
+    std::fs::create_dir_all(&language_pack).unwrap();
+    std::fs::write(language_pack.join("plugin.xml"), "<idea-plugin/>").unwrap();
     let report = load_manifest_dir(&root);
-    assert_eq!(report.descriptors.len(), 1);
-    assert_eq!(report.descriptors[0].id, "good.one");
+    assert_eq!(
+        report
+            .descriptors
+            .iter()
+            .map(|plugin| plugin.id.as_str())
+            .collect::<Vec<_>>(),
+        ["good.one", "installed.pack"]
+    );
     assert_eq!(report.failures.len(), 1);
     assert!(report.failures[0].path.ends_with("bad.json"));
     let missing = load_manifest_dir(&root.join("missing"));
@@ -1941,7 +1963,7 @@ fn v2_static_contributions_materialize_reconcile_with_handshake_and_survive_dyna
     let triggers = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let captured = triggers.clone();
     service.set_activation_hook(std::rc::Rc::new(
-        move |_app, plugin_id, trigger, _native| {
+        move |_app, _project, plugin_id, trigger, _native| {
             assert_eq!(plugin_id, "v2.reconciled");
             captured.borrow_mut().push(trigger);
             Ok(())
@@ -1970,7 +1992,7 @@ fn v2_static_contributions_materialize_reconcile_with_handshake_and_survive_dyna
         &[ActivationTrigger::Command("v2.static.cmd".to_string())]
     );
     assert_eq!(service.pending_command_count("v2.reconciled"), 1);
-    let pending = service.take_pending_commands("v2.reconciled");
+    let pending = service.take_pending_commands(&application, "v2.reconciled");
     assert_eq!(pending[0].command, "v2.static.cmd");
     assert_eq!(pending[0].plugin, "v2.reconciled");
     assert_eq!(
@@ -1979,6 +2001,21 @@ fn v2_static_contributions_materialize_reconcile_with_handshake_and_survive_dyna
             .get(crate::commands::DATA_SELECTED_PATH)
             .map(String::as_str),
         Some("C:/demo/a.v2f")
+    );
+
+    let checkout = tempfile::tempdir().unwrap();
+    let project = application.open_folder(checkout.path()).unwrap();
+    context.project = Some(&project);
+    command.execute(&mut context);
+    assert_eq!(service.pending_command_count("v2.reconciled"), 0);
+    project.set_trusted(true).unwrap();
+    command.execute(&mut context);
+    assert_eq!(service.pending_command_count("v2.reconciled"), 1);
+    project.set_trusted(false).unwrap();
+    assert!(
+        service
+            .take_pending_commands(&application, "v2.reconciled")
+            .is_empty()
     );
 
     // 握手结果 = 静态声明精确重复 + 动态新增贡献；对账后只应用动态增量。

@@ -11,7 +11,7 @@ use keyide_platform::application::{Application, Project};
 use keyide_platform::plugin::PluginId;
 use keyide_platform::search::{
     SEARCH_EVERYWHERE_EP, SearchAction, SearchContributorDescriptor, SearchEverywhereContributor,
-    SearchHost, SearchRequest, SearchResult,
+    SearchHost, SearchRequest, SearchResult, is_class_symbol_kind,
 };
 
 /// 产品查询宿主：把当前 GPUI `App` 暴露为平台搜索契约。
@@ -142,7 +142,7 @@ impl SearchEverywhereContributor for FilesContributor {
         let Some(project) = request.project else {
             return Vec::new();
         };
-        project
+        let mut results: Vec<SearchResult> = project
             .search()
             .search_files_with_cancel(request.query, request.scope, request.limit, &request.cancel)
             .into_iter()
@@ -158,7 +158,45 @@ impl SearchEverywhereContributor for FilesContributor {
                         range: None,
                     })
             })
-            .collect()
+            .collect();
+        if request.include_non_project && results.len() < request.limit {
+            // Outside the project index, open documents are the only files we can
+            // reliably surface without building an external index.
+            let root = project.root().map(Path::to_path_buf);
+            let query = request.query.trim().to_lowercase();
+            if !query.is_empty() {
+                for document in project.documents().documents() {
+                    let document = document.borrow();
+                    let path = document.path().to_path_buf();
+                    if root.as_ref().is_some_and(|root| path.starts_with(root)) {
+                        continue;
+                    }
+                    let name = file_name(&path);
+                    let full = path.to_string_lossy();
+                    let matches = query.split_whitespace().all(|term| {
+                        name.to_lowercase().contains(term) || full.to_lowercase().contains(term)
+                    });
+                    if !matches {
+                        continue;
+                    }
+                    results.push(
+                        SearchResult::new(format!("file:{}", path.display()), name)
+                            .with_subtitle(path.to_string_lossy().replace('\\', "/"))
+                            .highlighted_for(request.query)
+                            .with_action(SearchAction::OpenFile {
+                                path,
+                                line: None,
+                                column: None,
+                                range: None,
+                            }),
+                    );
+                    if results.len() >= request.limit {
+                        break;
+                    }
+                }
+            }
+        }
+        results
     }
 }
 
@@ -177,14 +215,24 @@ impl SearchEverywhereContributor for SymbolsContributor {
         let Some(project) = request.project else {
             return Vec::new();
         };
-        project
-            .search()
-            .search_symbols_with_cancel(
+        let classes_only = request.tab == Some("classes");
+        let symbols = if classes_only {
+            project.search().search_symbols_filtered_with_cancel(
+                request.query,
+                request.scope,
+                request.limit,
+                &request.cancel,
+                |symbol| is_class_symbol_kind(symbol.kind),
+            )
+        } else {
+            project.search().search_symbols_with_cancel(
                 request.query,
                 request.scope,
                 request.limit,
                 &request.cancel,
             )
+        };
+        symbols
             .into_iter()
             .map(|symbol| {
                 let line = symbol.selection_range.start.line;
@@ -194,6 +242,7 @@ impl SearchEverywhereContributor for SymbolsContributor {
                     symbol.name.clone(),
                 )
                 .with_subtitle(subtitle)
+                .with_symbol_kind(symbol.kind)
                 .highlighted_for(request.query)
                 .with_action(SearchAction::OpenFile {
                     path: symbol.path,

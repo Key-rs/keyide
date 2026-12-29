@@ -1,19 +1,22 @@
 //! gpui-kit 语言 provider seam 的产品适配器：把平台中性 `LanguageService` 结果翻成
 //! gpui-kit 认识的 `lsp_types` 值；LSP 协议类型只在这一层与 `gpui-kit` 的 provider trait 边界出现。
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::str::FromStr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::anyhow;
+use keyide_platform::document::WorkspaceEditGuard;
 use keyide_platform::language::{
     CodeAction as PlatformCodeAction, CompletionContext, CompletionItem, CompletionKind,
     Diagnostic as PlatformDiagnostic, InlayHint as PlatformInlayHint,
     InlayHintKind as PlatformInlayHintKind, LanguageService, LineColumn, PsiService, SemanticToken,
-    SemanticTokensLegend, TextRange,
+    SemanticTokensLegend, TextRange, WorkspaceEdit,
 };
 use keyide_platform::tasks::CancelToken;
 use keyide_ui::api::kit::component::highlighter::Diagnostic as EditorDiagnostic;
@@ -91,52 +94,6 @@ fn char_position(text: &str, position: LineColumn) -> lsp::Position {
         line: position.line,
         character: keyide_platform::language::line_column_to_char_column(text, position),
     }
-}
-
-fn char_range(text: &str, range: TextRange) -> lsp::Range {
-    lsp::Range {
-        start: char_position(text, range.start),
-        end: char_position(text, range.end),
-    }
-}
-
-#[allow(clippy::mutable_key_type)]
-fn code_action_to_lsp(
-    text: &str,
-    path: &Path,
-    action: PlatformCodeAction,
-) -> anyhow::Result<lsp::CodeAction> {
-    let uri_text = keyide_platform::language::path_to_file_uri(path)
-        .ok_or_else(|| anyhow!("无法转换为 file URI: {}", path.display()))?;
-    let uri = lsp::Uri::from_str(&uri_text).map_err(|err| anyhow!("URI 无效: {err}"))?;
-    let edits: Vec<lsp::TextEdit> = action
-        .edits
-        .iter()
-        .map(|edit| lsp::TextEdit {
-            range: char_range(text, edit.range),
-            new_text: edit.new_text.clone(),
-        })
-        .collect();
-    let edit = if edits.is_empty() {
-        None
-    } else {
-        let mut changes = HashMap::new();
-        changes.insert(uri, edits);
-        Some(lsp::WorkspaceEdit::new(changes))
-    };
-    Ok(lsp::CodeAction {
-        title: action.title,
-        kind: action.kind.map(lsp::CodeActionKind::from),
-        diagnostics: None,
-        edit,
-        command: None,
-        is_preferred: action.is_preferred.then_some(true),
-        disabled: None,
-        data: action
-            .data
-            .as_deref()
-            .and_then(|text| keyide_platform::serde_json::from_str(text).ok()),
-    })
 }
 
 fn inlay_hint_to_lsp(text: &str, hint: PlatformInlayHint) -> lsp::InlayHint {
@@ -218,10 +175,94 @@ fn encode_semantic_tokens(
     }
 }
 
+// Globally distinct receipt generations also reject rows left over after provider reinstall.
+static NEXT_CODE_ACTION_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Default)]
+struct CodeActionRequests {
+    generation: u64,
+    ready: Option<CodeActionBatch>,
+}
+
+impl CodeActionRequests {
+    fn take(
+        &mut self,
+        generation: u64,
+        index: usize,
+    ) -> Option<(WorkspaceEditGuard, CodeActionEffect)> {
+        if self.generation != generation || index >= self.ready.as_ref()?.effects.len() {
+            return None;
+        }
+        let CodeActionBatch { guard, mut effects } = self.ready.take()?;
+        Some((guard, effects.swap_remove(index)))
+    }
+}
+
+struct CodeActionBatch {
+    guard: WorkspaceEditGuard,
+    effects: Vec<CodeActionEffect>,
+}
+
+struct CodeActionEffect {
+    edit: WorkspaceEdit,
+    grazi: Option<GraziException>,
+}
+
+struct GraziException {
+    word: String,
+    data: String,
+}
+
+impl GraziException {
+    fn from_data(data: String) -> Option<Self> {
+        let value: keyide_platform::serde_json::Value =
+            keyide_platform::serde_json::from_str(&data).ok()?;
+        let word = value.get("grazi_exception")?.as_str()?.trim();
+        (!word.is_empty()).then(|| Self {
+            word: word.to_owned(),
+            data,
+        })
+    }
+}
+
+impl CodeActionBatch {
+    fn menu_item(&mut self, generation: u64, action: PlatformCodeAction) -> lsp::CodeAction {
+        let mut item = lsp::CodeAction {
+            title: action.title,
+            kind: action.kind.map(lsp::CodeActionKind::from),
+            is_preferred: action.is_preferred.then_some(true),
+            ..Default::default()
+        };
+        if let Some(reason) = action.disabled_reason {
+            item.disabled = Some(lsp::CodeActionDisabled { reason });
+            return item;
+        }
+
+        let edit = action.workspace_edit.unwrap_or_default();
+        let grazi = action.data.and_then(GraziException::from_data);
+        if edit.is_empty() && grazi.is_none() {
+            item.disabled = Some(lsp::CodeActionDisabled {
+                reason: "不支持没有文本编辑的代码操作".into(),
+            });
+            return item;
+        }
+
+        // gpui-kit only carries a menu receipt. Keep the original transaction, including
+        // constraints on other files, out of its LSP payload.
+        item.data = Some(keyide_platform::serde_json::json!([
+            generation,
+            self.effects.len()
+        ]));
+        self.effects.push(CodeActionEffect { edit, grazi });
+        item
+    }
+}
+
 pub(crate) struct LspCodeActionProvider {
     service: Arc<dyn LanguageService>,
-    path: PathBuf,
+    path: Rc<Path>,
     session: WeakEntity<EditorSession>,
+    requests: Rc<RefCell<CodeActionRequests>>,
 }
 
 impl CodeActionProvider for LspCodeActionProvider {
@@ -236,73 +277,137 @@ impl CodeActionProvider for LspCodeActionProvider {
         _window: &mut Window,
         cx: &mut App,
     ) -> Task<anyhow::Result<Vec<lsp::CodeAction>>> {
-        let text = state.read(cx).value().to_string();
-        let start = keyide_platform::language::byte_offset_to_line_column(&text, range.start);
-        let end = keyide_platform::language::byte_offset_to_line_column(&text, range.end);
-        let future = self
-            .service
-            .code_actions(&self.path, TextRange::new(start, end));
-        let path = self.path.clone();
+        let generation = NEXT_CODE_ACTION_GENERATION.fetch_add(1, Ordering::Relaxed);
+        *self.requests.borrow_mut() = CodeActionRequests {
+            generation,
+            ready: None,
+        };
+
+        let Some(session) = self.session.upgrade() else {
+            return Task::ready(Err(anyhow!("编辑器会话已关闭")));
+        };
+        let session = session.read(cx);
+        let Some(index) = session.open_index(&self.path) else {
+            return Task::ready(Err(anyhow!("源文件已关闭，请重新获取代码操作")));
+        };
+        let document = session.tabs()[index].document();
+        let text = document.text();
+        let rope = state.read(cx).text();
+        let mut rest = text;
+        // A document update from another view can precede this editor's projection of it.
+        if rope.len() != text.len()
+            || !rope.chunks().all(|chunk| {
+                let Some(tail) = rest.strip_prefix(chunk) else {
+                    return false;
+                };
+                rest = tail;
+                true
+            })
+        {
+            return Task::ready(Err(anyhow!("编辑器内容正在同步，请重新获取代码操作")));
+        }
+        let range = TextRange::new(
+            keyide_platform::language::byte_offset_to_line_column(text, range.start),
+            keyide_platform::language::byte_offset_to_line_column(text, range.end),
+        );
+        drop(document);
+
+        let guard = match session.begin_workspace_edit(&self.path, cx) {
+            Ok(guard) => guard,
+            Err(error) => return Task::ready(Err(anyhow!("{error}"))),
+        };
+        if let Err(error) = session.sync_language_documents(&self.path, &self.service) {
+            return Task::ready(Err(anyhow!("{error}")));
+        }
+
+        let future = self.service.code_actions(&self.path, range);
+        let requests = Rc::downgrade(&self.requests);
         cx.foreground_executor().spawn(async move {
-            let actions = future.await.map_err(|err| anyhow!("{err}"))?;
-            actions
+            let response = future.await;
+            let Some(requests) = requests.upgrade() else {
+                return Ok(Vec::new());
+            };
+            let mut requests = requests.borrow_mut();
+            if requests.generation != generation {
+                return Ok(Vec::new());
+            }
+            let mut batch = CodeActionBatch {
+                guard,
+                effects: Vec::new(),
+            };
+            let items = response
+                .map_err(|error| anyhow!("{error}"))?
                 .into_iter()
-                .map(|action| code_action_to_lsp(&text, &path, action))
-                .collect()
+                .map(|action| batch.menu_item(generation, action))
+                .collect();
+            if !batch.effects.is_empty() {
+                requests.ready = Some(batch);
+            }
+            Ok(items)
         })
     }
 
     fn perform_code_action(
         &self,
-        state: Entity<EditorState>,
+        _state: Entity<EditorState>,
         action: lsp::CodeAction,
         _push_to_history: bool,
         window: &mut Window,
         cx: &mut App,
     ) -> Task<anyhow::Result<()>> {
-        let lsp::CodeAction { edit, data, .. } = action;
-        if let Some(data) = data.as_ref()
-            && let Some(word) = data.get("grazi_exception").and_then(|value| value.as_str())
-        {
-            persist_grazi_exception(word, cx);
-            self.service.apply_code_action_data(&data.to_string());
-            let path = self.path.clone();
-            let _ = self.session.update(cx, |session, cx| {
-                session.refresh_pulled_diagnostics(&path, cx)
-            });
-        }
-        let Some(edit) = edit else {
-            return Task::ready(Ok(()));
-        };
-        let Some(uri_text) = keyide_platform::language::path_to_file_uri(&self.path) else {
-            return Task::ready(Ok(()));
-        };
-        let mut edits = Vec::new();
-        if let Some(changes) = edit.changes {
-            for (uri, file_edits) in changes {
-                if uri.as_str() == uri_text {
-                    edits.extend(file_edits);
-                }
-            }
-        }
-        if let Some(lsp::DocumentChanges::Edits(document_edits)) = edit.document_changes {
-            for document_edit in document_edits {
-                if document_edit.text_document.uri.as_str() == uri_text {
-                    for edit in document_edit.edits {
-                        match edit {
-                            lsp::OneOf::Left(edit) => edits.push(edit),
-                            lsp::OneOf::Right(annotated) => edits.push(annotated.text_edit),
-                        }
+        let lsp::CodeAction { data, disabled, .. } = action;
+        let requests = Rc::downgrade(&self.requests);
+        let session = self.session.clone();
+        let service = self.service.clone();
+        let path = self.path.clone();
+
+        // gpui-kit invokes the provider while the source EditorState is leased. Apply on the
+        // next task so the session can project the committed transaction into that editor too.
+        window.spawn(cx, async move |cx| {
+            cx.update(|window, cx| {
+                let result: anyhow::Result<()> = (|| {
+                    if let Some(disabled) = disabled {
+                        return Err(anyhow!("{}", disabled.reason));
                     }
+                    let (generation, index): (u64, usize) = data
+                        .and_then(|data| keyide_platform::serde_json::from_value(data).ok())
+                        .ok_or_else(|| anyhow!("代码操作缺少有效凭据"))?;
+                    let requests = requests
+                        .upgrade()
+                        .ok_or_else(|| anyhow!("代码操作已失效，请重新获取"))?;
+                    let (guard, effect) = requests
+                        .borrow_mut()
+                        .take(generation, index)
+                        .ok_or_else(|| anyhow!("代码操作已失效，请重新获取"))?;
+                    let session = session
+                        .upgrade()
+                        .ok_or_else(|| anyhow!("编辑器会话已关闭"))?;
+                    session
+                        .update(cx, |session, cx| {
+                            session.apply_workspace_edit(&guard, &effect.edit, window, cx)
+                        })
+                        .map_err(|error| anyhow!("{error}"))?;
+                    if let Some(grazi) = effect.grazi {
+                        // An empty workspace edit still validates a Grazi-only action's guard.
+                        persist_grazi_exception(&grazi.word, cx);
+                        service.apply_code_action_data(&grazi.data);
+                        session.update(cx, |session, cx| {
+                            session.refresh_pulled_diagnostics(&path, cx);
+                        });
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = &result {
+                    keyide_ui::api::notifications::warning(
+                        window,
+                        cx,
+                        keyide_platform::notifications::LANGUAGE_GROUP,
+                        format!("无法应用代码操作：{error}"),
+                    );
                 }
-            }
-        }
-        if !edits.is_empty() {
-            state.update(cx, |state, cx| {
-                state.apply_lsp_edits(&edits, window, cx);
-            });
-        }
-        Task::ready(Ok(()))
+                result
+            })?
+        })
     }
 }
 
@@ -598,10 +703,6 @@ pub fn editor_diagnostics(text: &str, diagnostics: &[PlatformDiagnostic]) -> Vec
 }
 
 fn persist_grazi_exception(word: &str, cx: &mut App) {
-    let word = word.trim();
-    if word.is_empty() {
-        return;
-    }
     let Some(application) = keyide_ui::api::host::current_application(cx) else {
         return;
     };
@@ -656,8 +757,9 @@ pub fn install(
     });
     let code_actions = Rc::new(LspCodeActionProvider {
         service: service.clone(),
-        path: path.to_path_buf(),
+        path: Rc::from(path),
         session: session.clone(),
+        requests: Rc::default(),
     });
     let inlay_hints = Rc::new(LspInlayHintProvider {
         service: service.clone(),
@@ -838,6 +940,274 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn code_actions_apply_only_the_current_guarded_receipt(
+        cx: &mut keyide_ui::api::kit::TestAppContext,
+    ) {
+        use keyide_platform::language::{FileEdit, LanguageFuture, TextEdit};
+        use keyide_ui::api::kit::component::Root;
+        use keyide_ui::api::kit::{AnyWindowHandle, Context, IntoElement, Render, div, px, size};
+
+        struct Host;
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+
+        struct TempFiles(PathBuf);
+        impl Drop for TempFiles {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        struct Fixes {
+            edits: WorkspaceEdit,
+            grazi_applications: AtomicU64,
+        }
+        impl LanguageService for Fixes {
+            fn code_actions(
+                &self,
+                _path: &Path,
+                _range: TextRange,
+            ) -> LanguageFuture<Vec<PlatformCodeAction>> {
+                let edits = self.edits.clone();
+                Box::pin(async move {
+                    Ok(vec![
+                        PlatformCodeAction {
+                            title: "Replace in three files".into(),
+                            kind: Some("quickfix".into()),
+                            workspace_edit: Some(edits),
+                            disabled_reason: None,
+                            is_preferred: true,
+                            data: None,
+                        },
+                        PlatformCodeAction {
+                            title: "Unsupported action".into(),
+                            kind: None,
+                            workspace_edit: None,
+                            disabled_reason: None,
+                            is_preferred: false,
+                            data: Some(r#"{"unrecognized":true}"#.into()),
+                        },
+                        PlatformCodeAction {
+                            title: "Suppress Grazi warning".into(),
+                            kind: None,
+                            workspace_edit: None,
+                            disabled_reason: None,
+                            is_preferred: false,
+                            data: Some(r#"{"grazi_exception":"old"}"#.into()),
+                        },
+                    ])
+                })
+            }
+
+            fn apply_code_action_data(&self, _data: &str) {
+                self.grazi_applications.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        let temp = TempFiles(std::env::temp_dir().join(format!(
+            "keyide-provider-code-actions-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        )));
+        let project_dir = temp.0.join("project");
+        std::fs::create_dir_all(&project_dir).unwrap();
+        let source = project_dir.join("source.txt");
+        let sibling = project_dir.join("sibling.txt");
+        let closed = project_dir.join("closed.txt");
+        std::fs::write(&source, "😀old\n").unwrap();
+        std::fs::write(&sibling, "old\n").unwrap();
+        std::fs::write(&closed, "old\n").unwrap();
+
+        let application = keyide_platform::Application::new(temp.0.join("config"));
+        let project = application.open_folder(&project_dir).unwrap();
+        let session = cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.new(|cx| EditorSession::new_with_project(&project, cx))
+        });
+        let window: AnyWindowHandle = cx
+            .open_window(size(px(400.), px(300.)), |window, cx| {
+                let host = cx.new(|_| Host);
+                Root::new(host, window, cx)
+            })
+            .into();
+        let (source_editor, sibling_editor) = cx
+            .update_window(window, |_, window, cx| {
+                session.update(cx, |session, cx| {
+                    let vfs = project.vfs();
+                    session.open_file(&source, &vfs, window, cx).unwrap();
+                    session.open_file(&sibling, &vfs, window, cx).unwrap();
+                    (
+                        session.tabs()[0].editor().clone(),
+                        session.tabs()[1].editor().clone(),
+                    )
+                })
+            })
+            .unwrap();
+        let change = |path: &Path, first_column| {
+            FileEdit::new(
+                path.to_path_buf(),
+                vec![TextEdit {
+                    range: TextRange::new(
+                        LineColumn::new(0, first_column),
+                        LineColumn::new(0, first_column + 3),
+                    ),
+                    new_text: "new".into(),
+                }],
+            )
+        };
+        let mut sibling_change = change(&sibling, 0);
+        sibling_change.expected_text = Some("old!\n".into());
+        let service = Arc::new(Fixes {
+            edits: WorkspaceEdit {
+                changes: vec![change(&source, 2), sibling_change, change(&closed, 0)],
+            },
+            grazi_applications: AtomicU64::new(0),
+        });
+        cx.update(|cx| {
+            install(
+                &source_editor,
+                &source,
+                None,
+                service.clone(),
+                None,
+                session.downgrade(),
+                cx,
+            );
+        });
+        let provider =
+            cx.update(|cx| source_editor.read(cx).lsp().code_action_providers[0].clone());
+        let request = |window: &mut Window, cx: &mut App| {
+            provider.code_actions(source_editor.clone(), 0..0, window, cx)
+        };
+        let perform = |action, cx: &mut keyide_ui::api::kit::TestAppContext| {
+            let task = cx
+                .update_window(window, |_, window, cx| {
+                    source_editor.update(cx, |_, cx| {
+                        provider.perform_code_action(
+                            source_editor.clone(),
+                            action,
+                            true,
+                            window,
+                            cx,
+                        )
+                    })
+                })
+                .unwrap();
+            cx.foreground_executor().block_test(task)
+        };
+
+        // Changing another open target after the request, before it can return, invalidates the
+        // whole edit; neither the source editor nor the closed file may get a partial change.
+        let stale = cx
+            .update_window(window, |_, window, cx| {
+                let task = request(window, cx);
+                sibling_editor.update(cx, |state, cx| state.replace_all("old!\n", window, cx));
+                task
+            })
+            .unwrap();
+        let stale_action = cx
+            .foreground_executor()
+            .block_test(stale)
+            .unwrap()
+            .remove(0);
+        assert!(perform(stale_action, cx).is_err());
+        assert_eq!(
+            cx.update(|cx| source_editor.read(cx).value().to_string()),
+            "😀old\n"
+        );
+        assert_eq!(std::fs::read_to_string(&closed).unwrap(), "old\n");
+
+        let displayed = cx
+            .update_window(window, |_, window, cx| request(window, cx))
+            .unwrap();
+        let old_action = cx
+            .foreground_executor()
+            .block_test(displayed)
+            .unwrap()
+            .remove(0);
+        let (obsolete, latest) = cx
+            .update_window(window, |_, window, cx| {
+                (request(window, cx), request(window, cx))
+            })
+            .unwrap();
+        let mut menu = cx.foreground_executor().block_test(latest).unwrap();
+        assert!(
+            cx.foreground_executor()
+                .block_test(obsolete)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(perform(old_action, cx).is_err());
+        assert!(menu[1].disabled.is_some());
+        assert!(perform(menu.remove(1), cx).is_err());
+
+        let mut action = menu.remove(0);
+        // The gpui-kit row is not authoritative: even an edit on that row must be ignored.
+        action.edit = Some(lsp::WorkspaceEdit {
+            document_changes: Some(lsp::DocumentChanges::Edits(vec![lsp::TextDocumentEdit {
+                text_document: lsp::OptionalVersionedTextDocumentIdentifier {
+                    uri: keyide_platform::language::path_to_file_uri(&source)
+                        .unwrap()
+                        .parse()
+                        .unwrap(),
+                    version: None,
+                },
+                edits: vec![lsp::OneOf::Left(lsp::TextEdit {
+                    range: lsp::Range::new(lsp::Position::new(0, 0), lsp::Position::new(0, 0)),
+                    new_text: "menu preview".into(),
+                })],
+            }])),
+            ..Default::default()
+        });
+        assert_eq!(action.title, "Replace in three files");
+        assert_eq!(action.kind, Some(lsp::CodeActionKind::QUICKFIX));
+        assert_eq!(action.is_preferred, Some(true));
+        perform(action, cx).unwrap();
+        cx.update(|cx| {
+            assert_eq!(source_editor.read(cx).value().as_ref(), "😀new\n");
+            assert_eq!(sibling_editor.read(cx).value().as_ref(), "new!\n");
+        });
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "😀old\n");
+        assert_eq!(std::fs::read_to_string(&sibling).unwrap(), "old\n");
+        assert_eq!(std::fs::read_to_string(&closed).unwrap(), "new\n");
+        assert!(perform(menu.remove(0), cx).is_err());
+
+        let stale_grazi = cx
+            .update_window(window, |_, window, cx| {
+                let task = request(window, cx);
+                source_editor.update(cx, |state, cx| state.replace_all("😀new!\n", window, cx));
+                task
+            })
+            .unwrap();
+        let grazi = cx
+            .foreground_executor()
+            .block_test(stale_grazi)
+            .unwrap()
+            .remove(2);
+        assert!(perform(grazi, cx).is_err());
+        assert_eq!(service.grazi_applications.load(Ordering::Relaxed), 0);
+
+        let current = cx
+            .update_window(window, |_, window, cx| request(window, cx))
+            .unwrap();
+        let grazi = cx
+            .foreground_executor()
+            .block_test(current)
+            .unwrap()
+            .remove(2);
+        perform(grazi, cx).unwrap();
+        assert_eq!(service.grazi_applications.load(Ordering::Relaxed), 1);
+        project.documents().discard_recovery(&source).unwrap();
+        project.documents().discard_recovery(&sibling).unwrap();
+    }
+
+    #[gpui_kit::test]
     fn inlay_provider_applies_application_visibility_on_each_request(
         cx: &mut keyide_ui::api::kit::TestAppContext,
     ) {
@@ -950,28 +1320,8 @@ mod tests {
     }
 
     #[test]
-    fn code_action_inlay_and_semantic_tokens_convert_for_editor_providers() {
-        let path = std::env::temp_dir().join("keyide-provider-code-action.rs");
+    fn inlay_and_semantic_tokens_convert_for_editor_providers() {
         let text = "fn main() {\n    let 中文 = 1;\n}\n";
-        let action = PlatformCodeAction {
-            title: "make public".into(),
-            kind: Some("quickfix".into()),
-            edits: vec![keyide_platform::language::TextEdit {
-                range: TextRange::new(LineColumn::new(0, 0), LineColumn::new(0, 2)),
-                new_text: "pub".into(),
-            }],
-            is_preferred: true,
-            data: None,
-        };
-        let lsp_action = code_action_to_lsp(text, &path, action).expect("code action");
-        assert_eq!(lsp_action.title, "make public");
-        assert_eq!(lsp_action.kind, Some(lsp::CodeActionKind::QUICKFIX));
-        assert_eq!(lsp_action.is_preferred, Some(true));
-        let edit = lsp_action.edit.expect("workspace edit");
-        let edits = edit.changes.expect("changes").into_values().next().unwrap();
-        assert_eq!(edits.len(), 1);
-        assert_eq!(edits[0].new_text, "pub");
-
         let hint = inlay_hint_to_lsp(
             text,
             PlatformInlayHint {

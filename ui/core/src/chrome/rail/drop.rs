@@ -1,10 +1,151 @@
 //! 竖条拖拽预览：DropPlaceholder 的插入位置、蓝色分隔线、30×30 填充与 1px 虚线框。
 
-use gpui_kit::{IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::component::dock::{DockArea, DockPlacement};
+use gpui_kit::{
+    Bounds, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Styled as _,
+    div, point, px, size,
+};
 
 use super::Slot;
 use crate::design::{DragPreview, Stripe};
 use crate::tool_windows::dock::dnd;
+use crate::tool_windows::layout::dock_size_for;
+
+/// Geometry of the same rows the rail renders, before inserting the drag slot.
+#[derive(Clone, Copy)]
+pub(super) struct RailDropLayout {
+    side: DockPlacement,
+    primary_rows: usize,
+    split_rows: usize,
+    bottom_rows: usize,
+    bottom_extra_rows: u8,
+    cell: Pixels,
+    separator: Pixels,
+    island_gap: Pixels,
+    preview_in_primary: bool,
+}
+
+impl RailDropLayout {
+    pub(super) fn new(
+        side: DockPlacement,
+        side_slots: &[Slot],
+        bottom_rows: usize,
+        bottom_extra_rows: u8,
+        rail: &Stripe,
+        island_gap: Pixels,
+        preview_in_primary: bool,
+    ) -> Self {
+        let primary_rows = side_slots
+            .iter()
+            .take_while(|slot| **slot != Slot::Separator)
+            .count();
+        let split_rows = side_slots.len().saturating_sub(primary_rows + 1);
+        Self {
+            side,
+            primary_rows,
+            split_rows,
+            bottom_rows,
+            bottom_extra_rows,
+            cell: rail.cell_height,
+            separator: rail.separator_box_height,
+            island_gap,
+            preview_in_primary,
+        }
+    }
+
+    pub(super) fn target(
+        self,
+        rail: Bounds<Pixels>,
+        pointer: Point<Pixels>,
+        dock: &DockArea,
+    ) -> Option<(dnd::DropTarget, Option<Bounds<Pixels>>)> {
+        if !rail.contains(&pointer) {
+            return None;
+        }
+        let dock_bounds = dock.bounds();
+        let content = dock_bounds.size;
+        let bottom_height = dock
+            .dock_size(DockPlacement::Bottom)
+            .unwrap_or_else(|| dock_size_for(DockPlacement::Bottom, content))
+            .min(content.height);
+        let bottom_rows_height =
+            self.cell * (self.bottom_rows + usize::from(self.bottom_extra_rows)) as f32;
+        let y = pointer.y - rail.origin.y;
+        // The dock's extent includes its leading island gap; the drop target
+        // starts at the panel edge, where the highlight actually begins.
+        let bottom_panel_height = (bottom_height - self.island_gap).max(px(0.));
+        let bottom_top = dock_bounds.origin.y + content.height - bottom_panel_height;
+        let rows_top = rail.size.height - bottom_rows_height;
+        let on_right = self.side == DockPlacement::Right;
+        let (anchor, is_split, order) = if pointer.y >= bottom_top || y >= rows_top {
+            (
+                DockPlacement::Bottom,
+                on_right,
+                self.slot(y - rows_top, self.bottom_rows),
+            )
+        } else {
+            let primary_height = self.cell * self.primary_rows as f32;
+            // A primary preview inserts a row before the blue separator. Compare with
+            // the line the user actually sees, not the middle of the whole rail.
+            let separator_top = primary_height
+                + if self.preview_in_primary {
+                    self.cell
+                } else {
+                    px(0.)
+                };
+            let is_split = y >= separator_top + self.separator / 2.;
+            let order = if is_split {
+                self.slot(y - separator_top - self.separator, self.split_rows)
+            } else {
+                self.slot(y, self.primary_rows)
+            };
+            (self.side, is_split, order)
+        };
+        let target = dnd::DropTarget {
+            anchor,
+            is_split,
+            order,
+        };
+        let unopened_bounds = (!dock.is_dock_open(anchor)).then(|| {
+            let dock_left = dock_bounds.origin.x;
+            if anchor == DockPlacement::Bottom {
+                let half = content.width / 2.;
+                Bounds::new(
+                    point(dock_left + if is_split { half } else { px(0.) }, bottom_top),
+                    size(half, bottom_panel_height),
+                )
+            } else {
+                let width = dock
+                    .dock_size(anchor)
+                    .unwrap_or_else(|| dock_size_for(anchor, content));
+                let height =
+                    if dock.is_dock_open(DockPlacement::Bottom) && dock.bottom_dock_spans_sides() {
+                        content.height - bottom_height
+                    } else {
+                        content.height
+                    } / 2.;
+                let x = if on_right {
+                    dock_left + content.width - width
+                } else {
+                    dock_left
+                };
+                Bounds::new(
+                    point(
+                        x,
+                        dock_bounds.origin.y + if is_split { height } else { px(0.) },
+                    ),
+                    size(width, height),
+                )
+            }
+        });
+        Some((target, unopened_bounds))
+    }
+
+    fn slot(self, y: Pixels, rows: usize) -> u32 {
+        ((y / self.cell + 0.5).max(0.) as usize).min(rows) as u32
+    }
+}
 
 /// 把拖拽占位格插进当前竖条序列：侧边竖条按主组/split 组与分隔线边界定位，
 /// 底部固定分区只插在自身组内；分隔线在拖拽态保留并由 `section` 染成蓝色。
@@ -60,22 +201,28 @@ pub fn with_drop_preview(
 /// 居中跟平台算法等价：源码是 `padding.left + (paintAreaWidth - 24) / 2`，而左右 padding 相等，
 /// 所以在整盒里居中得到的仍是 x8.5..32.5（实测 x8..31，PLAN §2.5 第 6 档）。
 pub fn separator(rail: &Stripe, active: bool, drag: &DragPreview) -> impl IntoElement {
+    let line = div()
+        .w(rail.separator_width)
+        .h(rail.separator_height)
+        .bg(if active {
+            drag.rail_separator
+        } else {
+            rail.separator
+        });
+    let line = if active {
+        line.id("tool-window-drop-separator")
+            .test_support()
+            .into_any_element()
+    } else {
+        line.into_any_element()
+    };
     div()
         .w(rail.width)
         .h(rail.separator_box_height)
         .flex()
         .items_center()
         .justify_center()
-        .child(
-            div()
-                .w(rail.separator_width)
-                .h(rail.separator_height)
-                .bg(if active {
-                    drag.rail_separator
-                } else {
-                    rail.separator
-                }),
-        )
+        .child(line)
 }
 
 /// 竖条上的图标落点预览：30×30 圆角块填 `buttonDropBackground`；侧边竖条（有分隔线）

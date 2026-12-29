@@ -1,12 +1,13 @@
 //! 本地历史（LocalHistory，INF-P1.4c）：不依赖 VCS 的文件编辑历史、标签、查询与 Diff 内容来源。
 //!
 //! 服务是 Project 级服务（[`crate::application::Project::local_history`]），自动监听工程
-//! VFS 事件记录文件创建/修改/删除/重命名，并把历史持久化到工程状态目录下的
-//! `local-history/history.json`。历史快照可经 [`DiffService`] 的 `local-history` 内容来源
+//! VFS 事件记录文件创建/修改/删除/重命名，并把历史持久化到数据目录下的
+//! `LocalHistory/<ProjectId>/history.json`。历史快照可经 [`DiffService`] 的 `local-history` 内容来源
 //! 与当前工作区/任意修订做差异比较（`DiffContentRequest::local_history`）。
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
+use keyide_base::atomic_file::atomic_write;
 use serde::{Deserialize, Serialize};
 
 use crate::bus::Subscription;
@@ -225,18 +227,13 @@ impl LocalHistoryStore {
         let Some(parent) = storage_path.parent() else {
             return;
         };
-        if std::fs::create_dir_all(parent).is_err() {
-            return;
-        }
-        let tmp = storage_path.with_extension("json.tmp");
-        if std::fs::write(&tmp, bytes).is_err() {
-            return;
-        }
-        if std::fs::remove_file(storage_path).is_ok() {
-            let _ = std::fs::rename(&tmp, storage_path);
-        } else {
-            let _ = std::fs::write(storage_path, std::fs::read(&tmp).unwrap_or_default());
-            let _ = std::fs::remove_file(&tmp);
+        let result = std::fs::create_dir_all(parent)
+            .and_then(|()| atomic_write(storage_path, |file| file.write_all(&bytes)));
+        if let Err(error) = result {
+            crate::debug_log::warn(format!(
+                "无法保存本地历史 {}: {error}",
+                storage_path.display()
+            ));
         }
     }
 
@@ -961,7 +958,7 @@ pub(crate) fn install_project_services(context: &crate::application::ProjectInst
     let vfs = context.require::<VfsService>();
     let local_history = LocalHistoryService::open_with_ignored_dirs(
         context.root.map(Path::to_path_buf),
-        context.state_dir.join("local-history"),
+        context.data_dir("LocalHistory"),
         LocalHistoryLimits::default(),
         vfs.as_ref().clone(),
         scan_policy

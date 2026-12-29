@@ -3,6 +3,12 @@
 //! 公共契约保持平台中性：搜索结果是纯数据（标题/副标题/高亮字符区间/动作载荷），
 //! 取消通过 [`CancelToken`] 协作；产品 UI 只负责把统一结果渲染为命令面板行并执行动作。
 
+mod file_search;
+pub use file_search::{
+    DEFAULT_FILE_SEARCH_MAX_FILES, DEFAULT_FILE_SEARCH_MAX_RESULTS, FileSearchError,
+    FileSearchFile, FileSearchMatch, FileSearchPlan, FileSearchQuery, FileSearchResponse,
+};
+
 #[cfg(test)]
 mod tests;
 
@@ -12,7 +18,7 @@ use std::path::{Path, PathBuf};
 use crate::application::{Application, Project};
 use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
 use crate::index::{FileIndexEntry, IndexService, SymbolIndexEntry, TextSearchHit};
-use crate::language::TextRange;
+use crate::language::{OutlineKind, TextRange};
 use crate::plugin::PluginHost;
 use crate::tasks::CancelToken;
 
@@ -87,6 +93,8 @@ pub struct SearchResult {
     pub highlights: Vec<SearchHighlight>,
     pub action: SearchAction,
     pub enabled: bool,
+    /// Present for symbol results so the UI can distinguish classes from members.
+    pub symbol_kind: Option<OutlineKind>,
 }
 
 impl SearchResult {
@@ -98,6 +106,7 @@ impl SearchResult {
             highlights: Vec::new(),
             action: SearchAction::None,
             enabled: true,
+            symbol_kind: None,
         }
     }
 
@@ -125,6 +134,23 @@ impl SearchResult {
         self.enabled = false;
         self
     }
+
+    pub fn with_symbol_kind(mut self, kind: OutlineKind) -> Self {
+        self.symbol_kind = Some(kind);
+        self
+    }
+}
+
+/// Whether an outline symbol belongs in the `Classes` tab.
+pub fn is_class_symbol_kind(kind: OutlineKind) -> bool {
+    matches!(
+        kind,
+        OutlineKind::Class
+            | OutlineKind::Struct
+            | OutlineKind::Enum
+            | OutlineKind::Interface
+            | OutlineKind::Type
+    )
 }
 
 /// 一个 contributor 产出的分组。
@@ -203,6 +229,10 @@ pub struct SearchRequest<'a> {
     pub cancel: CancelToken,
     pub application: &'a Application,
     pub project: Option<&'a Project>,
+    /// Selected Search Everywhere tab id (`classes`, `files`, `symbols`, ...), or `None` for All.
+    pub tab: Option<&'a str>,
+    /// Whether non-project items (for example open external documents) may be returned.
+    pub include_non_project: bool,
     /// 产品宿主可选暴露的原生应用句柄（插件契约不应依赖；内置产品 contributor 用于动作/设置查询）。
     pub native_app: Option<&'a dyn Any>,
 }
@@ -322,6 +352,26 @@ impl SearchService {
         })
     }
 
+    /// Symbol search with a per-symbol predicate, used by the `Classes` tab.
+    pub fn search_symbols_filtered_with_cancel(
+        &self,
+        query: &str,
+        scope: &SearchScope,
+        limit: usize,
+        cancel: &CancelToken,
+        keep_symbol: impl Fn(&SymbolIndexEntry) -> bool,
+    ) -> Vec<SymbolIndexEntry> {
+        self.index.query_snapshot(|snapshot| {
+            snapshot.search_symbols_scoped_filtered(
+                query,
+                limit,
+                |path| scope.contains(path),
+                keep_symbol,
+                Some(cancel),
+            )
+        })
+    }
+
     /// 运行所有已注册的 Search Everywhere contributor，按扩展点顺序分组返回。
     ///
     /// 每个 contributor 前/后都检查取消令牌；被取消时停止后续 contributor 并标记
@@ -334,9 +384,27 @@ impl SearchService {
         cancel: &CancelToken,
         host: &dyn SearchHost,
     ) -> SearchResponse {
+        self.search_everywhere_in_tab(query, scope, limit, cancel, host, None, false)
+    }
+
+    /// Search Everywhere with an explicit tab and non-project inclusion flag.
+    #[allow(clippy::too_many_arguments)]
+    pub fn search_everywhere_in_tab(
+        &self,
+        query: &str,
+        scope: &SearchScope,
+        limit: usize,
+        cancel: &CancelToken,
+        host: &dyn SearchHost,
+        tab: Option<&str>,
+        include_non_project: bool,
+    ) -> SearchResponse {
         let application = host.application();
         let project = host.project();
         let entries = application.extensions().items(&SEARCH_EVERYWHERE_EP);
+        let tab = tab
+            .map(str::trim)
+            .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("all"));
         let mut groups = Vec::new();
         let mut cancelled = false;
         for entry in entries {
@@ -348,6 +416,15 @@ impl SearchService {
             if descriptor.id.trim().is_empty() {
                 continue;
             }
+            let contributes_to_tab = match tab {
+                None => true,
+                Some("classes") => descriptor.id == "symbols",
+                Some("actions") => descriptor.id == "actions" || descriptor.id == "settings",
+                Some(selected) => descriptor.id == selected,
+            };
+            if !contributes_to_tab {
+                continue;
+            }
             let request = SearchRequest {
                 query,
                 scope,
@@ -355,6 +432,8 @@ impl SearchService {
                 cancel: cancel.clone(),
                 application,
                 project,
+                tab,
+                include_non_project,
                 native_app: host.native_app(),
             };
             let mut results = entry.value.search(&request);

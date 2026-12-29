@@ -2058,7 +2058,7 @@ impl KeymapState {
                     },
                 ));
             }
-            page = page.child(menu);
+            page = page.child(controls::choice_popup(menu));
         }
         if self.open_menu == Some(KeymapMenu::Gear) {
             let active_is_user = self.keymap_is_user_scheme(&self.active_scheme);
@@ -2134,7 +2134,7 @@ impl KeymapState {
                     },
                 ));
             }
-            page = page.child(menu);
+            page = page.child(controls::choice_popup(menu));
         }
 
         // ---------- 对话框 ----------

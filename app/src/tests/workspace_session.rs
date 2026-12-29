@@ -10,11 +10,16 @@ pub use keyide_ui::api::runtime::workspace::{
     task_status, terminal, tests, tree, vcs,
 };
 
-pub(crate) fn install_services(cx: &mut App, session: &Session) {
+pub(crate) fn install_services(
+    cx: &mut App,
+    session: &Session,
+    project: &keyide_platform::application::Project,
+) {
     session.install_panel_services(cx);
     keyide_ui::api::panels::targets_service::install(cx, session.import(), session.build());
     keyide_ui::api::panels::console_service::install(cx, session.run(), session.build());
     keyide_ui::api::panels::editor_services::install(cx, session.editor());
     keyide_ui::api::panels::debug_service::install(cx, session.debug(), session.editor());
+    keyide_ui::api::runtime::workspace::install_search_services(cx, session, project);
     keyide_product_idea::tree_panel::install(cx, session.tree(), Some(session.editor()));
 }

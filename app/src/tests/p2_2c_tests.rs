@@ -63,7 +63,7 @@ fn temp_base(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
     }
     let project = base.join("project");
     let config = base.join("config");
-    let extensions = config.join("extensions");
+    let extensions = config.join("plugins");
     std::fs::create_dir_all(&project).expect("建工程目录");
     std::fs::create_dir_all(&extensions).expect("建扩展目录");
     std::fs::write(project.join("notes.txt"), "hello\n").expect("写测试文件");
@@ -88,7 +88,7 @@ fn write_manifest(
         "entry": {"program": program, "args": []},
         "permissions": permissions
     });
-    let dir = config.join("extensions");
+    let dir = config.join("plugins");
     std::fs::create_dir_all(&dir).expect("建扩展目录");
     std::fs::write(
         dir.join(file),
@@ -329,7 +329,7 @@ fn persisted_disabled_runtime_plugin_is_skipped_on_boot_and_toggle_starts_and_st
     // 持久化验证：设置文件落盘，新 Application 读取同一禁用状态。
     assert!(
         config
-            .join("settings")
+            .join("options")
             .join("plugins.disabled.json")
             .exists()
     );
@@ -363,9 +363,9 @@ fn manifest_update_is_recorded_persisted_and_displayed_in_plugins_page(cx: &mut 
         &fixture,
         &["command", "settings", "language", "debugAdapter"],
     );
-    let state_path = config.join(EXTENSIONS_STATE_FILE);
+    let state_path = config.join("options").join(EXTENSIONS_STATE_FILE);
     let seed = ExtensionHostService::with_state_path(&state_path);
-    let report = seed.load_manifests_from_dir(&config.join("extensions"));
+    let report = seed.load_manifests_from_dir(&config.join("plugins"));
     assert!(report.updates.is_empty());
     assert_eq!(
         seed.installed_version("fixture.host").unwrap().last_version,

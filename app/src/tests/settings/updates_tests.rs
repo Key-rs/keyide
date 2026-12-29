@@ -148,8 +148,13 @@ fn updates_page_controls_defaults_apply_persist_and_reset(cx: &mut TestAppContex
                 && pages.updates_is_dirty(cx)
         }));
 
-        // 「检查更新」调用真实更新服务并更新上次检查时间/提示。
+        // 「检查更新」在后台任务中运行真实更新服务；先触发，稍后检查完成态。
         window.click("settings-updates-check-now", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         let message = window
             .find("settings-message")
@@ -309,6 +314,104 @@ fn updates_page_reports_transaction_validation_on_the_updates_page(cx: &mut Test
     })
     .unwrap();
     assert_eq!(settings.get_raw(KEY).unwrap().as_bool(), Some(true));
+    std::fs::remove_dir_all(base).ok();
+}
+
+#[gpui_kit::test]
+fn updates_page_updater_channel_auto_download_and_download_flow(cx: &mut TestAppContext) {
+    let base = init_updates_workspace(cx, "updater-flow");
+    let config = base.join("config");
+    let updates_dir = config.join("updates");
+    std::fs::create_dir_all(&updates_dir).unwrap();
+    let installer = updates_dir.join("KeyIDE-9.9.9-Setup.exe");
+    std::fs::write(&installer, b"test").unwrap();
+    let installer_url = format!("file:///{}", installer.to_string_lossy().replace('\\', "/"));
+    std::fs::write(
+        updates_dir.join("feed.json"),
+        keyide_platform::serde_json::to_string_pretty(&keyide_platform::serde_json::json!({
+            "schemaVersion": 1,
+            "platform": "windows-x64",
+            "release": {
+                "version": "9.9.9",
+                "channel": "beta",
+                "publishedAt": "2026-12-29T00:00:00Z",
+                "notes": "测试更新",
+                "installer": {
+                    "urls": [installer_url],
+                    "size": 4,
+                    "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+                }
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
+    application
+        .updater()
+        .set_feed_path(updates_dir.join("feed.json"));
+    let (handle, _view, pages) = add_updates_window(cx, 1040., 900.);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        for id in [
+            "settings-updates-channel",
+            "settings-updates-auto-download",
+            "settings-updates-status-row",
+            "settings-updates-status",
+        ] {
+            assert!(window.try_find(id).is_some(), "缺少更新页控件 {id}");
+        }
+        window.click("settings-updates-channel", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            application.updater().settings().channel,
+            keyide_platform::updater::UpdateChannel::Beta
+        );
+        window.click("settings-updates-check-now", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("settings-updates-download").is_some(),
+            "发现更新后应显示下载按钮：{}",
+            window
+                .find("settings-updates-status")
+                .label()
+                .unwrap_or_default()
+        );
+        window.click("settings-updates-download", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("settings-updates-install").is_some(),
+            "下载校验后应显示安装按钮：{}",
+            window
+                .find("settings-updates-status")
+                .label()
+                .unwrap_or_default()
+        );
+        window.click("settings-updates-auto-download", cx);
+        window.render_frame(cx);
+        assert!(application.updater().settings().silent_updates);
+        assert_eq!(
+            pages.read_with(cx, |pages, cx| pages.updates_value("check_ide_updates", cx)),
+            Some(true)
+        );
+    })
+    .unwrap();
+    let stored = application.updater().settings();
+    assert!(stored.silent_updates);
+    assert_eq!(
+        stored.channel,
+        keyide_platform::updater::UpdateChannel::Beta
+    );
     std::fs::remove_dir_all(base).ok();
 }
 

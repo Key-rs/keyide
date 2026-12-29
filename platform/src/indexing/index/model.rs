@@ -13,6 +13,8 @@ use crate::language::{LanguageRegistry, LineColumn, OutlineKind, TextRange};
 use crate::tasks::CancelToken;
 use crate::vfs::FileType;
 
+use crate::indexing::name_match::{file_match_rank, query_name_rank};
+
 /// 单个文件的索引条目（文件索引）。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileIndexEntry {
@@ -236,18 +238,10 @@ impl IndexSnapshot {
             let rank = if needle.is_empty() {
                 3
             } else {
-                let name = entry.name.to_lowercase();
-                let path = entry.path.to_string_lossy().to_lowercase();
-                if name == needle {
-                    0
-                } else if name.starts_with(&needle) {
-                    1
-                } else if name.contains(&needle) {
-                    2
-                } else if path.contains(&needle) {
-                    3
-                } else {
-                    continue;
+                let path = entry.path.to_string_lossy();
+                match file_match_rank(&needle, &entry.name, &path) {
+                    Some(rank) => rank,
+                    None => continue,
                 }
             };
             scored.push((rank, entry.path.as_os_str().len(), entry));
@@ -297,7 +291,7 @@ impl IndexSnapshot {
             for term in &terms {
                 let mut found = false;
                 for (word, positions) in &entry.words {
-                    if word.starts_with(term.as_str()) {
+                    if word.contains(term.as_str()) {
                         found = true;
                         lines.extend(positions.iter().map(|position| position.line));
                     }
@@ -328,6 +322,19 @@ impl IndexSnapshot {
         accept: impl Fn(&Path) -> bool,
         cancel: Option<&CancelToken>,
     ) -> Vec<SymbolIndexEntry> {
+        self.search_symbols_scoped_filtered(query, limit, accept, |_| true, cancel)
+    }
+
+    /// Symbol search with an optional per-symbol predicate (for example the
+    /// Search Everywhere `Classes` tab keeping only class-like kinds).
+    pub fn search_symbols_scoped_filtered(
+        &self,
+        query: &str,
+        limit: usize,
+        accept: impl Fn(&Path) -> bool,
+        keep_symbol: impl Fn(&SymbolIndexEntry) -> bool,
+        cancel: Option<&CancelToken>,
+    ) -> Vec<SymbolIndexEntry> {
         if limit == 0 {
             return Vec::new();
         }
@@ -337,23 +344,14 @@ impl IndexSnapshot {
             if needle.is_empty() {
                 return Some(3);
             }
-            let name = symbol.name.to_lowercase();
-            if name == needle {
-                Some(0)
-            } else if name.starts_with(&needle) {
-                Some(1)
-            } else if name.contains(&needle) {
-                Some(2)
-            } else {
-                None
-            }
+            query_name_rank(&needle, &symbol.name)
         };
         for symbols in self.symbols.values() {
             if cancel.is_some_and(CancelToken::is_cancelled) {
                 break;
             }
             for symbol in symbols {
-                if !accept(&symbol.path) {
+                if !accept(&symbol.path) || !keep_symbol(symbol) {
                     continue;
                 }
                 if let Some(rank) = score(symbol) {
@@ -368,7 +366,7 @@ impl IndexSnapshot {
                 }
                 let syntax = self.symbols.get(path).map_or(&[][..], Vec::as_slice);
                 for symbol in symbols {
-                    if !accept(&symbol.path) {
+                    if !accept(&symbol.path) || !keep_symbol(symbol) {
                         continue;
                     }
                     let duplicate = syntax.iter().any(|existing| {

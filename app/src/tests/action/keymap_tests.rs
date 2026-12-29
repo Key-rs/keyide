@@ -30,8 +30,8 @@ fn every_binding_points_at_a_registered_live_entry(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn the_table_is_exactly_those_twenty_three_slots() {
-    // 这条钉的是**表本身**：二十三行键串到动作 id 的映射逐字比一遍。
+fn the_table_is_exactly_those_twenty_five_slots() {
+    // 这条钉的是**表本身**：二十五行键串到动作 id 的映射逐字比一遍。
     // 用例 1（`every_binding_points_at_a_registered_live_entry`）只遍历"表里每条都登记且是 Live"，
     // 表缩水成五行、或某行指错动作 id 而那个 id 恰好也活着，它都照样绿——这里补上。
     let got: Vec<(&str, &str)> = bindings()
@@ -48,6 +48,8 @@ fn the_table_is_exactly_those_twenty_three_slots() {
             ("shift-escape", "kit:ToggleZoom"),
             ("ctrl-shift-a", "GotoAction"),
             ("ctrl-s", "SaveAll"),
+            ("ctrl-shift-f", "FindInPath"),
+            ("ctrl-shift-r", "ReplaceInPath"),
             ("f12", "GoToDefinition"),
             ("shift-f6", "RenameSymbolAction"),
             ("ctrl-p", "ShowParameterInfoAction"),
@@ -85,6 +87,8 @@ fn shortcut_text_reads_the_first_matching_row() {
     assert_eq!(shortcut_text("kit:ToggleZoom"), Some("Shift+Esc".into()));
     assert_eq!(shortcut_text("GotoAction"), Some("Ctrl+Shift+A".into()));
     assert_eq!(shortcut_text("SaveAll"), Some("Ctrl+S".into()));
+    assert_eq!(shortcut_text("FindInPath"), Some("Ctrl+Shift+F".into()));
+    assert_eq!(shortcut_text("ReplaceInPath"), Some("Ctrl+Shift+R".into()));
     assert_eq!(shortcut_text("GoToDefinition"), Some("F12".into()));
     assert_eq!(shortcut_text("RenameSymbolAction"), Some("Shift+F6".into()));
     assert_eq!(

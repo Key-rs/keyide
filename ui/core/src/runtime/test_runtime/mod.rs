@@ -5,7 +5,7 @@ mod report;
 
 pub use report::TestRunState;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::runtime::TaskServiceGpuiExt as _;
@@ -17,11 +17,13 @@ use keyide_platform::test_runner::{
     TestRunSummary, TestRunner, TestRunnerCapabilities,
 };
 
+use super::run::{ProjectExecutionTasks, restricted_execution};
 use report::{CollectedTestRun, RegisteredSuite, render_report_lines, test_error_to_task};
 
 pub struct TestRuntime {
     root: Option<PathBuf>,
     project: Option<Project>,
+    tasks: Option<ProjectExecutionTasks>,
     run: Option<Entity<crate::runtime::run::RunRuntime>>,
     runners: Vec<Arc<dyn TestRunner>>,
     suites: Vec<RegisteredSuite>,
@@ -42,6 +44,7 @@ impl TestRuntime {
         Self {
             root: None,
             project: None,
+            tasks: None,
             run,
             runners: Vec::new(),
             suites: Vec::new(),
@@ -131,7 +134,13 @@ impl TestRuntime {
         self.generation = self.generation.wrapping_add(1);
         self._discover_task = None;
         self._run_task = None;
+        let root = root.and_then(|_| project.root().map(Path::to_path_buf));
         self.root = root.clone();
+        if self.project.as_ref().map(Project::id) != Some(project.id()) {
+            self.tasks = project
+                .is_folder()
+                .then(|| ProjectExecutionTasks::new(project, "测试"));
+        }
         self.project = Some(project.clone());
         self.runners.clear();
         self.suites.clear();
@@ -139,7 +148,7 @@ impl TestRuntime {
         self.summary = None;
         self.report_tree = None;
         self.state = TestRunState::Idle;
-        let Some(root) = root else {
+        let Some(root) = root.filter(|_| project.is_trusted()) else {
             cx.notify();
             return;
         };
@@ -154,6 +163,35 @@ impl TestRuntime {
         cx.notify();
     }
 
+    pub(crate) fn trust_changed(&mut self, cx: &mut Context<Self>) {
+        let Some(project) = self.project.clone() else {
+            return;
+        };
+        let Some(message) = restricted_execution(&project) else {
+            self.reload_project(cx);
+            return;
+        };
+        self.generation = self.generation.wrapping_add(1);
+        self._discover_task = None;
+        self._run_task = None;
+        self.runners.clear();
+        self.suites.clear();
+        if let TestRunState::Running { name } = &self.state
+            && let Some(run) = &self.run
+        {
+            run.update(cx, |run, cx| {
+                run.fail_external_task(&format!("测试 {name}"), message, cx);
+            });
+        }
+        self.state = match self.state {
+            TestRunState::Discovering | TestRunState::Running { .. } | TestRunState::Cancelled => {
+                TestRunState::Cancelled
+            }
+            _ => TestRunState::Idle,
+        };
+        cx.notify();
+    }
+
     /// 重新读取工程级测试设置并重新发现套件；设置页保存 `test.command` 后调用。
     pub fn reload_project(&mut self, cx: &mut Context<Self>) {
         if let (Some(root), Some(project)) = (self.root.clone(), self.project.clone()) {
@@ -162,12 +200,12 @@ impl TestRuntime {
     }
 
     fn spawn_discover(&mut self, root: PathBuf, cx: &mut Context<Self>) {
-        let Some(project) = self.project.clone() else {
+        let Some(tasks) = self.tasks.as_ref() else {
             return;
         };
+        let tasks = tasks.service();
         let runners = self.runners.clone();
         let generation = self.generation;
-        let tasks = project.tasks();
         let weak = cx.weak_entity();
         let handle = tasks.spawn_with_completion_gpui(
             cx,
@@ -221,6 +259,9 @@ impl TestRuntime {
 
     /// 运行全部已发现的测试套件；复用 Run 控制台展示结果与汇总。
     pub fn run_tests(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        if let Some(message) = self.project.as_ref().and_then(restricted_execution) {
+            return Err(message.to_string());
+        }
         if self.is_running() {
             return Err("测试正在发现或运行中".to_string());
         }
@@ -239,9 +280,10 @@ impl TestRuntime {
         let Some(root) = self.root.clone() else {
             return Err("没有打开的工程".to_string());
         };
-        let Some(project) = self.project.clone() else {
+        let Some(tasks) = self.tasks.as_ref() else {
             return Err("测试运行时未绑定工程".to_string());
         };
+        let tasks = tasks.service();
         let label = self.suites[0].suite.name.clone();
         if let Some(run) = self.run.clone() {
             run.update(cx, |run, cx| run.begin_external_task(&label, "测试", cx))?;
@@ -253,7 +295,6 @@ impl TestRuntime {
         self.summary = None;
         self.report_tree = None;
         self.state = TestRunState::Running { name: label };
-        let tasks = project.tasks();
         let weak = cx.weak_entity();
         let handle = tasks.spawn_with_completion_gpui(
             cx,

@@ -21,7 +21,7 @@ use gpui_kit::component::input::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, Focusable as _, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
 
@@ -80,6 +80,23 @@ pub(super) struct FindBarState {
     pub replace: Option<Entity<InputState>>,
     /// 当前挂载在活动编辑器上的 overview ruler 命中刻度集合 `(tab_id, collection)`。
     pub overview: Option<(u64, OverviewRulerDecorationCollection)>,
+}
+
+impl FindBarState {
+    pub(super) fn bottom(&self) -> Pixels {
+        if self.visible {
+            px(BAR_INSET
+                + FIND_ROW_HEIGHT
+                + 2.
+                + if self.replace_visible {
+                    REPLACE_ROW_HEIGHT
+                } else {
+                    0.
+                })
+        } else {
+            px(0.)
+        }
+    }
 }
 
 impl EditorPanel {

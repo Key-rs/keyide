@@ -2,8 +2,10 @@
 //! 变更事件、事务与导入导出；只依赖 keyide-base 与 serde/serde_json。
 
 use std::fmt;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use keyide_base::atomic_file::atomic_write;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -26,7 +28,6 @@ pub use service::{
 
 const MAX_KEY_LEN: usize = 128;
 const JSON_SUFFIX: &str = ".json";
-const TEMP_SUFFIX: &str = ".tmp";
 
 /// 设置层级：读取按 Default ← Application ← Project ← Workspace 合并，后者覆盖前者。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -93,6 +94,11 @@ pub enum SettingsError {
         key: String,
         scope: SettingScope,
     },
+    /// 一次提交中途失败，且至少一个旧值也未能恢复。
+    RollbackFailed {
+        original: Box<SettingsError>,
+        failures: Vec<String>,
+    },
 }
 
 impl fmt::Display for SettingsError {
@@ -135,6 +141,13 @@ impl fmt::Display for SettingsError {
             ),
             Self::ScopeUnavailable { key, scope } => {
                 write!(f, "设置 {key} 所在的 {scope} 作用域未挂载")
+            }
+            Self::RollbackFailed { original, failures } => {
+                write!(
+                    f,
+                    "设置提交失败: {original}；回滚失败: {}",
+                    failures.join("; ")
+                )
             }
         }
     }
@@ -184,7 +197,7 @@ impl SettingsStore {
             })
     }
 
-    /// 原子保存设置：先写同目录 `<key>.json.tmp`，成功后 rename 覆盖目标。
+    /// 原子保存设置：完整写入并落盘后替换目标，失败不破坏旧文件。
     pub fn save_json<T: Serialize>(&self, key: &str, value: &T) -> Result<(), SettingsError> {
         let path = self.path_for(key)?;
         let json = serde_json::to_string_pretty(value).map_err(|err| SettingsError::Json {
@@ -197,27 +210,12 @@ impl SettingsStore {
             message: format!("创建目录失败: {err}"),
         })?;
 
-        let temp = self.root.join(format!("{key}{JSON_SUFFIX}{TEMP_SUFFIX}"));
-        std::fs::write(&temp, json).map_err(|err| {
-            let cleanup = match std::fs::remove_file(&temp) {
-                Ok(()) => String::new(),
-                Err(cleanup) if cleanup.kind() == std::io::ErrorKind::NotFound => String::new(),
-                Err(cleanup) => format!("；清理临时文件失败: {cleanup}"),
-            };
+        atomic_write(&path, |file| file.write_all(json.as_bytes())).map_err(|err| {
             SettingsError::Io {
-                path: temp.clone(),
-                message: format!("写入临时文件失败: {err}{cleanup}"),
-            }
-        })?;
-
-        match std::fs::rename(&temp, &path) {
-            Ok(()) => Ok(()),
-            // 临时文件留着不删，但把位置说清楚：静默吞掉失败会让调用方以为已经存好了。
-            Err(err) => Err(SettingsError::Io {
                 path: path.clone(),
-                message: format!("替换目标失败，新内容留在 {}: {err}", temp.display()),
-            }),
-        }
+                message: format!("原子写入设置失败: {err}"),
+            }
+        })
     }
 
     /// 删除设置文件；文件原本不存在返回 `Ok(false)`，存在并删除返回 `Ok(true)`。

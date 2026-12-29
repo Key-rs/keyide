@@ -32,7 +32,17 @@ fn a_clean_start_shows_home_with_project_tools_and_a_separate_action_island(
     cx: &mut TestAppContext,
 ) {
     let dir = std::env::temp_dir().join(format!("keyide-home-clean-start-{}", std::process::id()));
-    cx.update(|cx| crate::app::launch_in(cx, None, None, dir.clone(), &[]));
+    cx.update(|cx| {
+        crate::app::launch_in(
+            cx,
+            crate::app::Startup::Restore {
+                cli_folder: None,
+                env_folder: None,
+            },
+            dir.clone(),
+            &[],
+        );
+    });
     let handle = cx.open_window(size(px(1384.), px(992.)), |window, cx| {
         let view = cx.new(|cx| Workspace::new(window, cx));
         gpui_kit::base::Root::new(view, window, cx)
@@ -313,7 +323,17 @@ fn closing_the_last_project_from_the_menu_saves_it_and_returns_to_home(cx: &mut 
     cx.update_window(handle, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    cx.update(|cx| crate::app::launch_in(cx, None, None, base.join("config"), &[]));
+    cx.update(|cx| {
+        crate::app::launch_in(
+            cx,
+            crate::app::Startup::Restore {
+                cli_folder: None,
+                env_folder: None,
+            },
+            base.join("config"),
+            &[],
+        );
+    });
     let restored = cx.open_window(size(px(1384.), px(992.)), |window, cx| {
         let view = cx.new(|cx| Workspace::new(window, cx));
         gpui_kit::base::Root::new(view, window, cx)
@@ -913,6 +933,142 @@ fn build_action_without_external_system_reports_notification(cx: &mut TestAppCon
             notifications.history()
         );
     });
+    std::fs::remove_dir_all(&base).ok();
+}
+
+#[gpui_kit::test]
+fn dragging_along_the_rail_switches_at_the_separator_then_the_bottom_dock(cx: &mut TestAppContext) {
+    use crate::plugin::PanelName;
+    use gpui_kit::MouseButton::Left;
+    use gpui_kit::component::dock::DockPlacement;
+    use gpui_kit::test::TestEventExt as _;
+    use keyide_ui::api::chrome::rail::{RAIL_LEFT_ID, RAIL_RIGHT_ID};
+
+    let (handle, view, base) = open_fresh_workspace(cx, "drag-rail-zones");
+    cx.update_window(handle, |_, window, cx| {
+        let area = view.read(cx).dock_area.clone();
+        let name = PanelName("database");
+        let wid = layout_window_id(cx);
+        area.update(cx, |area, cx| {
+            for split in [false, true] {
+                for panel in crate::dock::tool_windows::group_entries_for(
+                    wid,
+                    cx,
+                    DockPlacement::Bottom,
+                    split,
+                ) {
+                    if panel.visible {
+                        locator::hide(area, panel.name, window, cx);
+                    }
+                }
+            }
+        });
+        window.render_frame(cx);
+        assert!(!area.read(cx).is_dock_open(DockPlacement::Bottom));
+
+        let assert_target = |window: &gpui_kit::Window, label| {
+            assert_eq!(
+                window.find("tool-window-drop-tooltip").label(),
+                Some(label),
+                "pointer: {:?}",
+                window.mouse_position()
+            );
+        };
+        let assert_drop = |cx: &gpui_kit::App, anchor, split| {
+            let snapshot = crate::dock::tool_windows::saved_snapshot_for(layout_window_id(cx), cx);
+            let panel = snapshot
+                .iter()
+                .find(|panel| panel.name == "database")
+                .unwrap();
+            assert_eq!((panel.anchor, panel.is_split), (anchor, split));
+            assert!(shown(cx, area.read(cx), name));
+        };
+        for (rail_id, side, split, side_top, side_bottom, footer_label) in [
+            (
+                RAIL_RIGHT_ID,
+                DockPlacement::Right,
+                true,
+                "移至 右侧 顶部",
+                "移至 右侧 底部",
+                "移至 底部 右侧",
+            ),
+            (
+                RAIL_LEFT_ID,
+                DockPlacement::Left,
+                false,
+                "移至 左侧 顶部",
+                "移至 左侧 底部",
+                "移至 底部 左侧",
+            ),
+        ] {
+            let rail = window.find(rail_id).bounds();
+            let near_top = point(rail.center().x, rail.origin.y + px(20.));
+            let from = window.find("rail-cell-database").bounds().center();
+            window.pointer_move(from, None, cx);
+            window.pointer_down(from, Left, cx);
+            window.pointer_move(near_top, Some(Left), cx);
+            window.pointer_move(near_top, Some(Left), cx);
+            assert_target(window, side_top);
+            let top_preview = window.find("tool-window-drop-region").bounds();
+
+            let line = window
+                .find("tool-window-drop-separator")
+                .bounds()
+                .center()
+                .y;
+            let below_line = point(rail.center().x, line + px(3.));
+            assert!(below_line.y < rail.center().y, "须在旧竖条中线以上测试");
+            window.pointer_move(below_line, Some(Left), cx);
+            assert_target(window, side_bottom);
+            assert!(
+                window.find("tool-window-drop-region").bounds().origin.y > top_preview.origin.y
+            );
+
+            let footer = point(rail.center().x, rail.origin.y + rail.size.height * 0.85);
+            window.pointer_move(footer, Some(Left), cx);
+            assert_target(window, footer_label);
+            let bottom_preview = window.find("tool-window-drop-region").bounds();
+            assert!(bottom_preview.origin.y > below_line.y);
+            let before_footer = point(footer.x, bottom_preview.origin.y - px(3.));
+            let after_footer = point(footer.x, bottom_preview.origin.y + px(3.));
+            window.pointer_move(before_footer, Some(Left), cx);
+            assert_target(window, side_bottom);
+            window.pointer_move(after_footer, Some(Left), cx);
+            assert_target(window, footer_label);
+
+            // Leave the rail and come back before releasing. An unrelated drop zone
+            // must not keep the rail's preview, even if its dock is closed.
+            window.pointer_move(
+                point(window.viewport_size().width / 2., px(20.)),
+                Some(Left),
+                cx,
+            );
+            assert!(window.try_find("tool-window-drop-tooltip").is_none());
+            if split {
+                window.pointer_move(below_line, Some(Left), cx);
+                assert_target(window, side_bottom);
+                window.pointer_up(below_line, Left, cx);
+                assert_drop(cx, side, true);
+
+                assert!(!area.read(cx).is_dock_open(DockPlacement::Bottom));
+                let from = window.find("rail-cell-database").bounds().center();
+                window.pointer_move(from, None, cx);
+                window.pointer_down(from, Left, cx);
+                window.pointer_move(footer, Some(Left), cx);
+            }
+            window.pointer_move(footer, Some(Left), cx);
+            assert_target(window, footer_label);
+            window.pointer_up(footer, Left, cx);
+            assert_drop(cx, DockPlacement::Bottom, split);
+            assert!(window.try_find("tool-window-drop-tooltip").is_none());
+        }
+
+        let rail = window.find(RAIL_RIGHT_ID).bounds();
+        let from = window.find("rail-cell-database").bounds().center();
+        window.drag(from, point(rail.center().x, rail.origin.y + px(20.)), cx);
+        assert_drop(cx, DockPlacement::Right, false);
+    })
+    .unwrap();
     std::fs::remove_dir_all(&base).ok();
 }
 

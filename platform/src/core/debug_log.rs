@@ -1,6 +1,6 @@
 //! 产品诊断日志适配层（INF-P0.5c）：把 `debug_log!` 与错误报告接入平台统一 `LogService`。
 //!
-//! `KEYIDE_DEBUG=1` 时记录全部级别到 stderr 并追加 `<config>/debug.log`（`KEYIDE_DEBUG_LOG`
+//! `KEYIDE_DEBUG=1` 时记录全部级别到 stderr 并追加 `data/log/debug.log`（`KEYIDE_DEBUG_LOG`
 //! 可覆盖路径）；未开启时仅 Warn/Error 输出到 stderr，保持原有零诊断噪音行为。
 
 use std::cell::RefCell;
@@ -19,11 +19,13 @@ pub fn enabled() -> bool {
     }
 }
 
-fn resolve_log_path(config_dir: PathBuf, override_path: Option<OsString>) -> PathBuf {
-    match override_path.filter(|value| !value.is_empty()) {
-        Some(path) => PathBuf::from(path),
-        None => config_dir.join("debug.log"),
+fn resolve_log_path(mut data_root: PathBuf, override_path: Option<OsString>) -> PathBuf {
+    if let Some(path) = override_path.filter(|value| !value.is_empty()) {
+        return PathBuf::from(path);
     }
+    data_root.push("log");
+    data_root.push("debug.log");
+    data_root
 }
 
 pub fn log_path() -> PathBuf {
@@ -218,10 +220,10 @@ mod tests {
     use crate::notifications::NotificationRequest;
 
     #[test]
-    fn log_path_defaults_to_config_dir_and_honors_override() {
+    fn log_path_defaults_to_data_log_dir_and_honors_override() {
         assert_eq!(
             resolve_log_path(PathBuf::from(r"D:\cfg"), None),
-            PathBuf::from(r"D:\cfg").join("debug.log")
+            PathBuf::from(r"D:\cfg").join("log").join("debug.log")
         );
         assert_eq!(
             resolve_log_path(

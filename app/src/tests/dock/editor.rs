@@ -10,4 +10,8 @@ pub use keyide_ui::api::panels::editor::{
 #[cfg(test)]
 mod breakpoint_tests;
 #[cfg(test)]
+mod code_vision_tests;
+#[cfg(test)]
+mod inspection_tests;
+#[cfg(test)]
 mod tests;

@@ -1,20 +1,21 @@
 //! 多工程/多窗口会话注册表（INF-P2.1a）。
 //!
 //! `WindowSessionService` 是应用级服务：记录每个逻辑窗口绑定的工程（稳定 `ProjectId` 与根路径）
-//! 和窗口几何/激活状态，并原子持久化到 `config/window-sessions.json`。它只保存中性数据，
+//! 和窗口几何/激活状态，并原子持久化到 `data/workspace/window-sessions.json`。它只保存中性数据，
 //! 不认识 GPUI 窗口或产品布局；窗口句柄 <-> 逻辑窗口 id 的映射由产品壳维护。
 //!
-//! 产品单窗口阶段先用它恢复活动窗口的工程、尺寸与（按工程状态目录落盘的）布局；后续
-//! 多窗口运行时可直接按 `windows()` 逐条恢复全部窗口。每个工程自身的设置、文档、索引、
-//! 布局仍落在 `config/projects/<ProjectId>/`，因此两个工程天然互不串状态。
+//! 恢复会话时按 `windows()` 逐条恢复窗口。工程各自的布局和设置落在
+//! `data/workspace/<ProjectId>/`，因此两个工程不串状态。
 
 use std::cell::RefCell;
 use std::fmt;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use keyide_base::atomic_file::atomic_write;
 use serde::{Deserialize, Serialize};
 
-use crate::application::{Application, Project, ProjectId};
+use crate::application::{Application, Project, ProjectId, WORKSPACE_DIR};
 use crate::logging::now_ms;
 
 pub const WINDOW_SESSIONS_FILE: &str = "window-sessions.json";
@@ -139,7 +140,7 @@ struct WindowSessionsState {
 
 /// 应用级窗口会话服务；所有变更即时尝试落盘，失败记入 `last_error` 不丢弃内存状态。
 pub struct WindowSessionService {
-    config_dir: PathBuf,
+    workspace_dir: PathBuf,
     state: RefCell<WindowSessionsState>,
 }
 
@@ -147,7 +148,7 @@ impl fmt::Debug for WindowSessionService {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let state = self.state.borrow();
         f.debug_struct("WindowSessionService")
-            .field("config_dir", &self.config_dir)
+            .field("workspace_dir", &self.workspace_dir)
             .field("windows", &state.windows.len())
             .field("active_window", &state.active_window)
             .field("last_error", &state.last_error)
@@ -156,9 +157,9 @@ impl fmt::Debug for WindowSessionService {
 }
 
 impl WindowSessionService {
-    pub fn new(config_dir: impl AsRef<Path>) -> Self {
-        let config_dir = config_dir.as_ref().to_path_buf();
-        let path = config_dir.join(WINDOW_SESSIONS_FILE);
+    pub fn new(data_root: impl AsRef<Path>) -> Self {
+        let workspace_dir = data_root.as_ref().join(WORKSPACE_DIR);
+        let path = workspace_dir.join(WINDOW_SESSIONS_FILE);
         let mut load_error = None;
         let (windows, active_window) = match std::fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<WindowSessionsFile>(&text) {
@@ -209,7 +210,7 @@ impl WindowSessionService {
             .unwrap_or(0)
             .saturating_add(1);
         Self {
-            config_dir,
+            workspace_dir,
             state: RefCell::new(WindowSessionsState {
                 windows: cleaned,
                 active_window,
@@ -221,7 +222,7 @@ impl WindowSessionService {
     }
 
     pub fn file_path(&self) -> PathBuf {
-        self.config_dir.join(WINDOW_SESSIONS_FILE)
+        self.workspace_dir.join(WINDOW_SESSIONS_FILE)
     }
 
     pub fn load_error(&self) -> Option<String> {
@@ -466,7 +467,7 @@ impl WindowSessionService {
         removed
     }
 
-    /// 原子写入 `window-sessions.json`（同目录临时文件 + 替换）。
+    /// 原子写入 `window-sessions.json`；写入失败时保留上一版快照。
     pub fn persist(&self) -> Result<(), WindowSessionError> {
         let (windows, active) = {
             let state = self.state.borrow();
@@ -479,19 +480,16 @@ impl WindowSessionService {
         };
         let json = serde_json::to_string_pretty(&file)
             .map_err(|error| WindowSessionError::Serialize(error.to_string()))?;
-        std::fs::create_dir_all(&self.config_dir).map_err(|error| WindowSessionError::Io {
-            path: self.config_dir.clone(),
-            message: format!("创建配置目录失败: {error}"),
+        std::fs::create_dir_all(&self.workspace_dir).map_err(|error| WindowSessionError::Io {
+            path: self.workspace_dir.clone(),
+            message: format!("创建工作区状态目录失败: {error}"),
         })?;
         let path = self.file_path();
-        let temp = self.config_dir.join(format!("{WINDOW_SESSIONS_FILE}.tmp"));
-        std::fs::write(&temp, json).map_err(|error| WindowSessionError::Io {
-            path: temp.clone(),
-            message: format!("写临时文件失败: {error}"),
-        })?;
-        std::fs::rename(&temp, &path).map_err(|error| WindowSessionError::Io {
-            path: path.clone(),
-            message: format!("替换窗口会话文件失败: {error}"),
+        atomic_write(&path, |file| file.write_all(json.as_bytes())).map_err(|error| {
+            WindowSessionError::Io {
+                path: path.clone(),
+                message: format!("原子写入窗口会话失败: {error}"),
+            }
         })?;
         self.state.borrow_mut().load_error = None;
         Ok(())

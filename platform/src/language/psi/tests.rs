@@ -1098,6 +1098,9 @@ fn psi_service_cross_file_stub_resolution_references_rename_and_poly_variant() {
     assert_eq!(edit_b.range.slice(b_text), Some("helper"));
     assert_eq!(edit_a.new_text, "renamed");
     assert_eq!(edit_b.new_text, "renamed");
+    assert_eq!(plan.expected_text.get(&a).map(String::as_str), Some(a_text));
+    assert_eq!(plan.expected_text.get(&b).map(String::as_str), Some(b_text));
+    assert_eq!(plan.expected_text.len(), 2);
 
     // 多个 stub 同名声明：C 调用处解析为 poly variant，重命名覆盖两处声明与调用。
     let duplicated_in_d = d_text.find("duplicated").expect("d duplicated");
@@ -1122,6 +1125,14 @@ fn psi_service_cross_file_stub_resolution_references_rename_and_poly_variant() {
         .expect("多候选重命名")
         .expect("重命名计划");
     assert_eq!(ambiguous_plan.edits.len(), 3);
+
+    std::fs::write(&a, format!("\n{a_text}")).expect("移动 a 声明");
+    assert!(
+        service
+            .rename_at(&b, "mini", b_text, helper_in_b, "renamed", &cancel)
+            .is_err()
+    );
+    std::fs::write(&a, a_text).expect("恢复 a");
 
     // 打开文档 overlay：parse 提供未保存文本后，source_text 与 Stub 索引都反映 overlay。
     let updated = "fn fresh_helper() { return 2; }\n";

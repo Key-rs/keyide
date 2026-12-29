@@ -16,19 +16,21 @@ use gpui_kit::component::input::{Editor as KitEditor, EditorState, GutterStyle};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle,
-    Focusable, Global, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
+    AnyElement, App, AppContext as _, AvailableSpace, ClickEvent, Context, Entity, EventEmitter,
+    FocusHandle, Focusable, Global, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
     KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _,
     Pixels, Point, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, TestSupportExt as _, Window, anchored, deferred, div, img, point, px, relative,
+    Subscription, TestSupportExt as _, Window, anchored, canvas, deferred, div, font, img, point,
+    px, relative, size,
 };
 use keyide_platform::commands::CommandPlace;
+use keyide_platform::notifications::WORKSPACE_GROUP;
 
 use crate::actions::carrier::populate_native_menu;
 use crate::components::UiTone;
 use crate::design::{
     Editor, blend_colors_in_rgb, current_editor, current_file_icon, current_header, current_icon,
-    current_settings,
+    current_mono_font, current_settings,
 };
 use crate::editor::manager::EditorNotification;
 use crate::editor::popups::{rename_popup, signature_help_popup};
@@ -37,12 +39,21 @@ use crate::editor::session::EditorSession;
 use crate::panels::PanelFacts;
 use crate::runtime::debug::{BreakpointMarksChanged, DebugRuntime};
 
+const RECOVERY_BANNER_PREFIX: &str = "recovered-draft-";
+
+mod code_vision;
 mod debugger_gutter;
 mod find_bar;
+mod guides;
+mod inspection;
 pub use find_bar::{
     FIND_BAR_ID, FIND_CASE_ID, FIND_CLEAR_ID, FIND_CLOSE_ID, FIND_COUNT_ID, FIND_NEXT_ID,
     FIND_PREV_ID, FIND_QUERY_FIELD_ID, FIND_QUERY_ID, FIND_REPLACE_ALL_ID, FIND_REPLACE_FIELD_ID,
     FIND_REPLACE_ID, FIND_REPLACE_ONE_ID, FIND_TOGGLE_REPLACE_ID, FIND_WORDS_ID,
+};
+pub use inspection::{
+    INSPECTION_ERROR_ID, INSPECTION_HINT_ID, INSPECTION_INFO_ID, INSPECTION_MARK_ID,
+    INSPECTION_NEXT_ID, INSPECTION_PREV_ID, INSPECTION_SUMMARY_ID, INSPECTION_WARNING_ID,
 };
 
 /// 标签条整带。
@@ -174,6 +185,7 @@ impl EditorPanelHost for DefaultEditorPanelHost {
 
 struct TabView {
     index: usize,
+    id: u64,
     name: SharedString,
     dirty: bool,
     pinned: bool,
@@ -192,7 +204,8 @@ pub struct EditorPanel {
     debug: Option<Entity<DebugRuntime>>,
     debugger_gutter: debugger_gutter::DebuggerGutter,
     last_active_tab: Option<u64>,
-    visibility: (bool, bool, bool),
+    preferred_mono_font: Option<SharedString>,
+    visibility: (bool, bool, bool, bool),
     /// 标签溢出/右键菜单是否展开（IDEA-SHELL-08）。
     overflow_open: bool,
     overflow_origin: Point<Pixels>,
@@ -207,6 +220,13 @@ impl EditorPanel {
     pub fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
         let host = editor_panel_host(cx);
         let session = host.session(cx);
+        let preferred = current_mono_font(cx);
+        let preferred_mono_font = cx
+            .text_system()
+            .all_font_names()
+            .binary_search(&preferred)
+            .is_ok()
+            .then(|| SharedString::from(preferred));
         let debug = session
             .as_ref()
             .filter(|session| crate::runtime::workspace::editor(cx).as_ref() == Some(*session))
@@ -241,7 +261,8 @@ impl EditorPanel {
             debug,
             debugger_gutter: Default::default(),
             last_active_tab,
-            visibility: (true, false, true),
+            preferred_mono_font,
+            visibility: (true, false, true, true),
             overflow_open: false,
             overflow_origin: Point::default(),
             dismissed_notifications: HashSet::new(),
@@ -293,13 +314,14 @@ impl EditorPanel {
         let next = (
             preferences.line_numbers,
             preferences.whitespace,
+            preferences.indent_guides,
             preferences.gutter_icons,
         );
         if next == self.visibility {
             return;
         }
         let before = std::mem::replace(&mut self.visibility, next);
-        if (before.0, before.1) != (next.0, next.1)
+        if (before.0, before.1, before.2) != (next.0, next.1, next.2)
             && let Some(session) = &self.session
         {
             let tabs: Vec<_> = session
@@ -316,10 +338,13 @@ impl EditorPanel {
                     if before.1 != next.1 {
                         editor.set_show_whitespaces(next.1, window, cx);
                     }
+                    if before.2 != next.2 {
+                        editor.set_indent_guides(next.2, window, cx);
+                    }
                 });
             }
         }
-        if before.2 != next.2 {
+        if before.3 != next.3 {
             self.sync_breakpoint_gutter(cx);
         }
     }
@@ -423,8 +448,17 @@ impl Render for EditorPanel {
         let kit = cx.theme().clone();
         let preferences = preferences::current(cx);
         self.sync_visibility(&preferences, window, cx);
+        if let Some(session) = &self.session {
+            session.update(cx, |session, cx| {
+                session.sync_code_vision(
+                    preferences.code_vision_usages,
+                    preferences.code_vision_authors,
+                    cx,
+                );
+            });
+        }
         let window_active = window.is_window_active();
-        let (mut tabs, active_editor, active_path) = match &self.session {
+        let (mut tabs, active_editor, active_path, recovered_tab) = match &self.session {
             Some(handle) => {
                 let session = handle.read(cx);
                 let container = session.tabbed_container();
@@ -436,6 +470,7 @@ impl Render for EditorPanel {
                         let state = container.tabs.get(index);
                         TabView {
                             index,
+                            id: tab.id(),
                             name: SharedString::from(
                                 state
                                     .map(|state| state.title.clone())
@@ -454,18 +489,39 @@ impl Render for EditorPanel {
                 let active_tab = session.active_tab();
                 let active_editor = active_tab.map(|tab| tab.editor().clone());
                 let active_path = active_tab.map(|tab| tab.path().to_path_buf());
-                (tabs, active_editor, active_path)
+                let recovered_tab = active_tab.and_then(|tab| {
+                    let document = tab.document();
+                    (document.was_recovered() && document.is_dirty())
+                        .then(|| (tab.id(), document.recovery_conflicts_with_disk()))
+                });
+                (tabs, active_editor, active_path, recovered_tab)
             }
-            None => (Vec::new(), None, None),
+            None => (Vec::new(), None, None, None),
         };
         if preferences.sort_tabs {
             tabs.sort_by_cached_key(|tab| tab.name.to_lowercase());
         }
-        let notifications: Vec<EditorNotification> = active_path
-            .as_deref()
-            .map(|path| self.host.notifications(cx, path))
-            .unwrap_or_default()
+        let recovery_banner = recovered_tab.map(|(id, conflict)| {
+            EditorNotification::new(
+                format!("{RECOVERY_BANNER_PREFIX}{id}"),
+                "已恢复未保存的更改",
+                if conflict {
+                    "原文件已改变或无法读取，未覆盖磁盘上的内容。可以另存恢复副本。"
+                } else {
+                    "这些更改尚未写入原文件。请检查后保存，或另存为副本。"
+                },
+                UiTone::Warning,
+            )
+            .action("另存恢复副本")
+        });
+        let notifications: Vec<EditorNotification> = recovery_banner
             .into_iter()
+            .chain(
+                active_path
+                    .as_deref()
+                    .map(|path| self.host.notifications(cx, path))
+                    .unwrap_or_default(),
+            )
             .filter(|notification| !self.dismissed_notifications.contains(&notification.id))
             .collect();
         let banners: Vec<AnyElement> = notifications
@@ -504,12 +560,80 @@ impl Render for EditorPanel {
                 self.session.clone(),
                 &self.find_bar,
                 &preferences,
+                self.preferred_mono_font.as_ref(),
                 self.debug.as_ref().map(|_| &self.debugger_gutter),
                 window,
                 cx,
             ))
             .when_some(overflow_menu, |this, menu| this.child(menu))
     }
+}
+
+fn prompt_for_recovered_copy(
+    panel: &Entity<EditorPanel>,
+    tab_id: u64,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    panel.update(cx, |panel, cx| {
+        let Some(session) = panel.session.clone() else {
+            return;
+        };
+        let Some(tab) = session
+            .read(cx)
+            .tabs()
+            .iter()
+            .find(|tab| tab.id() == tab_id)
+        else {
+            return;
+        };
+        let path = tab.path().to_path_buf();
+        let Some(directory) = path.ancestors().skip(1).find(|dir| dir.is_dir()) else {
+            crate::notifications::warning(window, cx, WORKSPACE_GROUP, "没有可用的保存目录");
+            return;
+        };
+        let stem = path
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or("untitled");
+        let mut name = format!("{stem}.recovered");
+        if let Some(extension) = path.extension().and_then(|value| value.to_str()) {
+            name.push('.');
+            name.push_str(extension);
+        }
+        let receiver = cx.prompt_for_new_path(directory, Some(&name));
+        cx.spawn_in(window, async move |panel, cx| {
+            let Ok(selection) = receiver.await else {
+                return;
+            };
+            let _ = panel.update_in(cx, |_, window, cx| {
+                match selection {
+                    Ok(Some(path)) => match session.read(cx).save_recovered_copy(tab_id, &path) {
+                        Ok(()) => crate::notifications::info(
+                            window,
+                            cx,
+                            WORKSPACE_GROUP,
+                            format!("已保存恢复副本：{}", path.display()),
+                        ),
+                        Err(error) => crate::notifications::warning(
+                            window,
+                            cx,
+                            WORKSPACE_GROUP,
+                            format!("无法保存恢复副本：{error}"),
+                        ),
+                    },
+                    Ok(None) => None,
+                    Err(error) => crate::notifications::warning(
+                        window,
+                        cx,
+                        WORKSPACE_GROUP,
+                        format!("无法打开保存对话框：{error}"),
+                    ),
+                };
+            });
+        })
+        .detach();
+    });
 }
 
 fn tone_color(theme: &gpui_kit::component::Theme, tone: UiTone) -> Hsla {
@@ -588,6 +712,7 @@ fn notification_banner(
         let action_label = action.clone();
         let host_for_action = host.clone();
         let id_for_action = notification.id.clone();
+        let panel_for_action = panel.clone();
         row = row.child(
             div()
                 .id(SharedString::from(format!(
@@ -608,8 +733,15 @@ fn notification_banner(
                     let hover = settings.row_hover_bg;
                     move |style| style.bg(hover)
                 })
-                .on_click(move |_: &ClickEvent, _window, cx| {
-                    host_for_action.on_notification_action(cx, &id_for_action, &action_label);
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    if let Some(tab) = id_for_action
+                        .strip_prefix(RECOVERY_BANNER_PREFIX)
+                        .and_then(|id| id.parse().ok())
+                    {
+                        prompt_for_recovered_copy(&panel_for_action, tab, window, cx);
+                    } else {
+                        host_for_action.on_notification_action(cx, &id_for_action, &action_label);
+                    }
                     cx.stop_propagation();
                 })
                 .child(SharedString::from(action.clone())),
@@ -1118,6 +1250,7 @@ fn tab_action(
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
     let index = tab.index;
+    let id = tab.id;
     let dirty = tab.dirty;
     let action = div()
         .id(("editor-tab-action", index))
@@ -1134,22 +1267,35 @@ fn tab_action(
                 let Some(session) = session.clone() else {
                     return;
                 };
-                if !dirty {
+                let Some((index, tab)) = session
+                    .read(cx)
+                    .tabs()
+                    .iter()
+                    .enumerate()
+                    .find(|(_, tab)| tab.id() == id)
+                else {
+                    return;
+                };
+                if !tab.is_dirty() {
                     session.update(cx, |session, cx| session.close_tab(index, cx));
                     return;
                 }
-                let session_for_dialog = session.clone();
+                let description = format!("“{}”有未保存的更改。关闭后这些更改会丢失。", tab.name());
                 window.open_alert_dialog(cx, move |alert, _, _| {
-                    let session = session_for_dialog.clone();
+                    let session = session.clone();
                     alert
                         .title("关闭文件")
-                        .description("文件有未保存的更改。关闭后这些更改会丢失。")
+                        .description(description.clone())
                         .confirm()
                         .ok_text("不保存并关闭")
                         .ok_variant(ButtonVariant::Danger)
                         .cancel_text("取消")
-                        .on_ok(move |_, _, cx| {
-                            session.update(cx, |session, cx| session.close_tab(index, cx));
+                        .on_ok(move |_, window, cx| {
+                            if let Err(message) = session
+                                .update(cx, |session, cx| session.discard_and_close_tab(id, cx))
+                            {
+                                crate::notifications::warning(window, cx, WORKSPACE_GROUP, message);
+                            }
                             true
                         })
                 });
@@ -1188,6 +1334,7 @@ fn content(
     session: Option<Entity<EditorSession>>,
     find_bar: &find_bar::FindBarState,
     preferences: &EditorPreferences,
+    preferred_mono_font: Option<&SharedString>,
     debugger_gutter: Option<&debugger_gutter::DebuggerGutter>,
     window: &Window,
     cx: &mut Context<EditorPanel>,
@@ -1231,33 +1378,29 @@ fn content(
         } else {
             editor.gutter_gap
         };
+        let (code_font, code_size, code_pitch) = match preferences.font.as_deref() {
+            Some(custom) => (custom.font.clone(), px(custom.size), px(custom.pitch)),
+            None => (
+                font(preferred_mono_font.unwrap_or(&kit.mono_font_family).clone()),
+                kit.mono_font_size,
+                editor.line_pitch,
+            ),
+        };
         let menu_state = state.clone();
         let builder = KitEditor::new(&state)
             .bordered(false)
             .appearance(false)
-            .line_height(editor.line_pitch)
+            .font(code_font.clone())
+            .text_size(code_size)
+            .line_height(code_pitch)
             .gutter_style(
                 GutterStyle::default()
                     .with_gap(gutter_gap)
                     .with_line_number_color(editor.line_number_fg)
                     .with_active_line_number_color(editor.line_number_fg_current)
-                    .with_line_number_font_family(preferences.font.as_ref().map_or_else(
-                        || kit.mono_font_family.clone(),
-                        |font| font.font.family.clone(),
-                    ))
-                    .with_line_number_font_size(
-                        preferences
-                            .font
-                            .as_ref()
-                            .map_or_else(|| kit.mono_font_size, |font| px(font.size)),
-                    ),
+                    .with_line_number_font_family(code_font.family.clone())
+                    .with_line_number_font_size(code_size),
             )
-            .when_some(preferences.font.as_ref(), |builder, font| {
-                builder
-                    .font(font.font.clone())
-                    .text_size(px(font.size))
-                    .line_height(px(font.pitch))
-            })
             .context_menu(move |menu, _, cx| {
                 use gpui_kit::base::input::InputContextMenuCapabilities;
                 use gpui_kit::component::input::default_context_menu;
@@ -1278,8 +1421,42 @@ fn content(
         container = container
             .child(builder)
             .when(preferences.line_numbers, |container| {
-                container.child(separator(editor))
+                container.child(separator(&state, editor.gutter_separator))
             });
+        if let Some(session) = &session {
+            let lines = session.read(cx).code_vision_lines();
+            if let Some(vision) = code_vision::render(&state, session, lines, settings, cx) {
+                container = container.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .top(find_bar.bottom())
+                        .child(vision),
+                );
+            }
+            let columns = session.read(cx).guide_columns(preferences.right_margin);
+            if let Some(guides) = guides::render(
+                &state,
+                columns,
+                &code_font,
+                code_size,
+                editor.gutter_separator,
+            ) {
+                container = container.child(guides);
+            }
+            if let Some(inspection) = inspection::render(
+                session,
+                &state,
+                kit,
+                settings,
+                find_bar.bottom() + px(4.),
+                cx,
+            ) {
+                container = container.child(inspection.rail).child(inspection.summary);
+            }
+        }
         if let Some(popup) = rename_popup {
             container = container.child(popup);
         }
@@ -1352,17 +1529,44 @@ fn empty_hint(editor: &Editor) -> impl IntoElement {
         )
 }
 
-/// gutter 右缘分隔竖线：画在内容区 x = gutter_width 列，顶到底。
-fn separator(editor: &Editor) -> impl IntoElement {
-    div()
-        .id(SEPARATOR_ID)
-        .absolute()
-        .left(editor.gutter_width)
-        .top_0()
-        .bottom_0()
-        .w(HAIRLINE)
-        .bg(editor.gutter_separator)
-        .test_support()
+/// Gutter 跟随当前帧的文字原点，而不是在字体、折叠栏或行号位数变化后停在旧列。
+fn separator(editor: &Entity<EditorState>, color: Hsla) -> impl IntoElement {
+    let editor = editor.clone();
+    canvas(
+        move |bounds, window, cx| {
+            let state = editor.read(cx);
+            let left = state.input_bounds().left() + state.line_number_width() - px(3.);
+            if left < bounds.left() || left + HAIRLINE > bounds.right() {
+                return None;
+            }
+            let mut line = div()
+                .id(SEPARATOR_ID)
+                .test_support()
+                .w(HAIRLINE)
+                .h(bounds.size.height)
+                .bg(color)
+                .into_any_element();
+            line.layout_as_root(
+                size(
+                    AvailableSpace::Definite(HAIRLINE),
+                    AvailableSpace::Definite(bounds.size.height),
+                ),
+                window,
+                cx,
+            );
+            line.prepaint_at(point(left, bounds.top()), window, cx);
+            Some(line)
+        },
+        |_, line, window, cx| {
+            if let Some(mut line) = line {
+                line.paint(window, cx);
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// 通用编辑区中心面板描述（不绑定语言/产品）。

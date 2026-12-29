@@ -691,7 +691,15 @@ fn restart_restores_multiple_project_windows_with_geometry_tabs_and_layouts(
 
     // 第一阶段：启动工程 A 窗口 + 动态打开工程 B 窗口，各自打开标签、调整尺寸、保存布局。
     cx.update(|cx| {
-        crate::app::launch_in(cx, Some(root_a.clone()), None, config.clone(), &[]);
+        crate::app::launch_in(
+            cx,
+            crate::app::Startup::Restore {
+                cli_folder: Some(root_a.clone()),
+                env_folder: None,
+            },
+            config.clone(),
+            &[],
+        );
     });
     cx.run_until_parked();
     let (handle_a, view_a) = open_workspace(cx, size(px(1384.), px(992.)));
@@ -787,7 +795,15 @@ fn restart_restores_multiple_project_windows_with_geometry_tabs_and_layouts(
         .expect("关闭 B");
     cx.run_until_parked();
     cx.update(|cx| {
-        crate::app::launch_in(cx, None, None, config.clone(), &[]);
+        crate::app::launch_in(
+            cx,
+            crate::app::Startup::Restore {
+                cli_folder: None,
+                env_folder: None,
+            },
+            config.clone(),
+            &[],
+        );
     });
     cx.run_until_parked();
 

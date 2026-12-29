@@ -82,11 +82,15 @@ impl Render for ToolWindowDragPreview {
 
 /// 目标区域半透明覆盖层。
 pub fn region_highlight(cx: &App) -> Option<AnyElement> {
-    let (target, _) = feedback(cx)?;
-    let bounds = target_bounds(cx, target)?;
+    let feedback = cx.try_global::<super::DragFeedback>()?.0?;
+    let bounds = feedback
+        .unopened_bounds
+        .or_else(|| target_bounds(cx, feedback.target))?;
     let drag = crate::design::current_drag(cx)?;
     Some(
         div()
+            .id("tool-window-drop-region")
+            .test_support()
             .absolute()
             .left(bounds.origin.x)
             .top(bounds.origin.y)

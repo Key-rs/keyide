@@ -129,7 +129,7 @@ impl Drop for TempProject {
     }
 }
 
-/// 临时设置服务（应用层存储落在 `TempProject::config_dir/settings`）。
+/// 临时设置服务（应用层存储落在 `TempProject::config_dir/options`）。
 pub struct TempSettings {
     temp: TempProject,
     service: SettingsService,
@@ -141,7 +141,7 @@ impl TempSettings {
         let service = SettingsService::new();
         service.attach_store(
             SettingScope::Application,
-            SettingsStore::new(temp.config_dir().join("settings")),
+            SettingsStore::new(temp.config_dir().join(crate::application::OPTIONS_DIR)),
         );
         Self { temp, service }
     }
@@ -155,7 +155,7 @@ impl TempSettings {
     }
 
     pub fn path(&self) -> PathBuf {
-        self.temp.config_dir().join("settings")
+        self.temp.config_dir().join(crate::application::OPTIONS_DIR)
     }
 
     pub fn register<T>(&self, key: &SettingKey<T>) -> Result<(), SettingsError>

@@ -18,6 +18,9 @@ impl DebugRuntime {
         config: &RunConfiguration,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        if let Some(message) = self.restricted_error() {
+            return Err(message.to_string());
+        }
         if self.active() {
             return Err("已有调试会话在进行".to_string());
         }
@@ -48,6 +51,9 @@ impl DebugRuntime {
         attach: DebugAttachConfig,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        if let Some(message) = self.restricted_error() {
+            return Err(message.to_string());
+        }
         if self.active() {
             return Err("已有调试会话在进行".to_string());
         }
@@ -110,7 +116,32 @@ impl DebugRuntime {
         }
     }
 
+    pub(crate) fn restrict(&mut self, cx: &mut Context<Self>) {
+        if self.server.is_none() {
+            return;
+        }
+        let config_name = self.config_name.take().unwrap_or_default();
+        self.process_terminated(cx);
+        self.reset_session();
+        self.status = DebugStatus::Terminated { config_name };
+        let message =
+            if self.project.as_ref().is_some_and(|project| {
+                project.application().i18n().active_locale().language() == "zh"
+            }) {
+                "工作区信任已撤销，调试会话已停止。"
+            } else {
+                "Debugging stopped because workspace trust was revoked."
+            };
+        self.output.push_line(OutputStream::System, message);
+        cx.emit(DebugPresentation::ClearExecutionPoint);
+        cx.notify();
+    }
+
     fn on_initialize_done(&mut self, cx: &mut Context<Self>) {
+        if self.restricted_error().is_some() {
+            self.restrict(cx);
+            return;
+        }
         let Some(client) = self.client.clone() else {
             return;
         };
@@ -137,6 +168,10 @@ impl DebugRuntime {
     }
 
     fn maybe_start_configuration(&mut self, cx: &mut Context<Self>) {
+        if self.restricted_error().is_some() {
+            self.restrict(cx);
+            return;
+        }
         if !self.initialized_received || !self.launch_sent || self.configuration_started {
             return;
         }
@@ -193,6 +228,10 @@ impl DebugRuntime {
         frame_id: Option<i64>,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.restricted_error().is_some() {
+            self.restrict(cx);
+            return false;
+        }
         let Some(client) = self.client.clone() else {
             return false;
         };
@@ -253,7 +292,7 @@ impl DebugRuntime {
     }
 
     pub(super) fn sync_breakpoints(&mut self, path: &Path, cx: &mut Context<Self>) {
-        if !self.configuration_started || self.process_exited {
+        if self.restricted_error().is_some() || !self.configuration_started || self.process_exited {
             return;
         }
         let Some(client) = &self.client else { return };
@@ -349,6 +388,7 @@ impl DebugRuntime {
 
     fn is_current_stop(&self, sequence: u64) -> bool {
         !self.process_exited
+            && self.restricted_error().is_none()
             && self.stop_sequence == sequence
             && matches!(self.status, DebugStatus::Stopped { .. })
     }
@@ -395,6 +435,10 @@ impl DebugRuntime {
     }
 
     fn on_event(&mut self, event: DebugEvent, cx: &mut Context<Self>) {
+        if self.restricted_error().is_some() {
+            self.restrict(cx);
+            return;
+        }
         match event {
             DebugEvent::Initialized => {
                 self.output

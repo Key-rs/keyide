@@ -21,6 +21,7 @@ keyide-plugin-vcs = { path = "../plugins/vcs" }
 keyide-plugin-platform = { path = "../plugins/platform" }
 # 独立核心语言包（F-9）：Tree-sitter 语法/PSI provider、Markdown 注入与语言数据。
 keyide-language-pack-core = { path = "../language-packs/core" }
+keyide-language-pack-rust = { path = "../language-packs/rust" }
 # 核心语言包的 UI editor provider 适配层（仅依赖平台层 + UI 门面）。
 keyide-language-pack-ui = { path = "../language-packs/ui" }
 # 路径指向本机 gpui-kit 克隆：读的源码和编出来的二进制是同一份。改回发布版时写成 gpui-kit = "0.13"。

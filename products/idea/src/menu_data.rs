@@ -1204,7 +1204,7 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Item(MenuItem {
                 id: "SearchEverywhere",
                 title: "随处搜索",
-                shortcut: None,
+                shortcut: Some("Shift Shift"),
                 icon: Some("menuSearch"),
             }),
             MenuNode::Separator,

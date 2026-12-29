@@ -397,17 +397,16 @@ mod tests {
             let title = keyide_ui::api::design::current_title_bar_content(cx);
             assert_eq!(title.new_chat_title, "新建会话");
             assert_eq!(title.default_project_name, "keyide");
-            assert_eq!(title.icons.run_configuration, "rust@20x20");
+            assert_eq!(title.icons.run_configuration, "run");
             let status = keyide_ui::api::design::current_status_bar_content(cx);
             assert_eq!(status.default_project_name, "keyide");
-            assert_eq!(status.product_items.len(), 1);
-            assert_eq!(status.product_items[0].text, "Cargo Check");
+            assert!(status.product_items.is_empty());
         });
         cx.update(|cx| crate::product::install(cx, &MINIMAL));
         cx.read(|cx| {
             let title = keyide_ui::api::design::current_title_bar_content(cx);
             assert_eq!(title.default_project_name, "Minimal");
-            assert_ne!(title.icons.run_configuration, "rust@20x20");
+            assert_eq!(title.default_run_configuration, "Run Minimal");
             let status = keyide_ui::api::design::current_status_bar_content(cx);
             assert_eq!(status.default_project_name, "Minimal");
             assert!(status.product_items.is_empty());
@@ -436,13 +435,14 @@ mod tests {
     fn minimal_product_assembles_only_minimal_panels_and_keeps_the_default_registry(
         cx: &mut TestAppContext,
     ) {
-        // 默认参考产品仍是完整 13 块面板（含 IDEA/CMake 专属单元与核心编辑区）。
+        // 默认参考产品仍是完整 15 块面板（含 IDEA/CMake 专属单元与核心编辑区；
+        // Rust 工具窗由内置 Rust 语言包按工程 Facet 动态贡献）。
         let default_names = crate::plugins::full_registry()
             .tool_windows()
             .iter()
             .map(|contribution| contribution.name.0)
             .collect::<Vec<_>>();
-        assert_eq!(default_names.len(), 16);
+        assert_eq!(default_names.len(), 15);
         assert!(default_names.contains(&"targets"));
         assert!(default_names.contains(&"terminal"));
         assert!(default_names.contains(&"diff"));

@@ -5,6 +5,7 @@
 //! 并在 `PROJECT_MODEL_CHANGED` Topic 与事件流广播；外部构建系统经
 //! `external_system` 产出 `ProjectModelSnapshot` 后写入这里，Project View / Index / 语言运行时消费。
 
+mod facets;
 mod index;
 mod types;
 
@@ -20,6 +21,11 @@ use futures::channel::mpsc;
 use crate::bus::{MessageBus, Topic};
 use crate::settings::{SettingKey, SettingScope, SettingsError, SettingsService};
 
+pub use facets::{
+    PROJECT_FACET_EP, ProjectFacet, ProjectFacetChange, ProjectFacetContribution,
+    ProjectFacetDetector, ProjectFacetEventStream, ProjectFacets, contribute, detect, detectors,
+    watched_marker_names,
+};
 pub use index::{FileLocation, ProjectFileIndex};
 pub use types::{
     BuildTarget, ContentRoot, DependencyScope, Library, Module, ModuleKind, OrderEntry,
@@ -399,4 +405,7 @@ pub(crate) fn install_project_services(context: &crate::application::ProjectInst
     let model =
         ProjectModel::with_persistence(context.bus.clone(), context.settings_service.clone());
     context.services.register(model);
+    context
+        .services
+        .register(ProjectFacets::new(context.application, context.root));
 }

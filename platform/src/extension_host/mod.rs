@@ -48,6 +48,6 @@ pub(crate) fn install_application_services(application: &crate::application::App
     application
         .services()
         .register(ExtensionHostService::with_state_path(
-            application.config_dir().join(EXTENSIONS_STATE_FILE),
+            application.settings().root().join(EXTENSIONS_STATE_FILE),
         ));
 }

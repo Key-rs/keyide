@@ -600,50 +600,48 @@ impl SettingsService {
             key: "<import>".to_owned(),
             scope,
         })?;
-        let registry = self.inner.registry.borrow();
-        for (key, raw) in &export.entries {
-            let registered = registry
-                .get(key)
-                .ok_or_else(|| SettingsError::UnknownKey { key: key.clone() })?;
-            let path = store.path_for(key)?;
-            (registered.validate_raw)(raw.clone(), path)?;
-        }
-
-        let mut removed_keys = Vec::new();
-        if matches!(mode, ImportMode::Replace) {
-            for key in registry.keys() {
-                if !export.entries.contains_key(key) && store.load_json::<Value>(key)?.is_some() {
-                    removed_keys.push(key.clone());
-                }
+        let registered_keys: Vec<String>;
+        {
+            let registry = self.inner.registry.borrow();
+            for (key, raw) in &export.entries {
+                let registered = registry
+                    .get(key)
+                    .ok_or_else(|| SettingsError::UnknownKey { key: key.clone() })?;
+                let path = store.path_for(key)?;
+                (registered.validate_raw)(raw.clone(), path)?;
             }
+            registered_keys = registry.keys().cloned().collect();
         }
 
-        let mut changed = 0usize;
-        for key in removed_keys {
-            if store.remove(&key)? {
-                self.publish(SettingsChanged {
-                    key,
-                    scope,
-                    old_value: None,
-                    new_value: None,
-                });
-                changed += 1;
+        enum Operation {
+            Set(String, Value),
+            Reset(String),
+        }
+        let mut operations = Vec::new();
+        if matches!(mode, ImportMode::Replace) {
+            for key in registered_keys {
+                if !export.entries.contains_key(&key) && store.load_json::<Value>(&key)?.is_some() {
+                    operations.push(Operation::Reset(key));
+                }
             }
         }
         for (key, raw) in &export.entries {
             let existing = store.load_json::<Value>(key)?;
-            if existing.as_ref() == Some(raw) {
-                continue;
+            if existing.as_ref() != Some(raw) {
+                operations.push(Operation::Set(key.clone(), raw.clone()));
             }
-            store.save_json(key, raw)?;
-            self.publish(SettingsChanged {
-                key: key.clone(),
-                scope,
-                old_value: None,
-                new_value: Some(raw.clone()),
-            });
-            changed += 1;
         }
+
+        let changed = operations.len();
+        self.transaction(|transaction| {
+            for operation in operations {
+                match operation {
+                    Operation::Set(key, raw) => transaction.set_raw(&key, scope, raw)?,
+                    Operation::Reset(key) => transaction.reset_raw(&key, scope)?,
+                }
+            }
+            Ok(())
+        })?;
         Ok(changed)
     }
 
@@ -827,17 +825,23 @@ impl SettingsService {
                 StagedOperation::Reset { key, .. } => store.remove(key).map(|_| ()),
             };
             if let Err(err) = result {
+                let mut rollback_failures = Vec::new();
                 for (store, key, _, old_raw) in previous[..index].iter().rev() {
-                    match old_raw {
-                        Some(raw) => {
-                            let _ = store.save_json(key, raw);
-                        }
-                        None => {
-                            let _ = store.remove(key);
-                        }
+                    let rollback = match old_raw {
+                        Some(raw) => store.save_json(key, raw),
+                        None => store.remove(key).map(|_| ()),
+                    };
+                    if let Err(rollback_error) = rollback {
+                        rollback_failures.push(format!("{key}: {rollback_error}"));
                     }
                 }
-                return Err(err);
+                if rollback_failures.is_empty() {
+                    return Err(err);
+                }
+                return Err(SettingsError::RollbackFailed {
+                    original: Box::new(err),
+                    failures: rollback_failures,
+                });
             }
         }
 
@@ -952,14 +956,15 @@ impl SettingsTransaction<'_> {
         scope: SettingScope,
         value: Value,
     ) -> Result<(), SettingsError> {
-        if self.service.store(scope).is_none() {
-            return Err(SettingsError::ScopeUnavailable {
+        let store = self
+            .service
+            .store(scope)
+            .ok_or(SettingsError::ScopeUnavailable {
                 key: key.to_owned(),
                 scope,
-            });
-        }
+            })?;
         let registered = self.service.raw_definition(key)?;
-        let path = PathBuf::from(key);
+        let path = store.path_for(key)?;
         let normalized = (registered.normalize_raw)(value, path)?;
         let old_value = self.service.get_raw(key).ok();
         self.staged.push(StagedOperation::Set {

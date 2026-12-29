@@ -666,7 +666,7 @@ fn dropdown(
                 .child(item.label),
         );
     }
-    menu.into_any_element()
+    controls::choice_popup(menu)
 }
 
 impl AppearanceUiState {

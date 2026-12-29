@@ -12,8 +12,10 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::api::design::Settings;
+use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
     AnyElement, App, ClickEvent, Context, FontWeight, Image, ImageFormat, InteractiveElement as _,
     IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
@@ -23,6 +25,7 @@ use crate::api::settings::ui::{SettingsView, controls};
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
+use keyide_platform::updater::{UpdateChannel, UpdateState};
 
 use super::owned_page::{OwnedPage, OwnedPageState, show_message};
 use super::raw_keys::RawKeySet;
@@ -60,6 +63,16 @@ pub(super) fn init_page(
         let settings = init.settings.clone();
         let _ = keys.register(settings.as_ref());
         let baseline = keys.load_all(settings.as_ref());
+        let updater_settings = init
+            .application
+            .as_ref()
+            .map(|application| application.updater().settings())
+            .unwrap_or_default();
+        let status = init
+            .application
+            .as_ref()
+            .map(|application| application.updater().state())
+            .unwrap_or(UpdateState::Idle);
         UpdatesUiState {
             keys,
             settings,
@@ -68,6 +81,12 @@ pub(super) fn init_page(
             current: baseline.clone(),
             baseline,
             last_checked: "从不",
+            channel: updater_settings.channel,
+            baseline_channel: updater_settings.channel,
+            auto_download: updater_settings.silent_updates,
+            baseline_auto_download: updater_settings.silent_updates,
+            status,
+            busy: false,
         }
     })
 }
@@ -81,6 +100,18 @@ pub(super) struct UpdatesUiState {
     current: BTreeMap<String, Value>,
     baseline: BTreeMap<String, Value>,
     last_checked: &'static str,
+    channel: UpdateChannel,
+    baseline_channel: UpdateChannel,
+    auto_download: bool,
+    baseline_auto_download: bool,
+    status: UpdateState,
+    busy: bool,
+}
+
+#[derive(Clone, Copy)]
+enum UpdateTaskKind {
+    Check,
+    Download,
 }
 
 impl UpdatesUiState {
@@ -94,15 +125,118 @@ impl UpdatesUiState {
         cx.notify();
     }
 
-    fn check_now(&mut self, cx: &mut Context<Self>) {
-        let label = self
-            .application
-            .as_ref()
-            .map(|application| application.updater().check_now().label())
-            .unwrap_or_else(|| "未找到更新服务".to_string());
-        self.last_checked = "刚刚";
-        show_message(&self.view, &format!("更新检查完成：{label}"), cx);
+    fn cycle_channel(&mut self, cx: &mut Context<Self>) {
+        self.channel = self.channel.next();
+        self.baseline_channel = self.channel;
+        if let Some(application) = self.application.as_ref()
+            && let Err(error) =
+                crate::api::settings::ui::operations::set_update_channel(application, self.channel)
+        {
+            show_message(&self.view, &format!("保存更新频道失败：{error}"), cx);
+        }
         cx.notify();
+    }
+
+    fn toggle_auto_download(&mut self, cx: &mut Context<Self>) {
+        self.auto_download = !self.auto_download;
+        self.baseline_auto_download = self.auto_download;
+        if let Some(application) = self.application.as_ref()
+            && let Err(error) = crate::api::settings::ui::operations::set_silent_updates(
+                application,
+                self.auto_download,
+            )
+        {
+            show_message(&self.view, &format!("保存自动下载设置失败：{error}"), cx);
+        }
+        cx.notify();
+    }
+
+    fn install_update(&mut self, cx: &mut Context<Self>) {
+        crate::api::settings::ui::operations::request_install_and_restart(cx);
+    }
+
+    fn check_now(&mut self, cx: &mut Context<Self>) {
+        self.start_update_task(cx, UpdateTaskKind::Check);
+    }
+
+    fn download_update(&mut self, cx: &mut Context<Self>) {
+        self.start_update_task(cx, UpdateTaskKind::Download);
+    }
+
+    fn start_update_task(&mut self, cx: &mut Context<Self>, kind: UpdateTaskKind) {
+        if self.busy {
+            return;
+        }
+        let Some(application) = self.application.clone() else {
+            show_message(&self.view, "未找到更新服务", cx);
+            return;
+        };
+        self.busy = true;
+        self.status = match kind {
+            UpdateTaskKind::Check => UpdateState::Checking,
+            UpdateTaskKind::Download => application.updater().state(),
+        };
+        if matches!(kind, UpdateTaskKind::Check) {
+            self.last_checked = "检查中…";
+        }
+        cx.notify();
+        let updater = (*application.updater()).clone();
+        let poll_updater = updater.clone();
+        let view = self.view.clone();
+        // Completion task: blocking work runs on the background executor and
+        // notifications/state updates run back on the foreground thread.
+        cx.spawn(async move |weak, cx| {
+            let state = cx
+                .background_executor()
+                .spawn(async move {
+                    match kind {
+                        UpdateTaskKind::Check => updater.check_and_download(),
+                        UpdateTaskKind::Download => updater.download_now(),
+                    }
+                })
+                .await;
+            let label = state.label();
+            crate::api::settings::ui::operations::handle_update_state(&application, &state);
+            let message = match kind {
+                UpdateTaskKind::Check => format!("更新检查完成：{label}"),
+                UpdateTaskKind::Download => format!("更新下载完成：{label}"),
+            };
+            let _ = weak.update(cx, |this, cx| {
+                this.busy = false;
+                this.status = state;
+                if matches!(kind, UpdateTaskKind::Check) {
+                    this.last_checked = "刚刚";
+                }
+                show_message(&view, &message, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        // Foreground polling keeps progress labels live during a download.
+        cx.spawn(async move |weak, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(120))
+                    .await;
+                let snapshot = poll_updater.state();
+                let busy = weak
+                    .update(cx, |this, cx| {
+                        if !this.busy {
+                            return false;
+                        }
+                        if this.status != snapshot {
+                            this.status = snapshot;
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !busy {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 }
 
@@ -112,6 +246,8 @@ impl OwnedPageState for UpdatesUiState {
 
     fn is_dirty(&self, _cx: &App) -> bool {
         self.current != self.baseline
+            || self.channel != self.baseline_channel
+            || self.auto_download != self.baseline_auto_download
     }
 
     fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
@@ -122,9 +258,29 @@ impl OwnedPageState for UpdatesUiState {
         self.baseline.clone_from(&self.current);
     }
 
+    fn after_apply(
+        &mut self,
+        application: Option<&Application>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if let Some(application) = application {
+            let check_ide = self.get("check_ide_updates");
+            crate::api::settings::ui::operations::set_check_on_startup(application, check_ide)?;
+        }
+        self.mark_saved(cx);
+        Ok(())
+    }
+
     fn discard(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.current = self.keys.load_all(self.settings.as_ref());
         self.baseline.clone_from(&self.current);
+        if let Some(application) = self.application.as_ref() {
+            let settings = application.updater().settings();
+            self.channel = settings.channel;
+            self.baseline_channel = settings.channel;
+            self.auto_download = settings.silent_updates;
+            self.baseline_auto_download = settings.silent_updates;
+        }
         cx.notify();
     }
 
@@ -136,6 +292,15 @@ impl OwnedPageState for UpdatesUiState {
         let check_jdk = self.get("check_jdk_updates");
         let remove_jdks = self.get("remove_outdated_jdks");
         let weak = cx.weak_entity();
+        let channel_text = format!("更新频道: {}", self.channel.label());
+        let status_text = if self.busy && matches!(self.status, UpdateState::Idle) {
+            "正在处理更新…".to_string()
+        } else {
+            self.status.label()
+        };
+        let can_download = !self.busy && matches!(self.status, UpdateState::Available { .. });
+        let can_install = !self.busy && matches!(self.status, UpdateState::ReadyToInstall { .. });
+        let downloading = self.busy && matches!(self.status, UpdateState::Downloading { .. });
 
         let version_row = div()
             .id("settings-updates-version")
@@ -196,7 +361,7 @@ impl OwnedPageState for UpdatesUiState {
             ))
             .child(controls::secondary_text(
                 "settings-updates-channel-locked",
-                "EAP 版本只能通过 EAP 通道更新",
+                channel_text,
                 s,
             ));
 
@@ -385,6 +550,97 @@ impl OwnedPageState for UpdatesUiState {
                 ),
             )
             .child(div().pt(px(12.)).child(promo_row))
+            .child(
+                div()
+                    .pt(px(18.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .id("settings-updates-status-row")
+                            .test_support()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(controls::outline_button(
+                                "settings-updates-channel",
+                                format!("切换频道: {}", self.channel.label()),
+                                176.,
+                                !self.busy,
+                                s,
+                                cx.listener(|this, _: &ClickEvent, _, cx| this.cycle_channel(cx)),
+                            ))
+                            .child({
+                                let weak_auto = weak.clone();
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(controls::checkbox_box(
+                                        "settings-updates-auto-download",
+                                        self.auto_download,
+                                        !self.busy,
+                                        s,
+                                        move |_: &ClickEvent, _, cx| {
+                                            let _ = weak_auto.update(cx, |this, cx| {
+                                                this.toggle_auto_download(cx)
+                                            });
+                                        },
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .line_height(px(16.))
+                                            .text_color(s.text)
+                                            .whitespace_nowrap()
+                                            .child("自动下载更新"),
+                                    )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .id("settings-updates-status")
+                            .aria_label(status_text.clone())
+                            .test_support()
+                            .text_size(px(12.))
+                            .line_height(px(16.))
+                            .text_color(s.text_secondary)
+                            .child(status_text),
+                    )
+                    .when(can_download || can_install || downloading, |block| {
+                        block.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .when(can_download, |row| {
+                                    row.child(controls::outline_button(
+                                        "settings-updates-download",
+                                        "下载更新(&D)",
+                                        147.,
+                                        true,
+                                        s,
+                                        cx.listener(|this, _: &ClickEvent, _, cx| {
+                                            this.download_update(cx)
+                                        }),
+                                    ))
+                                })
+                                .when(can_install, |row| {
+                                    row.child(controls::outline_button(
+                                        "settings-updates-install",
+                                        "安装并重启(&I)",
+                                        147.,
+                                        true,
+                                        s,
+                                        cx.listener(|this, _: &ClickEvent, _, cx| {
+                                            this.install_update(cx)
+                                        }),
+                                    ))
+                                }),
+                        )
+                    }),
+            )
             .into_any_element()
     }
 }

@@ -34,6 +34,8 @@ const OPEN_FOLDER: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="
 const BRANCH: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="4.5" cy="4" r="1.8"/><circle cx="11" cy="6.5" r="1.8"/><path d="M4.5 6v8m6.5-5.5c0 1.8-2.3 2.5-3.8 2.5H4.5"/></g></svg>"#;
 const HOME_WINDOW: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-linecap="round"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M2 6h12M4.3 4.3h.2m1.8 0h.2"/></g></svg>"#;
 
+pub(super) use tools::restore_standalone_drafts;
+
 type HomeCommand = fn(&mut Workspace, &mut Window, &mut Context<Workspace>);
 
 pub(super) struct HomeView {

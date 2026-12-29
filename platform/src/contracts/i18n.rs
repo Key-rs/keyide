@@ -243,8 +243,8 @@ impl I18nService {
 
     /// 启动时安装资源根、语言包和语言状态。返回报告供启动日志/测试检查。
     ///
-    /// `bundled_root` 是 `platform/i18n` 的运行时副本（含 `base/`、`plugins/`、`keyide/`）。
-    /// `user_plugin_root` 为空时仍会读取 `<config_dir>/plugins`。
+    /// `bundled_root` 提供 `base/` 和 `keyide/`；安装版从安装根的 `plugins/` 加载
+    /// 内置语言包，开发版从 `bundled_root/plugins/` 加载。用户语言包在数据根的 `plugins/`。
     pub fn bootstrap(
         &self,
         config_dir: &Path,
@@ -256,7 +256,7 @@ impl I18nService {
         let user_root = config_dir.join("plugins");
         let mut diagnostics = Vec::new();
         let discovery = discover_language_packs(
-            &bundled_root.join("plugins"),
+            &bundled_language_pack_root(bundled_root),
             Some(&user_root),
             disabled_plugin_ids,
         );
@@ -706,8 +706,8 @@ fn merge_properties_file(
     }
 }
 
-/// 解析运行时语言资源根：环境变量优先，其次安装目录旁 `resources/i18n`，
-/// 最后是开发树中的 `platform/i18n`（仅在资源文件存在时使用）。
+/// 解析运行时语言资源根：环境变量优先；安装版仅查找安装根的 `resources/i18n`。
+/// 开发版先查找可执行文件旁的 `resources/i18n`，再回退到开发树的 `platform/i18n`。
 pub fn bundled_i18n_root() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("KEYIDE_I18N_DIR") {
         let path = PathBuf::from(dir);
@@ -715,9 +715,17 @@ pub fn bundled_i18n_root() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    if let Ok(exe) = std::env::current_exe()
+    default_bundled_i18n_root(std::env::current_exe().ok().as_deref())
+}
+
+fn default_bundled_i18n_root(exe: Option<&Path>) -> Option<PathBuf> {
+    if let Some(exe) = exe
         && let Some(dir) = exe.parent()
     {
+        if let Some(install) = crate::paths::install_root_for_exe(exe) {
+            let candidate = install.join("resources").join("i18n");
+            return candidate.is_dir().then_some(candidate);
+        }
         let candidate = dir.join("resources").join("i18n");
         if candidate.is_dir() {
             return Some(candidate);
@@ -727,10 +735,25 @@ pub fn bundled_i18n_root() -> Option<PathBuf> {
     dev.is_dir().then_some(dev)
 }
 
+fn bundled_language_pack_root(bundled_root: &Path) -> PathBuf {
+    if bundled_root.file_name().is_some_and(|name| name == "i18n")
+        && let Some(resources) = bundled_root.parent()
+        && resources
+            .file_name()
+            .is_some_and(|name| name == "resources")
+        && let Some(install) = resources.parent()
+        && crate::paths::install_root_for_exe(&install.join("bin").join("KeyIDE.exe")).is_some()
+    {
+        install.join("plugins")
+    } else {
+        bundled_root.join("plugins")
+    }
+}
+
 /// 生成 i18n 校验报告：基础 bundle、官方语言包和 overlay。
 pub fn validate_platform_resources(bundled_root: &Path) -> Vec<I18nDiagnostic> {
     let mut diagnostics = Vec::new();
-    let discovery = discover_language_packs(&bundled_root.join("plugins"), None, &[]);
+    let discovery = discover_language_packs(&bundled_language_pack_root(bundled_root), None, &[]);
     diagnostics.extend(discovery.errors.into_iter().map(|error| I18nDiagnostic {
         path: Some(error.path),
         message: error.message,
@@ -970,6 +993,45 @@ mod tests {
         assert_eq!(
             service.display_name("zh-CN").as_deref(),
             Some("Chinese (Simplified) 简体中文")
+        );
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn marked_install_uses_external_language_packs_and_does_not_fall_back_to_dev_resources() {
+        let root = temp_root("installed");
+        let exe = root.join("bin/KeyIDE.exe");
+        write(&exe.with_file_name("keyide.install"), "");
+        write(
+            &root.join("bin/resources/i18n/base/messages/IdeBundle.properties"),
+            "hello=wrong layout\n",
+        );
+        assert!(default_bundled_i18n_root(Some(&exe)).is_none());
+
+        let i18n_root = root.join("resources/i18n");
+        write(
+            &i18n_root.join("base/messages/IdeBundle.properties"),
+            "hello=Hello\n",
+        );
+        let pack_dir = root.join("plugins/localization-zh");
+        write(
+            &pack_dir.join("META-INF/plugin.xml"),
+            r#"<idea-plugin><id>com.intellij.zh</id><version>1.0</version><extensions><languageBundle locale="zh-CN" displayName="简体中文" /></extensions></idea-plugin>"#,
+        );
+        write(
+            &pack_dir.join("messages/IdeBundle.properties"),
+            "hello=你好\n",
+        );
+        let bundled_root = default_bundled_i18n_root(Some(&exe)).unwrap();
+        assert_eq!(bundled_root, i18n_root);
+        let service = I18nService::new();
+        service.bootstrap(&root.join("data"), &bundled_root, &[], None, Some("zh-CN"));
+        assert_eq!(service.locale(), "zh-CN");
+        assert_eq!(
+            service
+                .text_in_bundle(Some("messages.IdeBundle"), "hello")
+                .as_deref(),
+            Some("你好")
         );
         std::fs::remove_dir_all(root).ok();
     }

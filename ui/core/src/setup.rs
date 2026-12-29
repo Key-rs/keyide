@@ -205,6 +205,12 @@ pub fn declare_core_extensions(application: &Application, data: ProductExtension
     }
     if let Err(error) = application
         .extensions()
+        .declare(&keyide_platform::project_model::PROJECT_FACET_EP)
+    {
+        keyide_platform::debug_log::error(format!("工程 Facet 扩展点声明失败: {error}"));
+    }
+    if let Err(error) = application
+        .extensions()
         .declare(&keyide_platform::vcs::VCS_EP)
     {
         keyide_platform::debug_log::error(format!("VCS 扩展点声明失败: {error}"));

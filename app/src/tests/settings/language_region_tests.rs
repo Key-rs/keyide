@@ -3,7 +3,8 @@ use gpui_kit::ParentElement as _;
 use gpui_kit::Styled as _;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, IntoElement, Render, TestAppContext, Window, div, px, size,
+    AnyWindowHandle, AppContext as _, IntoElement, MouseButton, Render, TestAppContext, Window,
+    div, px, size,
 };
 use keyide_ui::api::design::appearance::{available_languages, current_language};
 use keyide_ui::api::settings::pages::SettingsPagesHostController;
@@ -166,6 +167,29 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
             pages_entity.read(cx).language_region_open_menu(cx),
             Some("region")
         );
+        // The options cover the help link in the default window layout. A click
+        // in the intersection must pick the visible option, not activate help.
+        use gpui_kit::test::TestEventExt as _;
+        let link = window.find("settings-language-region-doc-link").bounds();
+        let americas = window
+            .find("settings-language-region-region-americas")
+            .bounds();
+        let overlap = link.intersect(&americas);
+        assert!(overlap.size.width > px(0.) && overlap.size.height > px(0.));
+        let at = overlap.center();
+        window.pointer_move(at, None, cx);
+        window.pointer_down(at, MouseButton::Left, cx);
+        window.pointer_up(at, MouseButton::Left, cx);
+        assert_eq!(
+            pages_entity
+                .read(cx)
+                .language_region_value("region", cx)
+                .as_deref(),
+            Some("americas"),
+        );
+        assert!(window.try_find("settings-message").is_none());
+        window.click("settings-language-region-region", cx);
+
         window.click("settings-language-region-region-europe", cx);
         window.render_frame(cx);
         assert_eq!(

@@ -77,6 +77,10 @@ pub fn problems_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |_, cx| panel_handle(cx.new(move |cx| ProblemsPanel::new(facts, cx))))
 }
 
+pub fn search_factory(facts: PanelFacts) -> PanelFactory {
+    crate::panels::search::search_factory(facts)
+}
+
 pub fn notifications_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |_, cx| panel_handle(cx.new(move |cx| NotificationsPanel::new(facts, cx))))
 }
@@ -98,11 +102,11 @@ pub fn general_panel_factory_builder(kind: PanelKind) -> fn(PanelFacts) -> Panel
         PanelKind::Structure => structure_factory,
         PanelKind::Notifications => notifications_factory,
         PanelKind::ProjectTree => project_tree_factory,
-        PanelKind::Search => placeholder_factory,
+        PanelKind::Search => search_factory,
     }
 }
 
-/// 按通用面板类别解析默认工厂；`Search` 仍走通用占位工厂。
+/// 按通用面板类别解析默认工厂。
 pub fn default_general_panel_factory(kind: PanelKind, facts: PanelFacts) -> PanelFactory {
     general_panel_factory_builder(kind)(facts)
 }

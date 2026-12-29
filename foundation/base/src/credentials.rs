@@ -10,6 +10,8 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
+use crate::atomic_file::atomic_write;
+
 const CREDENTIAL_VAULT_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -190,12 +192,10 @@ impl EncryptedFileCredentialStore {
                 CredentialError::Backend(format!("创建凭据保险库目录失败: {error}"))
             })?;
         }
-        let temp = self.path.with_extension("json.tmp");
-        std::fs::write(&temp, json).map_err(|error| {
-            CredentialError::Backend(format!("写入临时凭据保险库失败: {error}"))
-        })?;
-        std::fs::rename(&temp, &self.path)
-            .map_err(|error| CredentialError::Backend(format!("替换凭据保险库失败: {error}")))
+        atomic_write(&self.path, |file| {
+            std::io::Write::write_all(file, json.as_bytes())
+        })
+        .map_err(|error| CredentialError::Backend(format!("原子写入凭据保险库失败: {error}")))
     }
 }
 

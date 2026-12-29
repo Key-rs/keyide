@@ -1,5 +1,6 @@
 //! VFS 虚拟文件系统：可替换后端、文件身份/元数据、文件操作、变更事件、指针与节流扫描。
 
+use keyide_base::atomic_file::{atomic_create, atomic_write};
 mod memory;
 mod watcher;
 
@@ -8,7 +9,7 @@ pub use watcher::VfsWatcher;
 
 use std::cell::RefCell;
 use std::fmt;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::SystemTime;
@@ -160,6 +161,26 @@ impl VirtualFile {
 
 /// 可替换的文件系统后端抽象；`VfsService` 通过 trait object 调用它。
 pub trait VirtualFileSystem {
+    /// Resolve aliases before comparing existing paths for workspace-wide operations.
+    /// Backends without aliases use their native paths unchanged.
+    fn canonical_path(&self, path: &Path) -> Result<PathBuf, VfsError> {
+        if !path.is_absolute()
+            || path
+                .components()
+                .any(|part| part == std::path::Component::ParentDir)
+        {
+            return Err(io_error(
+                path,
+                "解析路径",
+                &std::io::Error::new(
+                    ErrorKind::InvalidInput,
+                    "expected an absolute path without parent traversal",
+                ),
+            ));
+        }
+        Ok(path.to_path_buf())
+    }
+
     fn read_dir(&self, dir: &Path) -> Result<Vec<VfsEntry>, VfsError>;
     fn read_text(&self, path: &Path) -> Result<String, VfsError>;
     fn write_text(&self, path: &Path, text: &str) -> Result<(), VfsError>;
@@ -263,9 +284,10 @@ impl LocalFileSystem {
         })
     }
 
-    /// 直接覆盖写入文本；父目录不存在等一律按原路径报 `Io`。
+    /// 原子替换文本文件；父目录不存在等一律按原路径报 `Io`。
     pub fn write_text(&self, path: &Path, text: &str) -> Result<(), VfsError> {
-        std::fs::write(path, text.as_bytes()).map_err(|err| io_error(path, "写入", &err))
+        atomic_write(path, |file| file.write_all(text.as_bytes()))
+            .map_err(|err| io_error(path, "写入", &err))
     }
 
     /// 路径存在且是目录（跟随 symlink）。
@@ -327,13 +349,15 @@ impl LocalFileSystem {
             Err(err) => return Err(io_error(path, "读取文件信息", &err)),
         }
         use std::io::Write as _;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .map_err(|err| io_error(path, "创建文件", &err))?;
-        file.write_all(text.as_bytes())
-            .map_err(|err| io_error(path, "写入新文件", &err))
+        atomic_create(path, |file| file.write_all(text.as_bytes())).map_err(|error| {
+            if error.kind() == ErrorKind::AlreadyExists {
+                VfsError::AlreadyExists {
+                    path: path.to_path_buf(),
+                }
+            } else {
+                io_error(path, "创建文件", &error)
+            }
+        })
     }
 
     pub fn delete(&self, path: &Path) -> Result<(), VfsError> {
@@ -454,6 +478,18 @@ fn copy_local_path(from: &Path, to: &Path) -> Result<(), VfsError> {
 }
 
 impl VirtualFileSystem for LocalFileSystem {
+    fn canonical_path(&self, path: &Path) -> Result<PathBuf, VfsError> {
+        if !path.is_absolute() {
+            return Err(io_error(
+                path,
+                "解析路径",
+                &std::io::Error::new(ErrorKind::InvalidInput, "expected an absolute path"),
+            ));
+        }
+        path.canonicalize()
+            .map_err(|error| io_error(path, "解析路径", &error))
+    }
+
     fn read_dir(&self, dir: &Path) -> Result<Vec<VfsEntry>, VfsError> {
         LocalFileSystem::read_dir(self, dir)
     }
@@ -716,10 +752,14 @@ impl VfsService {
     /// 写入文本并在成功后发布 `Changed`。
     pub fn write_text(&self, path: &Path, text: &str) -> Result<(), VfsError> {
         self.file_system().write_text(path, text)?;
+        self.publish_content_change(path);
+        Ok(())
+    }
+
+    pub(crate) fn publish_content_change(&self, path: &Path) {
         self.emit(VfsEvent::Changed {
             path: path.to_path_buf(),
         });
-        Ok(())
     }
 
     pub fn stat(&self, path: &Path) -> Result<VirtualFile, VfsError> {

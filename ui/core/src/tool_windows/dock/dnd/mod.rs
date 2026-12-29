@@ -1,4 +1,4 @@
-//! 工具窗口拖拽：竖条图标/面板头拖动，落到竖条或面板两半决定 anchor、主组/split 组与顺序。
+//! 工具窗口拖拽：竖条按图标槽位停靠，面板按分栏几何停靠。
 //! 预览按 IntelliJ `ToolWindowDragHelper` / `AbstractDroppableStripe`：目标区域半透明填充、
 //! 竖条 24×1 分隔线 + 30×30 虚线占位块、图标缩略图与落点提示。
 
@@ -37,6 +37,7 @@ pub struct DropTarget {
 struct Feedback {
     target: DropTarget,
     position: Point<Pixels>,
+    unopened_bounds: Option<Bounds<Pixels>>,
 }
 
 #[derive(Default)]
@@ -56,7 +57,20 @@ pub fn feedback(cx: &App) -> Option<(DropTarget, Point<Pixels>)> {
 }
 
 pub fn set_feedback(target: DropTarget, position: Point<Pixels>, cx: &mut App) {
-    let next = Feedback { target, position };
+    set_rail_feedback(target, position, None, cx);
+}
+
+pub(crate) fn set_rail_feedback(
+    target: DropTarget,
+    position: Point<Pixels>,
+    unopened_bounds: Option<Bounds<Pixels>>,
+    cx: &mut App,
+) {
+    let next = Feedback {
+        target,
+        position,
+        unopened_bounds,
+    };
     if cx
         .try_global::<DragFeedback>()
         .and_then(|state| state.0)
@@ -105,46 +119,6 @@ pub fn drag_offset(cx: &App) -> Point<Pixels> {
         .unwrap_or_else(|| Point::new(px(20.), px(20.)))
 }
 
-fn stripe_cell(cx: &App) -> Pixels {
-    crate::design::current_stripe(cx)
-        .map(|stripe| stripe.cell_height)
-        .unwrap_or(px(0.))
-}
-
-fn slot_for_row(
-    cx: &App,
-    group_len: usize,
-    bounds: Bounds<Pixels>,
-    position: Point<Pixels>,
-) -> u32 {
-    let cell = stripe_cell(cx);
-    let rel_y = (position.y - bounds.origin.y).max(px(0.));
-    let slot = if cell > px(0.) {
-        (f32::from(rel_y) / f32::from(cell)).floor() as usize
-    } else {
-        0
-    };
-    slot.min(group_len) as u32
-}
-
-/// 落在竖条上：沿竖条方向两半决定主组 / split 组，按行高估算插入顺序。
-pub fn rail_drop_target(
-    window: HostWindowId,
-    cx: &App,
-    anchor: DockPlacement,
-    bounds: Bounds<Pixels>,
-    position: Point<Pixels>,
-) -> DropTarget {
-    let mid = bounds.origin.y + bounds.size.height / 2.0;
-    let is_split = position.y >= mid;
-    let group = tool_windows::group_entries_for(window, cx, anchor, is_split);
-    DropTarget {
-        anchor,
-        is_split,
-        order: slot_for_row(cx, group.len(), bounds, position),
-    }
-}
-
 /// 落在工具窗面板上：按 `ToolWindowDropArea` 的两半判定主组 / split 组。
 pub fn pane_drop_target(
     window: HostWindowId,
@@ -164,43 +138,6 @@ pub fn pane_drop_target(
         is_split,
         order,
     }
-}
-
-/// 底部主组/split 组在竖条上各有固定分区，顺序仍按格子高度估算。
-fn fixed_rail_drop_target(
-    window: HostWindowId,
-    cx: &App,
-    anchor: DockPlacement,
-    is_split: bool,
-    bounds: Bounds<Pixels>,
-    position: Point<Pixels>,
-) -> DropTarget {
-    let group = tool_windows::group_entries_for(window, cx, anchor, is_split);
-    DropTarget {
-        anchor,
-        is_split,
-        order: slot_for_row(cx, group.len(), bounds, position),
-    }
-}
-
-/// 竖条拖拽移动：只有指针真的在竖条范围内才更新落点；`fixed_split` 为 `Some` 时只接受固定组。
-pub fn update_rail_section_feedback(
-    window: HostWindowId,
-    cx: &mut App,
-    anchor: DockPlacement,
-    fixed_split: Option<bool>,
-    bounds: Bounds<Pixels>,
-    position: Point<Pixels>,
-) -> Option<DropTarget> {
-    if !bounds.contains(&position) {
-        return None;
-    }
-    let target = match fixed_split {
-        Some(is_split) => fixed_rail_drop_target(window, cx, anchor, is_split, bounds, position),
-        None => rail_drop_target(window, cx, anchor, bounds, position),
-    };
-    set_feedback(target, position, cx);
-    Some(target)
 }
 
 /// 面板拖拽移动：只有指针真的落在该面板上才更新落点。
