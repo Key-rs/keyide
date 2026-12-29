@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
@@ -35,7 +35,7 @@ use crate::extension_host::canonical::contributions::build_contribution_batch;
 use crate::extension_host::canonical::source::{extract_source, inspect_source};
 use crate::extension_host::canonical::trusted::TrustedProcessHandle;
 use crate::extension_host::contribution::ContributionReceipt;
-use crate::extension_host::wasm_host;
+use crate::extension_host::{wasm_host, wasm_worker};
 use crate::plugin::{CatalogDependency, CatalogDescriptor, PluginId, PluginOrigin};
 
 const MANAGER_DIR: &str = "plugin-manager";
@@ -155,9 +155,11 @@ struct StateFile {
     plugins: Vec<StoredPlugin>,
 }
 
+type WasmExecutionReceiver = Arc<Mutex<mpsc::Receiver<Result<wasm_host::WasmExecution, String>>>>;
+
 struct PendingExecution {
     cancel: Arc<AtomicBool>,
-    receiver: mpsc::Receiver<Result<wasm_host::WasmExecution, String>>,
+    receiver: WasmExecutionReceiver,
 }
 
 struct RuntimeEntry {
@@ -165,6 +167,7 @@ struct RuntimeEntry {
     last_error: Option<String>,
     logs: Arc<Mutex<Vec<PluginLogEntry>>>,
     process: Option<TrustedProcessHandle>,
+    worker: Option<wasm_worker::WasmWorkerHandle>,
     receipt: Option<ContributionReceipt>,
     pending: Option<PendingExecution>,
 }
@@ -176,6 +179,7 @@ impl RuntimeEntry {
             last_error: None,
             logs: Arc::new(Mutex::new(Vec::new())),
             process: None,
+            worker: None,
             receipt: None,
             pending: None,
         }
@@ -192,6 +196,7 @@ struct Inner {
     repositories_path: PathBuf,
     repositories: Vec<String>,
     updates_cache_path: PathBuf,
+    repository_revision: Arc<AtomicU64>,
     records: BTreeMap<String, StoredPlugin>,
     runtime: BTreeMap<String, RuntimeEntry>,
     load_failures: Vec<String>,
@@ -226,6 +231,7 @@ impl CanonicalPluginManager {
             repositories: load_repositories(&repositories_path),
             repositories_path,
             updates_cache_path,
+            repository_revision: Arc::new(AtomicU64::new(0)),
             records: BTreeMap::new(),
             runtime: BTreeMap::new(),
             load_failures: Vec::new(),
@@ -558,6 +564,8 @@ impl CanonicalPluginManager {
             self.inner.borrow_mut().needs_state_migration = false;
         }
         let _ = fs::remove_dir_all(&backup);
+        self.prune_repository_cache_for(&id);
+        self.prune_repository_cache(None);
         self.summary(application, &id)
             .ok_or_else(|| format!("插件 {id} 安装后不可见"))
     }
@@ -700,6 +708,7 @@ impl CanonicalPluginManager {
     ) -> Result<InstallPlan, String> {
         self.ensure_initialized(application);
         let fetched = self.repository_client().fetch_package(source, plugin_id)?;
+        self.prune_repository_cache(Some(&fetched.source));
         Ok(self.plan_fetched_package(fetched))
     }
 
@@ -735,11 +744,25 @@ impl CanonicalPluginManager {
     }
 
     pub fn remove_repository(&self, source: &str) -> Result<(), String> {
+        let source = source.trim();
         self.inner
             .borrow_mut()
             .repositories
-            .retain(|existing| existing != source.trim());
-        self.persist_repositories()
+            .retain(|existing| existing != source);
+        self.persist_repositories()?;
+        let cache_path = self.inner.borrow().updates_cache_path.clone();
+        let (mut updates, errors) = load_update_cache(&cache_path);
+        updates.retain(|update| update.source != source);
+        let errors: Vec<String> = errors
+            .into_iter()
+            .filter(|error| !error.starts_with(&format!("{source}: ")))
+            .collect();
+        write_update_cache(&cache_path, &updates, &errors);
+        self.inner
+            .borrow()
+            .repository_revision
+            .fetch_add(1, Ordering::SeqCst);
+        Ok(())
     }
 
     fn persist_repositories(&self) -> Result<(), String> {
@@ -773,13 +796,21 @@ impl CanonicalPluginManager {
         load_update_cache(&path).1
     }
 
+    pub fn repository_updates_revision(&self) -> u64 {
+        self.inner
+            .borrow()
+            .repository_revision
+            .load(Ordering::SeqCst)
+    }
+
     /// 同步刷新已配置仓库（便于测试和手动诊断）；结果写入 `updates.json`。
     pub fn refresh_configured_repositories(&self) -> Vec<RepositoryUpdate> {
         let sources = self.repositories();
         let installed = self.installed_versions();
         let client = self.repository_client();
         let path = self.inner.borrow().updates_cache_path.clone();
-        refresh_repositories(&client, &sources, &installed, &path)
+        let revision = self.inner.borrow().repository_revision.clone();
+        refresh_repositories(&client, &sources, &installed, &path, &revision)
     }
 
     /// 启动后台更新检查线程（启动后不阻塞 UI；结果缓存到 `updates.json`）。
@@ -791,11 +822,74 @@ impl CanonicalPluginManager {
         let installed = self.installed_versions();
         let client = self.repository_client();
         let path = self.inner.borrow().updates_cache_path.clone();
+        let revision = self.inner.borrow().repository_revision.clone();
         let _ = std::thread::Builder::new()
             .name("keyide-plugin-repository-check".to_string())
             .spawn(move || {
-                let _ = refresh_repositories(&client, &sources, &installed, &path);
+                let _ = refresh_repositories(&client, &sources, &installed, &path, &revision);
             });
+    }
+
+    fn repository_cache_root(&self) -> PathBuf {
+        self.inner
+            .borrow()
+            .state_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("repository")
+    }
+
+    fn prune_repository_cache_for(&self, id: &str) {
+        let root = self.repository_cache_root();
+        let Ok(entries) = fs::read_dir(&root) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if repository_cache_entry_matches(&name, id) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+
+    fn prune_repository_cache(&self, keep: Option<&Path>) {
+        const MAX_REPOSITORY_CACHE_BYTES: u64 = 128 * 1024 * 1024;
+        let root = self.repository_cache_root();
+        let Ok(read_dir) = fs::read_dir(&root) else {
+            return;
+        };
+        let keep_sig = keep.map(|path| PathBuf::from(format!("{}.sig", path.display())));
+        let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = read_dir
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                if Some(path.as_path()) == keep || Some(&path) == keep_sig.as_ref() {
+                    return None;
+                }
+                let metadata = entry.metadata().ok()?;
+                if !metadata.is_file() {
+                    return None;
+                }
+                Some((
+                    path,
+                    metadata.len(),
+                    metadata.modified().unwrap_or(std::time::UNIX_EPOCH),
+                ))
+            })
+            .collect();
+        let mut total: u64 = files.iter().map(|(_, size, _)| *size).sum();
+        if total <= MAX_REPOSITORY_CACHE_BYTES {
+            return;
+        }
+        files.sort_by_key(|(_, _, modified)| *modified);
+        for (path, size, _) in files {
+            if total <= MAX_REPOSITORY_CACHE_BYTES {
+                break;
+            }
+            if fs::remove_file(&path).is_ok() {
+                total = total.saturating_sub(size);
+            }
+        }
     }
 
     pub fn uninstall(&self, application: &Application, id: &str) -> Result<(), String> {
@@ -827,6 +921,7 @@ impl CanonicalPluginManager {
             let mut inner = self.inner.borrow_mut();
             inner.state_error = Some(error);
         }
+        self.prune_repository_cache_for(id);
         if errors.is_empty() {
             Ok(())
         } else {
@@ -863,7 +958,7 @@ impl CanonicalPluginManager {
 
     pub fn stop_plugin(&self, application: &Application, id: &str) -> bool {
         self.ensure_initialized(application);
-        let process = {
+        let (process, worker) = {
             let mut inner = self.inner.borrow_mut();
             let Some(entry) = inner.runtime.get_mut(id) else {
                 return false;
@@ -873,8 +968,9 @@ impl CanonicalPluginManager {
             if let Some(pending) = entry.pending.take() {
                 pending.cancel.store(true, Ordering::SeqCst);
             }
-            entry.process.take()
+            (entry.process.take(), entry.worker.take())
         };
+        drop(worker);
         if let Some(mut process) = process {
             let reason = process.stop();
             self.log(id, "info", format!("trusted process stopped: {reason}"));
@@ -917,13 +1013,19 @@ impl CanonicalPluginManager {
             )),
             PluginRuntime::Wasm { .. } => {
                 self.log(id, "info", format!("execute command {command_id}"));
-                let execution = wasm_host::execute_component_cancellable(
+                let receiver = self.begin_wasm_execution(
+                    id,
                     &manifest,
                     &package_dir,
-                    project_root,
                     command_id,
-                    Arc::new(AtomicBool::new(false)),
-                );
+                    project_root.map(Path::to_path_buf),
+                )?;
+                let execution = receiver
+                    .lock()
+                    .map_err(|_| "Wasm 执行结果通道损坏".to_string())?
+                    .recv()
+                    .map_err(|_| "Wasm 工作进程意外退出".to_string())?;
+                self.finish_wasm_execution(id);
                 match execution {
                     Ok(execution) => self.apply_wasm_execution(application, id, execution),
                     Err(error) => {
@@ -954,57 +1056,187 @@ impl CanonicalPluginManager {
             )),
             PluginRuntime::TrustedProcess { .. } => self.start_trusted_process(application, id),
             PluginRuntime::Wasm { .. } => {
-                if self.is_busy(id) {
-                    return Err(format!("插件 {id} 正在执行命令"));
-                }
-                let active = self
-                    .inner
-                    .borrow()
-                    .runtime
-                    .values()
-                    .filter(|entry| entry.pending.is_some())
-                    .count();
-                if active >= MAX_GLOBAL_WASM_EXECUTIONS {
-                    return Err(format!(
-                        "同时执行的 Wasm 插件命令已达上限 {MAX_GLOBAL_WASM_EXECUTIONS}，请稍后重试"
-                    ));
-                }
-                let cancel = Arc::new(AtomicBool::new(false));
-                let (sender, receiver) = mpsc::channel();
-                let thread_cancel = cancel.clone();
-                let thread_manifest = manifest.clone();
-                let thread_package = package_dir.clone();
-                let thread_command = command_id.to_string();
-                let thread_project = project_root;
-                std::thread::Builder::new()
-                    .name(format!("keyide-wasm-{id}"))
-                    .spawn(move || {
-                        let result = wasm_host::execute_component_cancellable(
-                            &thread_manifest,
-                            &thread_package,
-                            thread_project.as_deref(),
-                            &thread_command,
-                            thread_cancel,
-                        );
-                        let _ = sender.send(result);
-                    })
-                    .map_err(|error| format!("无法启动 Wasm 工作线程: {error}"))?;
-                {
-                    let mut inner = self.inner.borrow_mut();
-                    let entry = inner
-                        .runtime
-                        .entry(id.to_string())
-                        .or_insert_with(RuntimeEntry::new);
-                    entry.pending = Some(PendingExecution { cancel, receiver });
-                    entry.status = CanonicalPluginStatus::Active;
-                    entry.last_error = None;
-                }
+                self.begin_wasm_execution(id, &manifest, &package_dir, command_id, project_root)?;
                 self.log(
                     id,
                     "info",
                     format!("spawn command {command_id} (background)"),
                 );
                 Ok(())
+            }
+        }
+    }
+
+    fn begin_wasm_execution(
+        &self,
+        id: &str,
+        manifest: &PluginManifest,
+        package_dir: &Path,
+        command_id: &str,
+        project_root: Option<PathBuf>,
+    ) -> Result<WasmExecutionReceiver, String> {
+        if self.is_busy(id) {
+            return Err(format!("插件 {id} 正在执行命令"));
+        }
+        let active = self
+            .inner
+            .borrow()
+            .runtime
+            .values()
+            .filter(|entry| entry.pending.is_some())
+            .count();
+        if active >= MAX_GLOBAL_WASM_EXECUTIONS {
+            return Err(format!(
+                "同时执行的 Wasm 插件命令已达上限 {MAX_GLOBAL_WASM_EXECUTIONS}，请稍后重试"
+            ));
+        }
+        let component_path = wasm_host::component_path(manifest, package_dir)?;
+        let mut worker_created = false;
+        let worker_error = {
+            let mut inner = self.inner.borrow_mut();
+            let entry = inner
+                .runtime
+                .entry(id.to_string())
+                .or_insert_with(RuntimeEntry::new);
+            if entry
+                .worker
+                .as_ref()
+                .is_some_and(|worker| !worker.is_alive())
+            {
+                entry.worker = None;
+            }
+            if entry.worker.is_some() {
+                None
+            } else {
+                match wasm_worker::resolve_worker_binary()
+                    .and_then(wasm_worker::WasmWorkerHandle::spawn)
+                {
+                    Ok(worker) => {
+                        entry.worker = Some(worker);
+                        worker_created = true;
+                        None
+                    }
+                    Err(error) => Some(error),
+                }
+            }
+        };
+        if worker_created {
+            self.log(id, "info", "wasm worker process started");
+        }
+        if let Some(error) = worker_error {
+            if cfg!(debug_assertions) {
+                self.log(
+                    id,
+                    "warn",
+                    format!("Wasm worker unavailable, using in-process fallback: {error}"),
+                );
+                return self.begin_in_process_wasm(
+                    id,
+                    manifest,
+                    package_dir,
+                    command_id,
+                    project_root,
+                );
+            }
+            return Err(error);
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (sender, receiver) = mpsc::channel();
+        let receiver = Arc::new(Mutex::new(receiver));
+        let job = wasm_worker::WorkerJob {
+            command: command_id.to_string(),
+            component_path,
+            manifest: manifest.clone(),
+            project_root,
+            cancel: cancel.clone(),
+            reply: sender,
+        };
+        let sent = {
+            let mut inner = self.inner.borrow_mut();
+            let entry = inner
+                .runtime
+                .entry(id.to_string())
+                .or_insert_with(RuntimeEntry::new);
+            match entry.worker.as_ref().map(|worker| worker.send(job)) {
+                Some(Ok(())) => Ok(()),
+                Some(Err(error)) => {
+                    entry.worker = None;
+                    Err(error)
+                }
+                None => Err("Wasm 工作进程不可用".to_string()),
+            }
+        };
+        sent?;
+        {
+            let mut inner = self.inner.borrow_mut();
+            let entry = inner
+                .runtime
+                .entry(id.to_string())
+                .or_insert_with(RuntimeEntry::new);
+            entry.pending = Some(PendingExecution {
+                cancel,
+                receiver: receiver.clone(),
+            });
+            entry.status = CanonicalPluginStatus::Active;
+            entry.last_error = None;
+        }
+        Ok(receiver)
+    }
+
+    fn begin_in_process_wasm(
+        &self,
+        id: &str,
+        manifest: &PluginManifest,
+        package_dir: &Path,
+        command_id: &str,
+        project_root: Option<PathBuf>,
+    ) -> Result<WasmExecutionReceiver, String> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (sender, receiver) = mpsc::channel();
+        let receiver = Arc::new(Mutex::new(receiver));
+        let thread_cancel = cancel.clone();
+        let thread_manifest = manifest.clone();
+        let thread_package = package_dir.to_path_buf();
+        let thread_command = command_id.to_string();
+        std::thread::Builder::new()
+            .name(format!("keyide-wasm-{id}"))
+            .spawn(move || {
+                let result = wasm_host::execute_component_cancellable(
+                    &thread_manifest,
+                    &thread_package,
+                    project_root.as_deref(),
+                    &thread_command,
+                    thread_cancel,
+                );
+                let _ = sender.send(result);
+            })
+            .map_err(|error| format!("无法启动 Wasm 工作线程: {error}"))?;
+        {
+            let mut inner = self.inner.borrow_mut();
+            let entry = inner
+                .runtime
+                .entry(id.to_string())
+                .or_insert_with(RuntimeEntry::new);
+            entry.pending = Some(PendingExecution {
+                cancel,
+                receiver: receiver.clone(),
+            });
+            entry.status = CanonicalPluginStatus::Active;
+            entry.last_error = None;
+        }
+        Ok(receiver)
+    }
+
+    fn finish_wasm_execution(&self, id: &str) {
+        let mut inner = self.inner.borrow_mut();
+        if let Some(entry) = inner.runtime.get_mut(id) {
+            entry.pending = None;
+            if entry
+                .worker
+                .as_ref()
+                .is_some_and(|worker| !worker.is_alive())
+            {
+                entry.worker = None;
             }
         }
     }
@@ -1020,14 +1252,17 @@ impl CanonicalPluginManager {
     pub fn cancel_command(&self, id: &str) -> bool {
         let cancelled = {
             let inner = self.inner.borrow();
-            inner
-                .runtime
-                .get(id)
-                .and_then(|entry| entry.pending.as_ref())
-                .is_some_and(|pending| {
-                    pending.cancel.store(true, Ordering::SeqCst);
-                    true
-                })
+            let Some(entry) = inner.runtime.get(id) else {
+                return false;
+            };
+            let Some(pending) = entry.pending.as_ref() else {
+                return false;
+            };
+            pending.cancel.store(true, Ordering::SeqCst);
+            if let Some(worker) = entry.worker.as_ref() {
+                worker.kill();
+            }
+            true
         };
         if cancelled {
             self.log(id, "info", "command cancellation requested");
@@ -1047,18 +1282,28 @@ impl CanonicalPluginManager {
                     .get_mut(&id)
                     .and_then(|entry| entry.pending.as_ref())
                 {
-                    Some(pending) => match pending.receiver.try_recv() {
-                        Ok(result) => Some((id.clone(), result)),
-                        Err(mpsc::TryRecvError::Disconnected) => {
-                            Some((id.clone(), Err("Wasm 工作线程意外断开".to_string())))
-                        }
-                        Err(mpsc::TryRecvError::Empty) => None,
+                    Some(pending) => match pending.receiver.lock() {
+                        Ok(receiver) => match receiver.try_recv() {
+                            Ok(result) => Some((id.clone(), result)),
+                            Err(mpsc::TryRecvError::Disconnected) => {
+                                Some((id.clone(), Err("Wasm 工作线程意外断开".to_string())))
+                            }
+                            Err(mpsc::TryRecvError::Empty) => None,
+                        },
+                        Err(_) => Some((id.clone(), Err("Wasm 结果通道损坏".to_string()))),
                     },
                     None => None,
                 };
                 if let Some(outcome) = outcome {
                     if let Some(entry) = inner.runtime.get_mut(&id) {
                         entry.pending = None;
+                        if entry
+                            .worker
+                            .as_ref()
+                            .is_some_and(|worker| !worker.is_alive())
+                        {
+                            entry.worker = None;
+                        }
                     }
                     finished.push(outcome);
                 }
@@ -1535,7 +1780,7 @@ impl CanonicalPluginManager {
     }
 
     fn stop_and_withdraw(&self, application: &Application, id: &str) {
-        let (process, receipt) = {
+        let (process, worker, receipt) = {
             let mut inner = self.inner.borrow_mut();
             let Some(entry) = inner.runtime.get_mut(id) else {
                 return;
@@ -1544,8 +1789,13 @@ impl CanonicalPluginManager {
             if let Some(pending) = entry.pending.take() {
                 pending.cancel.store(true, Ordering::SeqCst);
             }
-            (entry.process.take(), entry.receipt.take())
+            (
+                entry.process.take(),
+                entry.worker.take(),
+                entry.receipt.take(),
+            )
         };
+        drop(worker);
         if let Some(mut process) = process {
             let reason = process.stop();
             self.log(id, "info", format!("trusted process stopped: {reason}"));
@@ -1689,11 +1939,41 @@ fn load_update_cache(path: &Path) -> (Vec<RepositoryUpdate>, Vec<String>) {
     (updates, errors)
 }
 
+fn repository_cache_entry_matches(name: &str, id: &str) -> bool {
+    let base = name
+        .strip_suffix(".keyplugin.sig")
+        .or_else(|| name.strip_suffix(".keyplugin"));
+    let Some(base) = base else {
+        return false;
+    };
+    let Some(version) = base.strip_prefix(&format!("{id}-")) else {
+        return false;
+    };
+    PluginVersion::parse(version).is_ok()
+}
+
+fn write_update_cache(cache_path: &Path, updates: &[RepositoryUpdate], errors: &[String]) {
+    let document = serde_json::json!({
+        "schemaVersion": 1,
+        "updates": updates,
+        "errors": errors,
+    });
+    if let Ok(json) = serde_json::to_string_pretty(&document) {
+        if let Some(parent) = cache_path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = atomic_write(cache_path, |output| {
+            std::io::Write::write_all(output, json.as_bytes())
+        });
+    }
+}
+
 fn refresh_repositories(
     client: &repository::RepositoryClient,
     sources: &[String],
     installed: &[(String, String)],
     cache_path: &Path,
+    revision: &AtomicU64,
 ) -> Vec<RepositoryUpdate> {
     let mut best: BTreeMap<String, RepositoryUpdate> = BTreeMap::new();
     let mut errors = Vec::new();
@@ -1720,19 +2000,8 @@ fn refresh_repositories(
         }
     }
     let updates: Vec<RepositoryUpdate> = best.into_values().collect();
-    let document = serde_json::json!({
-        "schemaVersion": 1,
-        "updates": updates,
-        "errors": errors,
-    });
-    if let Ok(json) = serde_json::to_string_pretty(&document) {
-        if let Some(parent) = cache_path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let _ = atomic_write(cache_path, |output| {
-            std::io::Write::write_all(output, json.as_bytes())
-        });
-    }
+    write_update_cache(cache_path, &updates, &errors);
+    revision.fetch_add(1, Ordering::SeqCst);
     updates
 }
 

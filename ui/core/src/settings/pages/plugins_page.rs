@@ -99,6 +99,8 @@ pub(super) struct PluginsPage {
     repository_updates: Vec<RepositoryUpdate>,
     repository_task: Option<RepositoryTaskState>,
     repository_poll_task: Option<Task<()>>,
+    repository_watch_task: Option<Task<()>>,
+    repository_watch_seen: u64,
     selection: Option<&'static str>,
     filter: StatusFilter,
     filter_open: bool,
@@ -177,6 +179,8 @@ pub(super) fn init_page(
             repository_updates: Vec::new(),
             repository_task: None,
             repository_poll_task: None,
+            repository_watch_task: None,
+            repository_watch_seen: 0,
             selection: None,
             filter: StatusFilter::All,
             filter_open: false,
@@ -778,11 +782,16 @@ impl PluginsPage {
                         },
                         cx,
                     ))
-                    .child(host_button(
+                    .child(context_button(
                         s,
                         SharedString::from("settings-plugins-manage-toggle"),
                         toggle_label,
-                        |state, _| state.manage_open = !state.manage_open,
+                        |state, cx| {
+                            state.manage_open = !state.manage_open;
+                            if state.manage_open {
+                                state.start_repository_watch(cx);
+                            }
+                        },
                         cx,
                     )),
             );
@@ -818,6 +827,15 @@ impl PluginsPage {
             .application
             .as_ref()
             .map(|application| application.canonical_plugins().cached_repository_updates())
+            .unwrap_or_default();
+        let cached_errors = self
+            .application
+            .as_ref()
+            .map(|application| {
+                application
+                    .canonical_plugins()
+                    .cached_repository_update_errors()
+            })
             .unwrap_or_default();
         let display_updates: &[RepositoryUpdate] =
             if self.repository_updates.is_empty() && !self.repository_checked {
@@ -1123,6 +1141,19 @@ impl PluginsPage {
                         .child(message.to_string()),
                 )
             })
+            .when(
+                self.manage_message.is_none() && !cached_errors.is_empty(),
+                |panel| {
+                    panel.child(
+                        div()
+                            .id("settings-plugins-manage-errors")
+                            .test_support()
+                            .text_size(px(11.))
+                            .text_color(s.text_muted)
+                            .child(cached_errors.join("; ")),
+                    )
+                },
+            )
             .into_any_element()
     }
 
@@ -1197,6 +1228,55 @@ impl PluginsPage {
         });
         self.manage_message = None;
         self.spawn_repository_poll(cx);
+    }
+
+    fn start_repository_watch(&mut self, cx: &mut Context<Self>) {
+        if self.repository_watch_task.is_some() {
+            return;
+        }
+        let Some(application) = self.application.clone() else {
+            return;
+        };
+        self.repository_watch_seen = application
+            .canonical_plugins()
+            .repository_updates_revision();
+        self.repository_watch_task = Some(cx.spawn(async move |weak, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(300))
+                    .await;
+                let alive = weak
+                    .update(cx, |state, cx| {
+                        let Some(application) = state.application.clone() else {
+                            return;
+                        };
+                        let revision = application
+                            .canonical_plugins()
+                            .repository_updates_revision();
+                        if revision == state.repository_watch_seen {
+                            return;
+                        }
+                        state.repository_watch_seen = revision;
+                        if state.repository_task.is_some() {
+                            return;
+                        }
+                        state.repository_updates =
+                            application.canonical_plugins().cached_repository_updates();
+                        state.repository_checked = true;
+                        let errors = application
+                            .canonical_plugins()
+                            .cached_repository_update_errors();
+                        state.manage_message = (state.repository_updates.is_empty()
+                            && !errors.is_empty())
+                        .then(|| errors.join("; "));
+                        cx.notify();
+                    })
+                    .is_ok();
+                if !alive {
+                    break;
+                }
+            }
+        }));
     }
 
     fn spawn_repository_poll(&mut self, cx: &mut Context<Self>) {

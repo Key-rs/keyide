@@ -398,6 +398,7 @@ Section "KeyIDE（必选）" App
     SetOutPath "$INSTDIR\bin"
     File /oname=KeyIDE.exe "${RELEASE_EXE}"
     File /oname=KeyIDE-updater.exe "${UPDATER_EXE}"
+    File /oname=keyide-plugin-worker.exe "${WORKER_EXE}"
     ${If} ${Errors}
         !insertmacro Fail "无法写入 KeyIDE 程序文件。请关闭 KeyIDE 后重试。"
     ${EndIf}
@@ -491,6 +492,7 @@ Section "Uninstall"
     SetOutPath "$TEMP"
     !insertmacro DeleteInstalledExecutable "${APP_EXE}"
     !insertmacro DeleteInstalledExecutable "bin\KeyIDE-updater.exe"
+    !insertmacro DeleteInstalledExecutable "bin\keyide-plugin-worker.exe"
     ClearErrors
     Delete "$INSTDIR\bin\keyide.install"
     Delete "$INSTDIR\.keyide-install"

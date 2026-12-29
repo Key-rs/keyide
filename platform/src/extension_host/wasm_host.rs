@@ -17,6 +17,7 @@ use wasmtime::component::{Component as WasmComponent, Linker, ResourceTable};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
+#[cfg(test)]
 use crate::application::Application;
 
 wasmtime::component::bindgen!({
@@ -29,6 +30,7 @@ const MEMORY_LIMIT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_READ_BYTES: u64 = 1024 * 1024;
 const MAX_HTTP_BYTES: u64 = 512 * 1024;
 const MAX_LOG_MESSAGE: usize = 4096;
+const MAX_EXECUTION_LOGS: usize = 512;
 
 /// 一条插件运行日志。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,25 +46,26 @@ pub struct WasmExecution {
     pub fuel_consumed: Option<u64>,
 }
 
-struct HostState {
+/// 宿主能力桥：直接执行时由 `DirectHostBridge` 做权限检查，工作进程里由代理桥接回父进程。
+pub(crate) trait WasmHostBridge: Send {
+    fn log(&mut self, level: &str, message: &str);
+    fn read_file(&mut self, path: &str) -> Result<String, String>;
+    fn http_get(&mut self, url: &str) -> Result<String, String>;
+}
+
+pub(crate) struct DirectHostBridge {
     manifest: PluginManifest,
     project_root: Option<PathBuf>,
-    logs: Vec<WasmLogEntry>,
-    limits: StoreLimits,
-    wasi: WasiCtx,
-    table: ResourceTable,
 }
 
-impl WasiView for HostState {
-    fn ctx(&mut self) -> WasiCtxView<'_> {
-        WasiCtxView {
-            ctx: &mut self.wasi,
-            table: &mut self.table,
+impl DirectHostBridge {
+    pub(crate) fn new(manifest: PluginManifest, project_root: Option<PathBuf>) -> Self {
+        Self {
+            manifest,
+            project_root,
         }
     }
-}
 
-impl HostState {
     fn permissions(&self, name: PermissionName) -> impl Iterator<Item = &PluginPermission> {
         self.manifest
             .permissions
@@ -76,7 +79,7 @@ impl HostState {
             .collect()
     }
 
-    fn read_workspace_file(&self, requested: &str) -> Result<String, String> {
+    pub(crate) fn read_workspace_file(&self, requested: &str) -> Result<String, String> {
         if self
             .permissions(PermissionName::Filesystem)
             .next()
@@ -139,7 +142,7 @@ impl HostState {
         String::from_utf8(bytes).map_err(|_| format!("`{requested}` is not UTF-8"))
     }
 
-    fn fetch_url(&self, raw_url: &str) -> Result<String, String> {
+    pub(crate) fn fetch_url(&self, raw_url: &str) -> Result<String, String> {
         if self.permissions(PermissionName::Network).next().is_none() {
             return Err("permission denied: network".to_string());
         }
@@ -173,6 +176,35 @@ impl HostState {
             .read_to_vec()
             .map_err(|error| format!("failed to read response: {error}"))?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+}
+
+impl WasmHostBridge for DirectHostBridge {
+    fn log(&mut self, _level: &str, _message: &str) {}
+
+    fn read_file(&mut self, path: &str) -> Result<String, String> {
+        self.read_workspace_file(path)
+    }
+
+    fn http_get(&mut self, url: &str) -> Result<String, String> {
+        self.fetch_url(url)
+    }
+}
+
+struct HostState {
+    bridge: Box<dyn WasmHostBridge>,
+    logs: Vec<WasmLogEntry>,
+    limits: StoreLimits,
+    wasi: WasiCtx,
+    table: ResourceTable,
+}
+
+impl WasiView for HostState {
+    fn ctx(&mut self) -> WasiCtxView<'_> {
+        WasiCtxView {
+            ctx: &mut self.wasi,
+            table: &mut self.table,
+        }
     }
 }
 
@@ -263,6 +295,7 @@ fn ensure_epoch_ticker() {
     });
 }
 
+#[cfg(test)]
 fn forward_logs(application: &Application, manifest: &PluginManifest, logs: &[WasmLogEntry]) {
     for entry in logs {
         let message = format!("[{}] {}", manifest.id, entry.message);
@@ -286,18 +319,19 @@ fn forward_logs(application: &Application, manifest: &PluginManifest, logs: &[Wa
 impl keyide::plugin::host::Host for HostState {
     fn log(&mut self, level: String, message: String) {
         let message: String = message.chars().take(MAX_LOG_MESSAGE).collect();
-        self.logs.push(WasmLogEntry {
-            level: level.trim().to_ascii_lowercase(),
-            message,
-        });
+        let level = level.trim().to_ascii_lowercase();
+        self.bridge.log(&level, &message);
+        if self.logs.len() < MAX_EXECUTION_LOGS {
+            self.logs.push(WasmLogEntry { level, message });
+        }
     }
 
     fn read_file(&mut self, path: String) -> Result<String, String> {
-        self.read_workspace_file(&path)
+        self.bridge.read_file(&path)
     }
 
     fn http_get(&mut self, url: String) -> Result<String, String> {
-        self.fetch_url(&url)
+        self.bridge.http_get(&url)
     }
 }
 
@@ -339,15 +373,13 @@ fn compiled_component(path: &Path) -> Result<WasmComponent, String> {
 
 /// 启动激活时校验组件可加载（不执行导出函数）。
 pub fn validate_component(manifest: &PluginManifest, package_root: &Path) -> Result<(), String> {
-    let PluginRuntime::Wasm { component } = &manifest.runtime else {
-        return Err("manifest runtime is not wasm".to_string());
-    };
-    let path = package_root.join(component.trim_start_matches("./").replace('\\', "/"));
+    let path = component_path(manifest, package_root)?;
     compiled_component(&path).map(|_| ())
 }
 
-/// 执行一次组件导出的 `run(command)`，并把插件日志转发到应用日志。
-pub fn execute_component(
+/// 执行一次组件导出的 `run(command)`，并把插件日志转发到应用日志（测试与直接 API 使用）。
+#[cfg(test)]
+pub(crate) fn execute_component(
     application: &Application,
     manifest: &PluginManifest,
     package_root: &Path,
@@ -365,18 +397,40 @@ pub fn execute_component(
     Ok(execution)
 }
 
+pub(crate) fn component_path(
+    manifest: &PluginManifest,
+    package_root: &Path,
+) -> Result<PathBuf, String> {
+    let PluginRuntime::Wasm { component } = &manifest.runtime else {
+        return Err("manifest runtime is not wasm".to_string());
+    };
+    Ok(package_root.join(component.trim_start_matches("./").replace('\\', "/")))
+}
+
 /// 在独立工作线程中执行的纯组件调用：不持有 `Application`，支持取消标志。
 /// 取消标志由 epoch 回调在指令边界检查，循环调用宿主或纯计算均可中断。
-pub fn execute_component_cancellable(
+pub(crate) fn execute_component_cancellable(
     manifest: &PluginManifest,
     package_root: &Path,
     project_root: Option<&Path>,
     command: &str,
     cancel: Arc<AtomicBool>,
 ) -> Result<WasmExecution, String> {
-    let PluginRuntime::Wasm { component } = &manifest.runtime else {
-        return Err("manifest runtime is not wasm".to_string());
-    };
+    let component_path = component_path(manifest, package_root)?;
+    let bridge = Box::new(DirectHostBridge::new(
+        manifest.clone(),
+        project_root.map(Path::to_path_buf),
+    ));
+    execute_component_with_bridge(&component_path, command, bridge, cancel)
+}
+
+/// 用给定的宿主桥执行组件；工作进程传入代理桥，把宿主调用交回父进程裁决。
+pub(crate) fn execute_component_with_bridge(
+    component_path: &Path,
+    command: &str,
+    bridge: Box<dyn WasmHostBridge>,
+    cancel: Arc<AtomicBool>,
+) -> Result<WasmExecution, String> {
     if cancel.load(Ordering::SeqCst) {
         return Ok(WasmExecution {
             result: Err("wasm execution cancelled".to_string()),
@@ -385,9 +439,8 @@ pub fn execute_component_cancellable(
         });
     }
     ensure_epoch_ticker();
-    let component_path = package_root.join(component.trim_start_matches("./").replace('\\', "/"));
     let engine = engine();
-    let component = compiled_component(&component_path)?;
+    let component = compiled_component(component_path)?;
     let mut linker: Linker<HostState> = Linker::new(engine);
     Plugin::add_to_linker::<_, wasmtime::component::HasSelf<_>>(&mut linker, |state| state)
         .map_err(|error| format!("failed to configure host imports: {error}"))?;
@@ -396,8 +449,7 @@ pub fn execute_component_cancellable(
     let mut store = Store::new(
         engine,
         HostState {
-            manifest: manifest.clone(),
-            project_root: project_root.map(Path::to_path_buf),
+            bridge,
             logs: Vec::new(),
             limits: StoreLimitsBuilder::new()
                 .memory_size(MEMORY_LIMIT_BYTES)
@@ -448,9 +500,11 @@ pub fn execute_component_cancellable(
         fuel_consumed,
     })
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(test)]
     use crate::application::Application;
     use keyide_plugin_api::parse_manifest;
 

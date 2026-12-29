@@ -29,6 +29,7 @@ if ([string]::IsNullOrWhiteSpace($targetDir)) {
 }
 $releaseExe = Join-Path $targetDir 'release\keyide.exe'
 $updaterExe = Join-Path $targetDir 'release\keyide-updater.exe'
+$workerExe = Join-Path $targetDir 'release\keyide-plugin-worker.exe'
 
 if (-not [string]::IsNullOrWhiteSpace($UpdateManifestUrl)) {
     $env:KEYIDE_UPDATE_MANIFEST_URL = $UpdateManifestUrl.Trim()
@@ -55,6 +56,14 @@ if (-not $SkipBuild) {
         if ($LASTEXITCODE -ne 0) {
             throw "cargo build --release failed with exit code $LASTEXITCODE"
         }
+        $workerArgs = @('build', '--release', '--locked', '-p', 'keyide-platform', '--bin', 'keyide-plugin-worker')
+        if ($Offline) {
+            $workerArgs += '--offline'
+        }
+        & cargo @workerArgs
+        if ($LASTEXITCODE -ne 0) {
+            throw "cargo build keyide-plugin-worker failed with exit code $LASTEXITCODE"
+        }
     } finally {
         Pop-Location
     }
@@ -66,6 +75,9 @@ if (-not (Test-Path -LiteralPath $releaseExe -PathType Leaf)) {
 if (-not (Test-Path -LiteralPath $updaterExe -PathType Leaf)) {
     throw "Updater helper not found: $updaterExe"
 }
+if (-not (Test-Path -LiteralPath $workerExe -PathType Leaf)) {
+    throw "Wasm plugin worker not found: $workerExe"
+}
 
 $compiler = Get-Command -Name $Makensis -CommandType Application
 New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
@@ -73,7 +85,7 @@ $fileName = "KeyIDE-$($release.Display)-windows-x64-Setup.exe"
 $installer = Join-Path $OutputDir $fileName
 $definition = Join-Path $repo 'packaging\windows\KeyIDE.nsi'
 & $compiler.Source '/V2' '/WX' '/INPUTCHARSET' 'UTF8' "/DAPP_VERSION=$($release.Display)" "/DUPDATE_VERSION=$($release.Protocol)" "/DFILE_VERSION=$($release.FileVersion)" "/DREPO=$repo" `
-    "/DRELEASE_EXE=$releaseExe" "/DUPDATER_EXE=$updaterExe" "/DSETUP_EXE=$installer" $definition
+    "/DRELEASE_EXE=$releaseExe" "/DUPDATER_EXE=$updaterExe" "/DWORKER_EXE=$workerExe" "/DSETUP_EXE=$installer" $definition
 if ($LASTEXITCODE -ne 0) {
     throw "NSIS installer compilation failed with exit code $LASTEXITCODE"
 }

@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[[bin]]
+name = "keyide-plugin-worker"
+path = "src/bin/keyide-plugin-worker.rs"
+
 [features]
 default = []
 # 平台测试夹具/fakes/基准（TempProject/InMemoryVfs/Fake*/PluginHarness 等）。

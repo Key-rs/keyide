@@ -23,7 +23,7 @@ Phase 1（原生插件平台 MVP）已完成；Phase 2 已完成运行时加固�
 | 包签名/仓库 | `foundation/plugin-signing` | Ed25519 包签名、`.keyplugin.sig`、`RepositoryIndex` 与索引签名 |
 | 包格式 | [package-format.md](package-format.md) | `.keyplugin` ZIP 布局、限额、路径安全、安装器集成 |
 | 规范插件管理器 | `platform/src/extension_host/canonical` | 登记/安装/升级/卸载/启停、权限差异、依赖诊断、状态与日志 |
-| Wasm 宿主 | `platform/src/extension_host/wasm_host.rs`、`platform/wit/plugin.wit` | Wasmtime 组件宿主：fuel/内存/实例上限、文件/网络权限代理、日志 |
+| Wasm 宿主 | `platform/src/extension_host/wasm_host.rs`、`wasm_worker.rs`、`platform/src/bin/keyide-plugin-worker.rs`、`platform/wit/plugin.wit` | Wasmtime 组件宿主：独立工作进程、fuel/内存/实例上限、父进程权限代理、日志 |
 | 插件页 | `ui/core/src/settings/pages/plugins_page.rs` | 从目录/`.keyplugin` 安装、权限确认、升级、启停/重启/停止/卸载、取消后台命令、诊断与日志；「签名与仓库」面板管理受信任发布者、自动检查仓库与后台更新检查/下载 |
 
 ## 快速校验与打包
@@ -69,7 +69,7 @@ OK com.example.todo 0.1.0 [declarative] api=1 manifest=1 permissions=3 commands=
   `platform/tests/fixtures/plugin.wasm` 是构建产物。把 `examples/wasm-analyzer.json` 复制为插件目录的 `keyide-plugin.json`
   并放入 `plugin.wasm`（或使用 fixture）即可打包/安装。运行需先安装依赖 `com.example.todo`。
   组件命令 `analyzer.run` 读取允许的工作区文件并记录日志；越权文件/网络请求返回 `permission denied`；
-  命令在后台线程执行，无限循环由 fuel 上限中断，`analyzer.wait` 可取消；trap 只标记该插件失败。
+  命令在独立工作进程执行，宿主调用经回环连接回到父进程权限代理，无限循环由 fuel 上限中断，`analyzer.wait` 可取消并回收子进程；trap/工作进程崩溃只标记该插件失败。
 - **受信任进程**：`examples/trusted-process.json` 展示进程权限与 `./bin/...` 相对程序声明；安装授权后启动，
   日志与退出原因显示在详情卡，停止/禁用/卸载会终止进程。
 
@@ -81,5 +81,5 @@ OK com.example.todo 0.1.0 [declarative] api=1 manifest=1 permissions=3 commands=
 - 不提供远程插件市场与定时周期刷新；已配置仓库在应用启动时后台检查一次，也可在插件页手动触发。
 - 旧 Extension Host 静态清单可通过 `keyide-plugin migrate` 生成 `trusted_process` 包；动态 JSON-RPC/UI API 仍需人工改写。
 - 不提供 OpenIDEA / VS Code 适配层、WebView/TreeView 插件 API、secrets API。
-- Wasm 命令在后台工作线程执行并支持取消，仍受 fuel（1,500,000）/内存（64 MiB）/实例（8）与 5s HTTP 超时限制；
+- Wasm 命令在独立 `keyide-plugin-worker` 进程中执行并支持取消，宿主调用由父进程按清单裁决，仍受 fuel（1,500,000）/内存（64 MiB）/实例（8）与 5s HTTP 超时限制；
   已编译组件按内容哈希缓存，无限循环在毫秒级中断；同一插件同时只运行一个命令，全局并发上限 4。

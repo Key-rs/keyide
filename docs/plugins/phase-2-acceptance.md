@@ -47,9 +47,24 @@
 - 设置页可移除已配置仓库；仓库检查错误写入 `updates.json` 的 `errors` 供诊断（UI 显示最近一次操作结果）。
 - 回归：远程 HTTP 仓库测试覆盖更新检查、配置仓库同步刷新、缓存读取与移除仓库；UI 测试覆盖异步仓库错误结果轮询。
 
+## 跟进优化（P2.3，2026-12-29）
+
+- **Wasm 工作进程隔离**：新增 `keyide-plugin-worker` 可执行目标与 `wasm_worker.rs` 协议；父进程为每个插件维护
+  可复用的工作子进程，通过带随机令牌的 127.0.0.1 回环 TCP + 长度前缀 JSON 帧通信；工作进程只运行组件，
+  文件读取/HTTP/日志全部代理回父进程，由父进程按清单权限逐请求裁决。子进程内保留 Wasmtime fuel/内存/实例限制与
+  编译缓存；取消命令直接终止并回收子进程，下一条命令重新拉起；工作进程崩溃/握手失败只标记当前插件 `Failed`。
+  停止、禁用、卸载、升级插件会回收工作进程；调试构建找不到 worker 可执行文件时保留进程内回退并记录警告，
+  发布构建 fail closed；Windows 打包脚本与 NSIS 安装器新增携带 `keyide-plugin-worker.exe`。
+- **仓库小修**：移除仓库时同步修剪 `updates.json` 中该来源的更新与错误并递增更新缓存版本；插件页打开管理面板后
+  监听版本变化自动刷新缓存更新/错误；扫描缓存的错误显示到管理面板；仓库包缓存限制 128 MiB、安装升级/卸载后
+  清理对应插件缓存，并避免相似插件 id 的前缀误删。
+- **测试**：新增 `platform/tests/wasm_worker_process.rs` 集成测试，使用 Cargo 构建的真实 `keyide-plugin-worker`
+  验证权限代理、fuel 限额、取消回收与重新拉起；canonical 远程仓库测试补充缓存清理与缓存版本断言。
+- **P2.3 验证（2026-12-30）**：`keyide-plugin-api` 18、`keyide-plugin-signing` 3、`keyide-plugin-sdk` 1、`keyide-plugin-cli` 12 passed；`keyide-platform` 定向 lib 测试 53 passed，新增 `wasm_worker_process` 集成测试 1 passed（真实 worker 子进程）；组合根定向 12 passed；`cargo fmt --all -- --check`、严格 Clippy（`-D warnings`，含 `keyide-plugin-worker` bin 与集成测试）与 `python tools/i18n_check.py`（overlay 239 keys）通过。Windows 打包脚本/NSIS 已加入 worker 文件，未在本轮重新执行 `makensis` 安装包构建。
+
 ## 已知边界
 
 - 已配置仓库在启动时后台检查一次并缓存更新摘要，手动检查/下载在后台线程执行；尚无定时周期刷新与市场 UI。
 - 受信任发布者公钥管理位于插件页「签名与仓库」面板与 `trusted-publishers.json`，无独立密钥管理页。
-- Wasm 执行仍有全局并发限制，但各命令运行在应用进程的独立工作线程中；独立 OS 进程隔离尚未实现。
+- Wasm 执行有全局并发限制；P2.2 时为应用进程内工作线程，已在 P2.3 改为独立 `keyide-plugin-worker` 进程。
 - `keyide-plugin migrate` 仅处理静态清单；旧 JSON-RPC 动态握手/任意 UI API 仍需人工改写。

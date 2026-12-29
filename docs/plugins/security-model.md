@@ -1,6 +1,6 @@
 # 第三方插件安全模型（v1）
 
-- 状态：Phase 0 契约冻结；Phase 1 实现本地安装/升级/卸载、权限确认与三类运行模型；Phase 2 增加包完整性锁定、后台 Wasm 执行/取消、签名/仓库校验、受信任进程环境清理与目录统一
+- 状态：Phase 0 契约冻结；Phase 1 实现本地安装/升级/卸载、权限确认与三类运行模型；Phase 2 增加包完整性锁定、Wasm 工作进程隔离与取消、签名/仓库校验、受信任进程环境清理与目录统一
 - 关联：[ADR-001](adr-001-runtime-and-trust.md)、[manifest-v1.md](manifest-v1.md)、[phase-1-acceptance.md](phase-1-acceptance.md)
 
 ## 1. 信任模型
@@ -69,17 +69,24 @@
 
 ## 5. 隔离、资源与审计
 
-- **Wasm 运行时**（`platform/src/extension_host/wasm_host.rs`，Wasmtime component model）：
+- **Wasm 运行时**（`platform/src/extension_host/wasm_host.rs` + `wasm_worker.rs`，Wasmtime component model）：
+  - 组件在独立 `keyide-plugin-worker` 子进程中执行（每插件复用一个工作进程）；父进程通过带随机令牌的本地回环
+    连接发送命令与接收事件，工作进程不持有清单权限，`read-file`/`http-get` 全部发回父进程由 `DirectHostBridge`
+    按清单逐请求裁决。
   - 每次命令调用 fuel 上限 `1_500_000`，内存上限 64 MiB，实例上限 8；无限循环/递归触发 trap 并标记插件失败，
-    不拖垮 IDE 或其他插件（已编译组件按内容哈希缓存，循环 trap 实测为毫秒级）。
-  - 最小 WASI P2 上下文：无预打开目录，文件/网络只能走宿主 import 代理；宿主代理按清单逐请求检查约束。
-  - 命令在独立工作线程执行（同插件单任务并发），支持通过 epoch 中断取消；执行线程不持有 UI 状态。
+    不拖垮 IDE 或其他插件（已编译组件按内容哈希缓存在工作进程内，循环 trap 实测为毫秒级）。
+  - 最小 WASI P2 上下文：无预打开目录，文件/网络只能走宿主 import 代理。
+  - 取消命令终止并回收工作进程，下一次命令重新拉起；同插件单任务并发，全局并发上限 4，执行线程/工作进程不持有 UI 状态。
+  - 工作进程崩溃或握手失败使当前命令失败并只标记该插件 `Failed`，不传播到 IDE；调试构建缺少 worker 可执行文件时
+    保留进程内回退并记录警告，发布构建 fail closed（打包脚本与 NSIS 会携带同目录 `keyide-plugin-worker.exe`）。
   - 宿主调用限额：文件读取 1 MiB，HTTP 5s/512 KiB/禁重定向，单条日志 4 KiB；日志写入应用日志与插件环形日志（120 条）。
+  - 工作进程编译缓存仅在进程内；停止/禁用/卸载/升级插件时回收工作进程，进程异常退出时由父进程检测并清理。
 - **受信任进程**（`platform/src/extension_host/canonical/trusted.rs`）：包内/ PATH 程序按清单参数启动，
   stdout/stderr 进入插件日志；记录退出码/退出原因；禁止继承不必要的环境变量（仅保留最小系统变量与清单
   `env`）；Windows 使用 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` + `TerminateJobObject`）绑定并终止
   整个进程树，Job Object 不可用时回退 `taskkill /T /F`。界面持续提示非沙箱。
-- **失败隔离**：Wasm trap、组件编译失败、进程启动失败只把该插件标记为 `Failed` 并保留错误与日志；
+- **失败隔离**：Wasm trap、组件编译失败、工作进程启动/通信失败、受信任进程启动失败只把该插件标记为 `Failed`
+  并保留错误与日志；工作进程与 IDE 不在同一 OS 进程，组件/运行时崩溃不能直接破坏主进程内存；
   安装前校验与解压均在 staging 目录完成，失败不会覆盖旧包。
 - **持久化状态**：`<config_dir>/plugin-manager/state.json`（v2）保存清单、已授权权限与逐文件 SHA-256
   完整性基线；加载、贡献装配、命令执行与进程启动前重新校验，篡改/新增/缺失文件会标记失败并阻止执行。
@@ -91,7 +98,8 @@
   未提供有效签名/受信任公钥的签名包会被拒绝；未签名本地目录/包仍允许安装但不会标记为已验证。
   已配置仓库保存在 `repositories.json`，应用启动时在后台线程刷新索引并只缓存可用更新摘要到 `updates.json`；
   插件页的仓库检查/下载在后台线程执行（UI 线程只轮询结果），远程包在写入仓库缓存前完成大小、摘要、签名和
-  清单元数据校验。
+  清单元数据校验。窗口打开期间监听更新缓存版本并刷新显示；移除仓库会同步修剪该来源的 `updates.json`
+  更新/错误；仓库包缓存按 128 MiB 上限淘汰并在安装升级/卸载后清理对应插件缓存。
 - **并发限制**：Wasm 全局最多同时执行 4 个插件命令（每个插件自身同时只允许 1 个），超限返回明确错误。
 
 ## 6. 当前实现边界（Phase 2）
@@ -99,9 +107,9 @@
 - 已实现：`keyide-plugin-api` 清单/权限/贡献/包内容校验与 JSON Schema；`keyide-plugin` CLI
   （含 `keygen`/`sign`/`verify`/`repo`）；规范插件管理器（安装/升级/卸载/启用/禁用、依赖诊断、权限差异、
   状态 v2 完整性基线、受信任发布者、签名包/仓库更新计划）；插件页安装/签名/取消执行/日志流程；
-  声明式贡献适配；Wasm 组件宿主（后台线程、epoch 取消）与权限代理；受信任进程生命周期与进程树清理；
+  声明式贡献适配；Wasm 组件宿主（独立工作进程、父进程权限代理、取消/reaped、崩溃隔离）；受信任进程生命周期与进程树清理；
   官方 guest SDK 与统一插件目录（规范插件 + 旧 Extension Host）。
-- 仍不包含：定时自动更新调度/远程市场UI、Wasm 插件独立 OS 进程隔离、secrets API，
-  以及旧 JSON-RPC 动态协议/任意 UI API 的自动迁移（`keyide-plugin migrate` 仅处理静态清单）。
+- 仍不包含：定时周期自动更新调度/远程市场 UI、secrets API，以及旧 JSON-RPC 动态协议/任意 UI API 的
+  自动迁移（`keyide-plugin migrate` 仅处理静态清单）。Wasm 独立工作进程已实现，但受信任进程仍按设计为非沙箱显式信任进程。
 - 现有遗留 Extension Host（`config/extensions/*.json`）保持兼容路径不变；规范插件通过
   `CanonicalPluginManager` 接入同一贡献管线（`ContributionPipeline`），不混用旧 JSON-RPC 协议。

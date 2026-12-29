@@ -3,7 +3,7 @@
 > **唯一有效规划入口**。本文件取代此前的设置页迁移计划与旧版总计划，旧结论只在 git 历史中保留。
 > 执行模式：按 SET-8 切片顺序持续推进；每个切片完成「实现 → 真实验证（IDEA 依据/实拍/diff/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交、建备份标签」后才进入下一片。
 
-**当前检查点：SET-9 后续差异完成；第三方插件开放生态 Phase 2 及跟进优化（异步仓库检查、启动自动更新检查、Job Object、旧清单迁移等）完成（2026-12-29）。** SET-9 代码提交 `6082b21383`，Windows 全量 **1386 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，详见测量表 §77。SET-8 设置页收口（MCP 两页按用户 2026-12-25 决定暂缓）与 SET-8E 的统一 `ConfigurableEP` / `schema.form` 保持有效。Grazi 多语言/提交消息/域级规则、原生文件选择器等仍登记为后续差异。
+**当前检查点：SET-9 后续差异完成；第三方插件开放生态 Phase 2 及跟进优化（异步仓库检查、启动自动更新检查、Job Object、旧清单迁移、Wasm 工作进程隔离等）完成（2026-12-29）。** SET-9 代码提交 `6082b21383`，Windows 全量 **1386 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，详见测量表 §77。SET-8 设置页收口（MCP 两页按用户 2026-12-25 决定暂缓）与 SET-8E 的统一 `ConfigurableEP` / `schema.form` 保持有效。Grazi 多语言/提交消息/域级规则、原生文件选择器等仍登记为后续差异。
 
 - 第三方插件开放生态 Phase 0（2026-12-29，契约冻结，未提交发布）：新增公开契约 crate `foundation/plugin-api`（`keyide-plugin-api`，仅依赖 `serde`/`serde_json`）、`tools/keyide-plugin-cli`（`keyide-plugin`）CLI、`docs/plugins/`（总览、ADR-001 运行模型与信任边界、清单 v1 规范、安全模型、API 版本策略、Phase 1 验收标准与三个示例清单）及机器可读 JSON Schema。契约冻结声明式/Wasm/受信任进程三类运行模型、权限约束（危险能力必须带约束；宿主启动的 server/debug adapter 必须匹配 `process` 权限）、反向域名 id、SemVer 2.0 与清单/API 版本协商；旧 `config/extensions/*.json` 与 JSON-RPC 协议继续作为内部迁移输入，不在本阶段接入安装/执行。定向验证：`keyide-plugin-api` 18、`keyide-plugin-cli` 8（CLI 集成）、平台 `contract_tests` 2 与 crate 依赖边界 1 通过；schema 与 Rust 校验器对三个示例一致。下一入口：Phase 1（见 `docs/plugins/phase-1-acceptance.md`）。
 
@@ -20,6 +20,7 @@
 
 - 第三方插件生态 Phase 2 跟进优化 2（2026-12-29，未提交发布）：仓库检查/升级包下载移出 UI 线程（`RepositoryClient` 可发送快照 + 后台线程 + GPUI 定时轮询、busy/错误状态）；新增 `repositories.json` 持久化已配置仓库、启动时后台检查、`updates.json` 缓存更新摘要，插件页打开显示缓存更新并支持移除仓库；远程仓库测试覆盖配置刷新/缓存/移除，UI 异步检查测试通过；文档同步。
 
+- 第三方插件生态 Phase 2 跟进优化 3（P2.3，2026-12-29，未提交发布）：Wasm 组件执行迁入独立 `keyide-plugin-worker` 子进程（每插件复用工作进程，回环令牌协议，宿主文件/网络/日志代理回父进程按清单裁决；取消回收子进程后重新拉起，崩溃只标记插件 Failed；停止/禁用/卸载/升级回收）；调试构建缺 worker 保留进程内回退并记录警告，发布构建 fail closed；Windows 打包脚本/NSIS 携带 worker；仓库移除同步修剪 `updates.json` 更新/错误并递增版本、插件页监听版本刷新、显示缓存检查错误；仓库包缓存 128 MiB 上限与安装/卸载清理；新增真实 worker 集成测试。
 - 平台 i18n 与语言包插件（2026-12-26）：英文基础 bundle + 官方 `localization-zh.jar`（`platform/i18n/plugins/localization-zh`）+ `platform/i18n/keyide/zh-CN` 小 overlay；`platform/src/contracts/i18n` 提供 `.properties`/MessageFormat、语言包发现与纯数据安装、`options/ide.general.xml` 持久化、首次启动读取一次系统语言、切换语言仅标记重启并在 `language_region_page` 确认后重启；`PluginOrigin::LanguagePack` 接入插件页「语言包」分区并可启停；迁移 Home、项目切换菜单、主菜单、Language and Region、插件页首批文案，删除 `products/idea` 旧 i18n 资源/API。全工作区 `cargo test --workspace -j 2` 通过（组合根 558、平台 400 + 5 ignored、UI 239、UI model 12）；`cargo clippy --workspace --all-targets -- -D warnings`、`tools/i18n_check.py`、`tools/settings_placeholder_scan.py` 与 Windows 原生中英文验收通过。详见 `docs/2026-12-26-platform-i18n-language-packs.md`。
 - D2 定向门禁 79 项通过，见 §70–71；SET-8D 未重跑全工作区，8E 已完成最终全量验收。
 - 已完成：恢复 `language.external-resources` 分组与 `language.default-xml-schemas` / `language.json-schema` / `language.json-schema.remote` / `language.xml.catalog` 四页，接入自持状态模块并从 `fixture_pages.rs` 移除对应夹具；四页均与本机实时 IDEA Community 页面逐页截图对比（内容区归一化 diff 2.88% / 0.35% / 6.81% / 1.58%），详情见测量表 §60。

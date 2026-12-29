@@ -14,6 +14,7 @@ pub mod protocol;
 pub mod sandbox;
 pub mod service;
 pub mod wasm_host;
+pub mod wasm_worker;
 
 #[cfg(test)]
 mod contract_tests;

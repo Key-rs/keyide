@@ -1053,10 +1053,12 @@ fn remote_repository_fetches_verify_signatures_and_upgrade() {
     assert_eq!(updates[0].source, index_url);
     manager.add_repository(&index_url).unwrap();
     assert_eq!(manager.repositories(), vec![index_url.clone()]);
+    let revision_before_refresh = manager.repository_updates_revision();
     let refreshed = manager.refresh_configured_repositories();
     assert_eq!(refreshed.len(), 1);
     assert_eq!(refreshed[0].source, index_url);
     assert_eq!(manager.cached_repository_updates().len(), 1);
+    assert!(manager.repository_updates_revision() > revision_before_refresh);
     assert_eq!(manager.repositories(), vec![index_url.clone()]);
     let plan = manager
         .prepare_repository_install_from(&application, &index_url, "com.example.todo")
@@ -1064,8 +1066,21 @@ fn remote_repository_fetches_verify_signatures_and_upgrade() {
     assert!(plan.is_upgrade);
     let summary = manager.install_confirmed(&application, &plan).unwrap();
     assert_eq!(summary.manifest.version.to_string(), "0.2.0");
+    let repository_cache = config.join("plugin-manager/repository");
+    assert!(
+        fs::read_dir(&repository_cache)
+            .map(|entries| entries
+                .flatten()
+                .all(|entry| !entry.file_name().to_string_lossy().ends_with(".keyplugin")))
+            .unwrap_or(true),
+        "repository package cache should be pruned after install"
+    );
+    let revision_before_remove = manager.repository_updates_revision();
     manager.remove_repository(&index_url).unwrap();
     assert!(manager.repositories().is_empty());
+    assert!(manager.cached_repository_updates().is_empty());
+    assert!(manager.cached_repository_update_errors().is_empty());
+    assert!(manager.repository_updates_revision() > revision_before_remove);
     let _ = fs::remove_dir_all(&root);
 }
 
