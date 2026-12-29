@@ -19,7 +19,7 @@ use crate::api::kit::{
 use keyide_platform::application::Application;
 use keyide_platform::extension_host::{
     CanonicalPluginStatus, CanonicalPluginSummary, FetchedRepositoryPackage, HostStatus,
-    InstallPlan, RepositoryUpdate, RuntimePluginDescriptor,
+    InstallPlan, RepositoryPackageSummary, RepositoryUpdate, RuntimePluginDescriptor,
 };
 use keyide_platform::plugin::{CatalogDescriptor, PluginId, PluginOrigin};
 
@@ -66,6 +66,7 @@ impl StatusFilter {
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum RepositoryTaskKind {
     Checking,
+    Catalog,
     Preparing,
 }
 
@@ -73,6 +74,10 @@ enum RepositoryTaskMessage {
     Updates {
         source: String,
         result: Result<Vec<RepositoryUpdate>, String>,
+    },
+    Catalog {
+        source: String,
+        result: Result<Vec<RepositoryPackageSummary>, String>,
     },
     Package {
         result: Box<Result<FetchedRepositoryPackage, String>>,
@@ -97,6 +102,8 @@ pub(super) struct PluginsPage {
     manage_message: Option<String>,
     repository_checked: bool,
     repository_updates: Vec<RepositoryUpdate>,
+    repository_packages: Vec<RepositoryPackageSummary>,
+    repository_catalog_source: Option<String>,
     repository_task: Option<RepositoryTaskState>,
     repository_poll_task: Option<Task<()>>,
     repository_watch_task: Option<Task<()>>,
@@ -164,7 +171,7 @@ pub(super) fn init_page(
                     cx.notify();
                 }
             });
-        PluginsPage {
+        let mut page = PluginsPage {
             application: init.application.clone(),
             search,
             install_path,
@@ -177,6 +184,8 @@ pub(super) fn init_page(
             manage_message: None,
             repository_checked: false,
             repository_updates: Vec::new(),
+            repository_packages: Vec::new(),
+            repository_catalog_source: None,
             repository_task: None,
             repository_poll_task: None,
             repository_watch_task: None,
@@ -191,7 +200,9 @@ pub(super) fn init_page(
             _publisher_name_subscription: publisher_name_subscription,
             _publisher_key_subscription: publisher_key_subscription,
             _repository_subscription: repository_subscription,
-        }
+        };
+        page.start_repository_watch(cx);
+        page
     })
 }
 
@@ -390,6 +401,11 @@ impl OwnedPageState for PluginsPage {
         let catalog = service.unified_catalog(application);
         let canonical = application.canonical_plugins();
         let canonical_summaries = canonical.summaries(application);
+        let update_map: BTreeMap<String, String> = canonical
+            .cached_repository_updates()
+            .into_iter()
+            .map(|update| (update.plugin_id, update.available_version))
+            .collect();
         let entries: Vec<CatalogDescriptor> = catalog.descriptors().to_vec();
         let disabled: BTreeSet<_> = application
             .disabled_plugin_ids()
@@ -495,6 +511,9 @@ impl OwnedPageState for PluginsPage {
                 let rows = rows.take(limit).map(|entry| {
                     let id = entry.id.0;
                     let status = if enabled(entry) { "●" } else { "○" };
+                    let update_badge = update_map.get(id).map(|version| {
+                        super::tr(cx, "keyide.plugins.update_available").replace("{0}", version)
+                    });
                     div()
                         .id(format!("settings-plugin-row-{id}"))
                         .test_support()
@@ -541,6 +560,18 @@ impl OwnedPageState for PluginsPage {
                                         .child(entry.version.clone()),
                                 ),
                         )
+                        .when_some(update_badge, |row, badge| {
+                            row.child(
+                                div()
+                                    .id(SharedString::from(format!(
+                                        "settings-plugin-update-badge-{id}"
+                                    )))
+                                    .test_support()
+                                    .text_size(px(11.))
+                                    .text_color(s.accent)
+                                    .child(badge),
+                            )
+                        })
                         .child(
                             div()
                                 .text_size(px(11.))
@@ -837,6 +868,15 @@ impl PluginsPage {
                     .cached_repository_update_errors()
             })
             .unwrap_or_default();
+        let legacy_extensions = self
+            .application
+            .as_ref()
+            .map(|application| {
+                application
+                    .canonical_plugins()
+                    .legacy_extension_migrations(application)
+            })
+            .unwrap_or_default();
         let display_updates: &[RepositoryUpdate] =
             if self.repository_updates.is_empty() && !self.repository_checked {
                 &cached_updates
@@ -846,48 +886,106 @@ impl PluginsPage {
         let publisher_rows: Vec<AnyElement> = publishers
             .iter()
             .enumerate()
-            .map(|(index, (publisher, key))| {
+            .map(|(index, (publisher, keys))| {
                 let publisher_owned = publisher.clone();
-                let short_key: String = key.chars().take(12).collect();
+                let key_rows: Vec<AnyElement> = keys
+                    .iter()
+                    .enumerate()
+                    .map(|(key_index, key)| {
+                        let short_key: String = key.chars().take(12).collect();
+                        let publisher_key = publisher.clone();
+                        let key_owned = key.clone();
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(11.))
+                                    .text_color(s.text_muted)
+                                    .child(format!("{short_key}…")),
+                            )
+                            .child(host_button(
+                                s,
+                                SharedString::from(format!(
+                                    "settings-plugins-revoke-publisher-{index}-{key_index}"
+                                )),
+                                super::tr(cx, "keyide.plugins.manage.revoke"),
+                                move |state, app| {
+                                    let Some(application) = state.application.clone() else {
+                                        return;
+                                    };
+                                    match application
+                                        .canonical_plugins()
+                                        .revoke_publisher_key(&publisher_key, &key_owned)
+                                    {
+                                        Ok(()) => {
+                                            state.manage_message = Some(
+                                                super::tr(app, "keyide.plugins.manage.key_revoked")
+                                                    .to_string(),
+                                            );
+                                        }
+                                        Err(error) => state.manage_message = Some(error),
+                                    }
+                                },
+                                cx,
+                            ))
+                            .into_any_element()
+                    })
+                    .collect();
                 div()
                     .id(SharedString::from(format!(
                         "settings-plugins-publisher-{index}"
                     )))
                     .test_support()
                     .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
+                    .flex_col()
+                    .gap_1()
                     .child(
                         div()
-                            .flex_1()
-                            .text_size(px(11.))
-                            .text_color(s.text)
-                            .child(format!("{publisher} · {short_key}…")),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(11.))
+                                    .text_color(s.text)
+                                    .child(format!("{publisher} · {} key(s)", keys.len())),
+                            )
+                            .child(host_button(
+                                s,
+                                SharedString::from(format!(
+                                    "settings-plugins-remove-publisher-{index}"
+                                )),
+                                super::tr(cx, "keyide.plugins.manage.remove"),
+                                move |state, app| {
+                                    let Some(application) = state.application.clone() else {
+                                        return;
+                                    };
+                                    match application
+                                        .canonical_plugins()
+                                        .remove_trusted_publisher(&publisher_owned)
+                                    {
+                                        Ok(()) => {
+                                            state.manage_message = Some(
+                                                super::tr(
+                                                    app,
+                                                    "keyide.plugins.manage.publisher_removed",
+                                                )
+                                                .to_string(),
+                                            );
+                                        }
+                                        Err(error) => state.manage_message = Some(error),
+                                    }
+                                },
+                                cx,
+                            )),
                     )
-                    .child(host_button(
-                        s,
-                        SharedString::from(format!("settings-plugins-remove-publisher-{index}")),
-                        super::tr(cx, "keyide.plugins.manage.remove"),
-                        move |state, app| {
-                            let Some(application) = state.application.clone() else {
-                                return;
-                            };
-                            match application
-                                .canonical_plugins()
-                                .remove_trusted_publisher(&publisher_owned)
-                            {
-                                Ok(()) => {
-                                    state.manage_message = Some(
-                                        super::tr(app, "keyide.plugins.manage.publisher_removed")
-                                            .to_string(),
-                                    );
-                                }
-                                Err(error) => state.manage_message = Some(error),
-                            }
-                        },
-                        cx,
-                    ))
+                    .children(key_rows)
                     .into_any_element()
             })
             .collect();
@@ -1038,8 +1136,138 @@ impl PluginsPage {
             .text_color(s.text);
         let busy_label = self.repository_task.as_ref().map(|task| match task.kind {
             RepositoryTaskKind::Checking => super::tr(cx, "keyide.plugins.manage.checking"),
+            RepositoryTaskKind::Catalog => super::tr(cx, "keyide.plugins.manage.browsing"),
             RepositoryTaskKind::Preparing => super::tr(cx, "keyide.plugins.manage.preparing"),
         });
+        let catalog_rows: Vec<AnyElement> = self
+            .repository_packages
+            .iter()
+            .map(|package| {
+                let installed = self.application.as_ref().is_some_and(|application| {
+                    application.canonical_plugins().contains(&package.id)
+                });
+                let source = self.repository_catalog_source.clone().unwrap_or_default();
+                let plugin_id = package.id.clone();
+                div()
+                    .id(SharedString::from(format!(
+                        "settings-plugins-catalog-{}",
+                        package.id
+                    )))
+                    .test_support()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(11.))
+                            .text_color(s.text)
+                            .child(format!(
+                                "{} {} · {} ({})",
+                                package.name, package.version, package.publisher, package.id
+                            )),
+                    )
+                    .when(!installed, |row| {
+                        row.child(context_button(
+                            s,
+                            SharedString::from(format!(
+                                "settings-plugins-catalog-install-{}",
+                                package.id
+                            )),
+                            super::tr(cx, "keyide.plugins.manage.install"),
+                            move |state, cx| {
+                                if state.repository_task.is_some() {
+                                    state.manage_message = Some(
+                                        super::tr(cx, "keyide.plugins.manage.busy").to_string(),
+                                    );
+                                    return;
+                                }
+                                state.start_repository_package(
+                                    source.clone(),
+                                    plugin_id.clone(),
+                                    cx,
+                                );
+                            },
+                            cx,
+                        ))
+                    })
+                    .into_any_element()
+            })
+            .collect();
+        let legacy_rows: Vec<AnyElement> = legacy_extensions
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let id = entry.id.clone();
+                let status_label = match entry.status {
+                    keyide_platform::extension_host::LegacyMigrationStatus::Pending => {
+                        super::tr(cx, "keyide.plugins.manage.legacy_status_pending")
+                    }
+                    keyide_platform::extension_host::LegacyMigrationStatus::Migrated => {
+                        super::tr(cx, "keyide.plugins.manage.legacy_status_migrated")
+                    }
+                    keyide_platform::extension_host::LegacyMigrationStatus::Installed => {
+                        super::tr(cx, "keyide.plugins.manage.legacy_status_installed")
+                    }
+                };
+                let mut detail = format!(
+                    "{} {} {} · {}",
+                    entry.name, entry.version, entry.id, status_label
+                );
+                if let Some(error) = &entry.detail {
+                    detail = format!("{detail} · {error}");
+                }
+                let can_migrate = matches!(
+                    entry.status,
+                    keyide_platform::extension_host::LegacyMigrationStatus::Pending
+                ) && entry.detail.is_none();
+                div()
+                    .id(SharedString::from(format!(
+                        "settings-plugins-legacy-{index}"
+                    )))
+                    .test_support()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(11.))
+                            .text_color(s.text)
+                            .child(detail),
+                    )
+                    .when(can_migrate, |row| {
+                        row.child(host_button(
+                            s,
+                            SharedString::from(format!("settings-plugins-migrate-{index}")),
+                            super::tr(cx, "keyide.plugins.manage.legacy_generate"),
+                            move |state, app| {
+                                let Some(application) = state.application.clone() else {
+                                    return;
+                                };
+                                match application
+                                    .canonical_plugins()
+                                    .migrate_legacy_extension(&application, &id)
+                                {
+                                    Ok(path) => {
+                                        let message = super::tr(
+                                            app,
+                                            "keyide.plugins.manage.legacy_generated",
+                                        )
+                                        .replace("{0}", &path.display().to_string());
+                                        state.manage_message = Some(message);
+                                    }
+                                    Err(error) => state.manage_message = Some(error),
+                                }
+                            },
+                            cx,
+                        ))
+                    })
+                    .into_any_element()
+            })
+            .collect();
         div()
             .id("settings-plugins-manage-panel")
             .test_support()
@@ -1084,6 +1312,30 @@ impl PluginsPage {
                 },
                 cx,
             ))
+            .child(host_button(
+                s,
+                SharedString::from("settings-plugins-rotate-publisher"),
+                super::tr(cx, "keyide.plugins.manage.rotate_key"),
+                |state, app| {
+                    let Some(application) = state.application.clone() else {
+                        return;
+                    };
+                    let name = state.publisher_name.read(app).value().trim().to_string();
+                    let key = state.publisher_key.read(app).value().trim().to_string();
+                    match application
+                        .canonical_plugins()
+                        .rotate_publisher_key(&name, &key)
+                    {
+                        Ok(()) => {
+                            state.manage_message = Some(
+                                super::tr(app, "keyide.plugins.manage.key_rotated").to_string(),
+                            );
+                        }
+                        Err(error) => state.manage_message = Some(error),
+                    }
+                },
+                cx,
+            ))
             .child(
                 div()
                     .text_size(px(12.))
@@ -1098,6 +1350,25 @@ impl PluginsPage {
                     .child(super::tr(cx, "keyide.plugins.manage.repositories_title")),
             )
             .children(repository_rows)
+            .child(host_button(
+                s,
+                SharedString::from("settings-plugins-add-official-marketplace"),
+                super::tr(cx, "keyide.plugins.manage.add_official_marketplace"),
+                |state, app| {
+                    let Some(application) = state.application.clone() else {
+                        return;
+                    };
+                    match application.canonical_plugins().add_official_marketplace() {
+                        Ok(()) => {
+                            state.manage_message = Some(
+                                super::tr(app, "keyide.plugins.manage.official_added").to_string(),
+                            );
+                        }
+                        Err(error) => state.manage_message = Some(error),
+                    }
+                },
+                cx,
+            ))
             .child(repo_input)
             .child(context_button(
                 s,
@@ -1120,7 +1391,108 @@ impl PluginsPage {
                 },
                 cx,
             ))
+            .child(context_button(
+                s,
+                SharedString::from("settings-plugins-browse-repository"),
+                super::tr(cx, "keyide.plugins.manage.browse"),
+                |state, cx| {
+                    if state.repository_task.is_some() {
+                        state.manage_message =
+                            Some(super::tr(cx, "keyide.plugins.manage.busy").to_string());
+                        return;
+                    }
+                    let raw = state.repository_path.read(cx).value().trim().to_string();
+                    if raw.is_empty() {
+                        state.manage_message = Some(
+                            super::tr(cx, "keyide.plugins.manage.repository_required").to_string(),
+                        );
+                        return;
+                    }
+                    state.start_repository_catalog(raw, cx);
+                },
+                cx,
+            ))
+            .child(host_button(
+                s,
+                SharedString::from("settings-plugins-cleanup-storage"),
+                super::tr(cx, "keyide.plugins.manage.cleanup_storage"),
+                |state, app| {
+                    let Some(application) = state.application.clone() else {
+                        return;
+                    };
+                    match application.canonical_plugins().cleanup_storage() {
+                        Ok(freed) => {
+                            state.manage_message = Some(
+                                super::tr(app, "keyide.plugins.manage.storage_cleaned")
+                                    .replace("{0}", &freed.to_string()),
+                            );
+                        }
+                        Err(error) => state.manage_message = Some(error),
+                    }
+                },
+                cx,
+            ))
+            .child(host_button(
+                s,
+                SharedString::from("settings-plugins-export-audit"),
+                super::tr(cx, "keyide.plugins.manage.export_audit"),
+                |state, app| {
+                    let Some(application) = state.application.clone() else {
+                        return;
+                    };
+                    match application.canonical_plugins().export_audit_log() {
+                        Ok(path) => {
+                            state.manage_message = Some(
+                                super::tr(app, "keyide.plugins.manage.audit_exported")
+                                    .replace("{0}", &path.display().to_string()),
+                            );
+                        }
+                        Err(error) => state.manage_message = Some(error),
+                    }
+                },
+                cx,
+            ))
             .children(update_rows)
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(s.text)
+                    .child(super::tr(cx, "keyide.plugins.manage.catalog_title")),
+            )
+            .when(catalog_rows.is_empty(), |panel| {
+                panel.child(paragraph(
+                    s,
+                    &super::tr(cx, "keyide.plugins.manage.catalog_empty"),
+                ))
+            })
+            .children(catalog_rows)
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(s.text)
+                    .child(super::tr(cx, "keyide.plugins.manage.legacy_title")),
+            )
+            .child(div().text_size(px(11.)).text_color(s.text_muted).child(
+                super::tr(cx, "keyide.plugins.manage.legacy_deprecation").replace(
+                    "{0}",
+                    keyide_platform::extension_host::LEGACY_EXTENSION_HOST_DEPRECATION_DATE,
+                ),
+            ))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(s.text_muted)
+                    .child(super::tr(cx, "keyide.plugins.manage.legacy_dynamic")),
+            )
+            .when(legacy_rows.is_empty(), |panel| {
+                panel.child(paragraph(
+                    s,
+                    &super::tr(cx, "keyide.plugins.manage.legacy_none"),
+                ))
+            })
+            .children(legacy_rows)
             .when_some(busy_label, |panel, label| {
                 panel.child(
                     div()
@@ -1187,6 +1559,36 @@ impl PluginsPage {
         }
         self.repository_task = Some(RepositoryTaskState {
             kind: RepositoryTaskKind::Checking,
+            receiver,
+        });
+        self.manage_message = None;
+        self.spawn_repository_poll(cx);
+    }
+
+    fn start_repository_catalog(&mut self, source: String, cx: &mut Context<Self>) {
+        let Some(application) = self.application.clone() else {
+            self.manage_message = Some("没有应用内核，无法浏览仓库".to_string());
+            return;
+        };
+        let client = application.canonical_plugins().repository_client();
+        let (sender, receiver) = mpsc::channel();
+        let thread_source = source.clone();
+        let spawned = std::thread::Builder::new()
+            .name("keyide-plugin-repo-catalog".to_string())
+            .spawn(move || {
+                let result = client.list_packages(&thread_source);
+                let _ = sender.send(RepositoryTaskMessage::Catalog {
+                    source: thread_source,
+                    result,
+                });
+            });
+        if spawned.is_err() {
+            self.manage_message =
+                Some(super::tr(cx, "keyide.plugins.manage.task_spawn_failed").to_string());
+            return;
+        }
+        self.repository_task = Some(RepositoryTaskState {
+            kind: RepositoryTaskKind::Catalog,
             receiver,
         });
         self.manage_message = None;
@@ -1346,6 +1748,23 @@ impl PluginsPage {
                     }
                 }
             }
+            RepositoryTaskMessage::Catalog { source, result } => match result {
+                Ok(packages) => {
+                    let empty = packages.is_empty();
+                    self.repository_packages = packages;
+                    self.repository_catalog_source = Some(source);
+                    self.manage_message = Some(if empty {
+                        super::tr(cx, "keyide.plugins.manage.catalog_empty").to_string()
+                    } else {
+                        super::tr(cx, "keyide.plugins.manage.catalog_title").to_string()
+                    });
+                }
+                Err(error) => {
+                    self.repository_packages.clear();
+                    self.repository_catalog_source = None;
+                    self.manage_message = Some(error);
+                }
+            },
             RepositoryTaskMessage::Package { result } => match *result {
                 Ok(fetched) => {
                     if let Some(application) = self.application.clone() {
@@ -1775,6 +2194,46 @@ fn canonical_plugin_card(
             cx,
         ));
     }
+    let clear_id = id.clone();
+    actions.push(host_button(
+        s,
+        SharedString::from(format!("settings-plugin-clear-data-{id}")),
+        super::tr(cx, "keyide.plugins.action.clear_data"),
+        move |state, app| {
+            let Some(application) = state.application.clone() else {
+                return;
+            };
+            match application.canonical_plugins().clear_plugin_data(&clear_id) {
+                Ok(()) => {
+                    state.install_error =
+                        Some(super::tr(app, "keyide.plugins.action.data_cleared").to_string());
+                }
+                Err(error) => state.install_error = Some(error),
+            }
+        },
+        cx,
+    ));
+    let logs_id = id.clone();
+    actions.push(host_button(
+        s,
+        SharedString::from(format!("settings-plugin-export-logs-{id}")),
+        super::tr(cx, "keyide.plugins.action.export_logs"),
+        move |state, app| {
+            let Some(application) = state.application.clone() else {
+                return;
+            };
+            match application.canonical_plugins().export_plugin_logs(&logs_id) {
+                Ok(path) => {
+                    state.install_error = Some(
+                        super::tr(app, "keyide.plugins.action.logs_exported")
+                            .replace("{0}", &path.display().to_string()),
+                    );
+                }
+                Err(error) => state.install_error = Some(error),
+            }
+        },
+        cx,
+    ));
     let uninstall_id = id.clone();
     actions.push(host_button(
         s,

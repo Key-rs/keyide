@@ -80,7 +80,9 @@
   - 工作进程崩溃或握手失败使当前命令失败并只标记该插件 `Failed`，不传播到 IDE；调试构建缺少 worker 可执行文件时
     保留进程内回退并记录警告，发布构建 fail closed（打包脚本与 NSIS 会携带同目录 `keyide-plugin-worker.exe`）。
   - 宿主调用限额：文件读取 1 MiB，HTTP 5s/512 KiB/禁重定向，单条日志 4 KiB；日志写入应用日志与插件环形日志（120 条）。
-  - 工作进程编译缓存仅在进程内；停止/禁用/卸载/升级插件时回收工作进程，进程异常退出时由父进程检测并清理。
+  - 工作进程编译缓存仅在进程内；空闲 60s（`KEYIDE_WASM_WORKER_IDLE_MS` 可调）自动退出，最多保留 8 个空闲
+    worker；停止/禁用/卸载/升级插件时回收工作进程，进程异常退出时由父进程检测并在下一条命令重新拉起。
+  - HTTP 代理在父进程线程中等待并可被取消标志中断；worker 侧最多发送 512 条日志，单次执行父进程同样限流。
 - **受信任进程**（`platform/src/extension_host/canonical/trusted.rs`）：包内/ PATH 程序按清单参数启动，
   stdout/stderr 进入插件日志；记录退出码/退出原因；禁止继承不必要的环境变量（仅保留最小系统变量与清单
   `env`）；Windows 使用 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` + `TerminateJobObject`）绑定并终止
@@ -92,7 +94,10 @@
   完整性基线；加载、贡献装配、命令执行与进程启动前重新校验，篡改/新增/缺失文件会标记失败并阻止执行。
   v1 状态在首次加载时建立基线并迁移到 v2；不匹配授权的记录不会激活。
 - **签名与仓库**（Phase 2）：`.keyplugin.sig` 是 Ed25519 包签名（绑定 id/version/publisher/包 SHA-256）；
-  受信任发布者公钥存于 `<config_dir>/plugin-manager/trusted-publishers.json`。仓库索引 `index.json` 使用
+  受信任发布者公钥存于 `<config_dir>/plugin-manager/trusted-publishers.json`（schema v2：每个发布者可保存多个
+  活跃公钥与吊销列表）；支持轮换（先追加新公钥重叠）与吊销（移除活跃公钥并记入吊销列表），旧 v1 单公钥文件可读取。
+  官方插件市场使用固定信任根 `KeyIDE Marketplace` 公钥（见 `OFFICIAL_MARKETPLACE_PUBLIC_KEY`），只有用户点击
+  「添加官方市场」时才写入本地受信任列表。仓库索引 `index.json` 使用
   `index.json.sig` 独立签名；仓库索引源支持本地路径或 HTTP(S) URL（15s 超时、最多 3 次重定向、索引
   1 MiB / 签名 64 KiB / 包 64 MiB 读取上限）；安装前校验索引签名、包摘要与包签名，确认时再次校验包摘要。
   未提供有效签名/受信任公钥的签名包会被拒绝；未签名本地目录/包仍允许安装但不会标记为已验证。
@@ -100,6 +105,11 @@
   插件页的仓库检查/下载在后台线程执行（UI 线程只轮询结果），远程包在写入仓库缓存前完成大小、摘要、签名和
   清单元数据校验。窗口打开期间监听更新缓存版本并刷新显示；移除仓库会同步修剪该来源的 `updates.json`
   更新/错误；仓库包缓存按 128 MiB 上限淘汰并在安装升级/卸载后清理对应插件缓存。
+- **周期调度与审计/日志**：应用启动后启动仓库调度线程，默认每 15 分钟（`KEYIDE_PLUGIN_REFRESH_INTERVAL_SECS`
+  可配）刷新已配置仓库，串行互斥避免与手动检查重叠，全部仓库失败时指数退避；插件页可浏览仓库目录并安装未安装插件。
+  `<config_dir>/plugin-manager/audit.log` 追加 JSONL 审计记录（安装/升级/卸载、启停、发布者添加/轮换/吊销、
+  仓库增删/检查失败、Wasm worker 启动/取消/权限拒绝、受信任进程启停、存储清理，4 MiB 轮转）；
+  插件日志持久化到 `logs/<id>.log`（1 MiB 轮转），详情卡可导出日志/清理数据；管理面板可清理临时目录、孤儿缓存并导出审计日志。
 - **并发限制**：Wasm 全局最多同时执行 4 个插件命令（每个插件自身同时只允许 1 个），超限返回明确错误。
 
 ## 6. 当前实现边界（Phase 2）
@@ -109,7 +119,8 @@
   状态 v2 完整性基线、受信任发布者、签名包/仓库更新计划）；插件页安装/签名/取消执行/日志流程；
   声明式贡献适配；Wasm 组件宿主（独立工作进程、父进程权限代理、取消/reaped、崩溃隔离）；受信任进程生命周期与进程树清理；
   官方 guest SDK 与统一插件目录（规范插件 + 旧 Extension Host）。
-- 仍不包含：定时周期自动更新调度/远程市场 UI、secrets API，以及旧 JSON-RPC 动态协议/任意 UI API 的
-  自动迁移（`keyide-plugin migrate` 仅处理静态清单）。Wasm 独立工作进程已实现，但受信任进程仍按设计为非沙箱显式信任进程。
+- 仍不包含：secrets API 与旧 JSON-RPC 动态协议/任意 UI API 的自动迁移（迁移工具仅处理静态清单；旧 Extension Host
+  兼容路径已弃用，计划 2027-06-30 后移除，设置页提供清单状态与迁移向导）。Wasm 独立工作进程与周期更新/审计/日志已实现，
+  受信任进程仍按设计为非沙箱显式信任进程。
 - 现有遗留 Extension Host（`config/extensions/*.json`）保持兼容路径不变；规范插件通过
   `CanonicalPluginManager` 接入同一贡献管线（`ContributionPipeline`），不混用旧 JSON-RPC 协议。

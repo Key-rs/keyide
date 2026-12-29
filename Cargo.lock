@@ -6097,6 +6097,7 @@ dependencies = [
  "jsonschema",
  "keyide-base",
  "keyide-plugin-api",
+ "keyide-plugin-migrate",
  "keyide-plugin-signing",
  "keyide-settings",
  "keyide-tasks",
@@ -6132,6 +6133,7 @@ name = "keyide-plugin-cli"
 version = "0.1.0"
 dependencies = [
  "keyide-plugin-api",
+ "keyide-plugin-migrate",
  "keyide-plugin-signing",
  "serde_json",
  "zip 8.6.0",
@@ -6151,6 +6153,14 @@ version = "0.1.0"
 dependencies = [
  "keyide-platform",
  "keyide-ui",
+]
+
+[[package]]
+name = "keyide-plugin-migrate"
+version = "0.1.0"
+dependencies = [
+ "keyide-plugin-api",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,4 +1,9 @@
-# 旧 Extension Host 迁移指南（Phase 2）
+# 旧 Extension Host 迁移指南（Phase 2 / P3）
+
+> **弃用窗口**：旧 Extension Host 自 P3 起处于弃用状态，计划 **2027-06-30** 后移除兼容加载链路。
+> 设置 → 插件 →「签名与仓库」会列出 `config/plugins` 与 `config/extensions` 下扫描到的旧清单及
+> `待迁移 / 已生成迁移包 / 已安装规范插件` 状态，并提供「生成迁移包」向导（底层与 CLI 共用
+> `keyide-plugin-migrate` crate）。动态 JSON-RPC/UI API 无法自动迁移，必须在生成后人工改写。
 
 Phase 2 起 `ExtensionHostService::unified_catalog` 把规范插件（`CanonicalPluginManager`）与遗留
 `config/extensions/*.json` Extension Host 描述符合并到同一目录；同 id 时规范插件优先，插件页、
@@ -15,7 +20,11 @@ Phase 2 起 `ExtensionHostService::unified_catalog` 把规范插件（`Canonical
 | 自定义 `schema.form` | `contributes.settings` schema，由设置页统一投影 |
 | 工具窗/任意动态 UI API | 当前规范 v1 不支持；需等待后续公开 UI API 契约 |
 
-## 自动转换 CLI
+## 设置页迁移向导与自动转换 CLI
+
+设置页「旧 Extension Host」列表可直接为每个旧清单生成迁移包到
+`<config_dir>/plugin-manager/migrations/<id>/`；生成后使用目录安装流程确认权限并验证贡献，
+再删除旧清单。CLI 仍可用于脚本化迁移：
 
 ```powershell
 keyide-plugin migrate ./config/extensions/<id>.json -o ./migrated-plugin

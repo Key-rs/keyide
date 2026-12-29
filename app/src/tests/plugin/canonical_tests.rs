@@ -546,7 +546,7 @@ fn plugin_ui_manages_trusted_publishers_and_repository_message(cx: &mut TestAppC
                 .canonical_plugins()
                 .trusted_publishers()
                 .get("Example"),
-            Some(&public_key)
+            Some(&vec![public_key.clone()])
         );
     });
     cx.update_window(handle, |_, window, cx| {
@@ -597,5 +597,26 @@ fn plugin_ui_manages_trusted_publishers_and_repository_message(cx: &mut TestAppC
         assert!(std::time::Instant::now() < deadline, "仓库检查未完成");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    cx.update_window(handle, |_, window, cx| {
+        window.click("settings-plugins-add-official-marketplace", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-plugins-manage-message").is_some());
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let application = keyide_ui::api::host::current_application(cx).unwrap();
+        let manager = application.canonical_plugins();
+        assert!(manager.repositories().contains(
+            &keyide_platform::extension_host::OFFICIAL_MARKETPLACE_REPOSITORY_URL.to_string()
+        ));
+        assert!(
+            manager
+                .trusted_publishers()
+                .get(keyide_platform::extension_host::OFFICIAL_MARKETPLACE_PUBLISHER)
+                .is_some_and(|keys| keys.contains(
+                    &keyide_platform::extension_host::OFFICIAL_MARKETPLACE_PUBLIC_KEY.to_string()
+                ))
+        );
+    });
     let _ = std::fs::remove_dir_all(&root);
 }

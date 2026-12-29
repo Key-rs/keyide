@@ -1,0 +1,9 @@
+[package]
+name = "keyide-plugin-migrate"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+keyide-plugin-api = { path = "../plugin-api" }
+serde_json = "1"

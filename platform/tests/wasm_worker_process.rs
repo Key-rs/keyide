@@ -56,6 +56,7 @@ fn wasm_worker_process_executes_proxies_cancels_and_recovers() {
             "KEYIDE_PLUGIN_WORKER",
             env!("CARGO_BIN_EXE_keyide-plugin-worker"),
         );
+        std::env::set_var("KEYIDE_WASM_WORKER_IDLE_MS", "400");
     }
     let root = temp_root("worker");
     let application = Application::new(root.join("config"));
@@ -91,6 +92,44 @@ fn wasm_worker_process_executes_proxies_cancels_and_recovers() {
         "expected worker process marker in {:?}",
         summary.logs
     );
+    let first_pid = manager
+        .wasm_worker_pid("com.example.worker")
+        .expect("worker pid should be visible");
+    assert!(manager.plugin_log_path("com.example.worker").is_file());
+    let exported_logs = manager.export_plugin_logs("com.example.worker").unwrap();
+    assert!(exported_logs.is_file());
+    let audit = std::fs::read_to_string(manager.audit_log_path()).unwrap();
+    assert!(audit.contains("plugin_installed"), "{audit}");
+    assert!(audit.contains("wasm_worker_started"), "{audit}");
+    assert!(audit.contains("wasm_permission_denied"), "{audit}");
+
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("taskkill")
+            .args(["/PID", &first_pid.to_string(), "/F"])
+            .status()
+            .unwrap();
+        assert!(status.success(), "failed to terminate worker {first_pid}");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while manager.wasm_worker_pid("com.example.worker").is_some() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(manager.wasm_worker_pid("com.example.worker").is_none());
+        let output = manager
+            .execute_command(
+                &application,
+                "com.example.worker",
+                "analyzer.run",
+                Some(&project),
+            )
+            .unwrap();
+        assert!(output.contains("allowed=ok:hello-worker"), "{output}");
+        let second_pid = manager
+            .wasm_worker_pid("com.example.worker")
+            .expect("respawned worker pid");
+        assert_ne!(first_pid, second_pid);
+    }
+    let _ = first_pid;
 
     let error = manager
         .execute_command(
@@ -150,5 +189,28 @@ fn wasm_worker_process_executes_proxies_cancels_and_recovers() {
         )
         .unwrap();
     assert!(output.contains("allowed=ok:hello-worker"), "{output}");
+    let audit = std::fs::read_to_string(manager.audit_log_path()).unwrap();
+    assert!(audit.contains("wasm_cancelled"), "{audit}");
+
+    // 空闲超时回收：400ms 无任务后工作进程应退出，下一条命令重新拉起。
+    std::thread::sleep(Duration::from_millis(650));
+    assert!(
+        manager.wasm_worker_pid("com.example.worker").is_none(),
+        "idle worker should be reaped"
+    );
+    let output = manager
+        .execute_command(
+            &application,
+            "com.example.worker",
+            "analyzer.run",
+            Some(&project),
+        )
+        .unwrap();
+    assert!(output.contains("allowed=ok:hello-worker"), "{output}");
+
+    let cleared = application
+        .canonical_plugins()
+        .clear_plugin_data("com.example.worker");
+    assert!(cleared.is_ok());
     let _ = fs::remove_dir_all(&root);
 }

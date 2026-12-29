@@ -53,9 +53,12 @@ pub(crate) trait WasmHostBridge: Send {
     fn http_get(&mut self, url: &str) -> Result<String, String>;
 }
 
+#[derive(Clone)]
 pub(crate) struct DirectHostBridge {
     manifest: PluginManifest,
     project_root: Option<PathBuf>,
+    plugin_id: Option<String>,
+    audit_path: Option<PathBuf>,
 }
 
 impl DirectHostBridge {
@@ -63,7 +66,28 @@ impl DirectHostBridge {
         Self {
             manifest,
             project_root,
+            plugin_id: None,
+            audit_path: None,
         }
+    }
+
+    pub(crate) fn with_audit(mut self, plugin_id: String, audit_path: Option<PathBuf>) -> Self {
+        self.plugin_id = Some(plugin_id);
+        self.audit_path = audit_path;
+        self
+    }
+
+    fn permission_denied(&self, message: impl Into<String>) -> String {
+        let message = message.into();
+        if let (Some(path), Some(plugin_id)) = (&self.audit_path, &self.plugin_id) {
+            crate::extension_host::plugin_audit::append_audit(
+                path,
+                "wasm_permission_denied",
+                Some(plugin_id),
+                &message,
+            );
+        }
+        message
     }
 
     fn permissions(&self, name: PermissionName) -> impl Iterator<Item = &PluginPermission> {
@@ -85,7 +109,7 @@ impl DirectHostBridge {
             .next()
             .is_none()
         {
-            return Err("permission denied: filesystem".to_string());
+            return Err(self.permission_denied("permission denied: filesystem"));
         }
         let Some(project_root) = &self.project_root else {
             return Err("no project is open".to_string());
@@ -133,9 +157,9 @@ impl DirectHostBridge {
             }
         }
         if !allowed {
-            return Err(format!(
+            return Err(self.permission_denied(format!(
                 "permission denied: filesystem path `{requested}` is outside granted roots"
-            ));
+            )));
         }
         let bytes = std::fs::read(&canonical_candidate)
             .map_err(|error| format!("cannot read `{requested}`: {error}"))?;
@@ -144,7 +168,7 @@ impl DirectHostBridge {
 
     pub(crate) fn fetch_url(&self, raw_url: &str) -> Result<String, String> {
         if self.permissions(PermissionName::Network).next().is_none() {
-            return Err("permission denied: network".to_string());
+            return Err(self.permission_denied("permission denied: network"));
         }
         let url = url::Url::parse(raw_url).map_err(|error| format!("invalid URL: {error}"))?;
         if !matches!(url.scheme(), "http" | "https") {
@@ -160,9 +184,9 @@ impl DirectHostBridge {
             .flatten()
             .any(|pattern| host_matches(pattern, host));
         if !allowed {
-            return Err(format!(
+            return Err(self.permission_denied(format!(
                 "permission denied: network host `{host}` is not granted"
-            ));
+            )));
         }
         let response = http_agent()
             .get(url.as_str())

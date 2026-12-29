@@ -760,7 +760,7 @@ fn signed_package_repository_updates_and_tamper_checks_work() {
         .unwrap();
     assert_eq!(
         manager.trusted_publishers().get("Example"),
-        Some(&public_key)
+        Some(&vec![public_key.clone()])
     );
 
     // Signed local package install verifies the sidecar signature and records the expected digest.
@@ -1075,6 +1075,27 @@ fn remote_repository_fetches_verify_signatures_and_upgrade() {
             .unwrap_or(true),
         "repository package cache should be pruned after install"
     );
+    let revision_before_scheduler = manager.repository_updates_revision();
+    manager.start_repository_scheduler(Duration::from_millis(80));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while manager.repository_updates_revision() == revision_before_scheduler
+        && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        manager.repository_updates_revision() > revision_before_scheduler,
+        "periodic scheduler should refresh configured repositories"
+    );
+    manager.stop_repository_scheduler();
+    std::thread::sleep(Duration::from_millis(120));
+    let stopped_revision = manager.repository_updates_revision();
+    std::thread::sleep(Duration::from_millis(220));
+    assert_eq!(
+        manager.repository_updates_revision(),
+        stopped_revision,
+        "scheduler should stop refreshing after stop_repository_scheduler"
+    );
     let revision_before_remove = manager.repository_updates_revision();
     manager.remove_repository(&index_url).unwrap();
     assert!(manager.repositories().is_empty());
@@ -1145,5 +1166,189 @@ fn wasm_global_concurrency_limit_rejects_excess_commands() {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn publisher_key_rotation_revocation_and_official_marketplace_work() {
+    use keyide_plugin_signing as signing;
+
+    let root = temp_root("publisher-rotation");
+    let config = root.join("config");
+    let application = Application::new(&config);
+    declare_extensions(&application);
+    let manager = application.canonical_plugins();
+    manager.load_installed(&application);
+    let (seed_one, key_one) = signing::generate_keypair().unwrap();
+    let (seed_two, key_two) = signing::generate_keypair().unwrap();
+    manager.add_trusted_publisher("Example", &key_one).unwrap();
+
+    let package_one = root.join("todo-one.keyplugin");
+    let bytes = write_plugin_archive(&package_one, &declarative_manifest("0.1.0"), &[]);
+    let signature_one =
+        signing::sign_package(&seed_one, &bytes, "com.example.todo", "0.1.0", "Example").unwrap();
+    fs::write(
+        format!("{}.sig", package_one.display()),
+        serde_json::to_vec_pretty(&signature_one).unwrap(),
+    )
+    .unwrap();
+    assert!(manager.prepare_install(&application, &package_one).is_ok());
+
+    manager.rotate_publisher_key("Example", &key_two).unwrap();
+    assert_eq!(
+        manager.trusted_publishers().get("Example"),
+        Some(&vec![key_one.clone(), key_two.clone()])
+    );
+    let package_two = root.join("todo-two.keyplugin");
+    let bytes_two = write_plugin_archive(&package_two, &declarative_manifest("0.1.1"), &[]);
+    let signature_two = signing::sign_package(
+        &seed_two,
+        &bytes_two,
+        "com.example.todo",
+        "0.1.1",
+        "Example",
+    )
+    .unwrap();
+    fs::write(
+        format!("{}.sig", package_two.display()),
+        serde_json::to_vec_pretty(&signature_two).unwrap(),
+    )
+    .unwrap();
+    assert!(manager.prepare_install(&application, &package_two).is_ok());
+
+    manager.revoke_publisher_key("Example", &key_one).unwrap();
+    assert_eq!(
+        manager.trusted_publishers().get("Example"),
+        Some(&vec![key_two.clone()])
+    );
+    assert!(
+        manager
+            .revoked_publishers()
+            .get("Example")
+            .is_some_and(|keys| keys.contains(&key_one))
+    );
+    let error = manager
+        .prepare_install(&application, &package_one)
+        .unwrap_err();
+    assert!(!error.is_empty());
+    assert!(manager.prepare_install(&application, &package_two).is_ok());
+
+    manager.add_official_marketplace().unwrap();
+    assert!(
+        manager
+            .repositories()
+            .contains(&OFFICIAL_MARKETPLACE_REPOSITORY_URL.to_string())
+    );
+    assert!(
+        manager
+            .trusted_publishers()
+            .get(OFFICIAL_MARKETPLACE_PUBLISHER)
+            .is_some_and(|keys| keys.contains(&OFFICIAL_MARKETPLACE_PUBLIC_KEY.to_string()))
+    );
+    let audit = fs::read_to_string(manager.audit_log_path()).unwrap();
+    assert!(audit.contains("publisher_key_rotated"), "{audit}");
+    assert!(audit.contains("publisher_key_revoked"), "{audit}");
+    assert!(audit.contains("official_marketplace_added"), "{audit}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn legacy_extension_migration_wizard_reports_and_generates_package() {
+    let root = temp_root("legacy-wizard");
+    let config = root.join("config");
+    let application = Application::new(&config);
+    declare_extensions(&application);
+    let manager = application.canonical_plugins();
+    manager.load_installed(&application);
+    let legacy_dir = config.join("plugins");
+    fs::create_dir_all(&legacy_dir).unwrap();
+    fs::write(
+        legacy_dir.join("legacy.json"),
+        r#"{
+          "id": "dev.legacy.wizard",
+          "name": "Legacy Wizard",
+          "version": "1.0.0",
+          "schema_version": 2,
+          "api_version": 2,
+          "entry": {"program": "./bin/host.exe", "args": ["--stdio"]},
+          "permissions": ["command"],
+          "contributes": {"commands": [{"id": "legacy.run", "text": "Run"}]}
+        }"#,
+    )
+    .unwrap();
+    fs::create_dir_all(legacy_dir.join("bin")).unwrap();
+    fs::write(legacy_dir.join("bin/host.exe"), b"host").unwrap();
+    fs::write(legacy_dir.join("broken.json"), "{ not-json").unwrap();
+
+    let statuses = manager.legacy_extension_migrations(&application);
+    let valid = statuses
+        .iter()
+        .find(|entry| entry.id == "dev.legacy.wizard")
+        .expect("legacy descriptor listed");
+    assert_eq!(valid.status, LegacyMigrationStatus::Pending);
+    assert!(statuses.iter().any(|entry| {
+        entry
+            .detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("invalid") || detail.contains("JSON"))
+            || entry.id.contains("broken")
+    }));
+    let output = manager
+        .migrate_legacy_extension(&application, "dev.legacy.wizard")
+        .unwrap();
+    assert!(output.join("keyide-plugin.json").is_file());
+    assert!(output.join("MIGRATION_NOTES.md").is_file());
+    let manifest = serde_json::from_str::<serde_json::Value>(
+        &fs::read_to_string(output.join("keyide-plugin.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(manifest["runtime"]["type"], "trusted_process");
+    let statuses = manager.legacy_extension_migrations(&application);
+    let migrated = statuses
+        .iter()
+        .find(|entry| entry.id == "dev.legacy.wizard")
+        .unwrap();
+    assert_eq!(migrated.status, LegacyMigrationStatus::Migrated);
+    let audit = fs::read_to_string(manager.audit_log_path()).unwrap();
+    assert!(audit.contains("legacy_plugin_migrated"), "{audit}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn storage_cleanup_and_audit_export_remove_stale_files() {
+    let root = temp_root("storage-cleanup");
+    let config = root.join("config");
+    let application = Application::new(&config);
+    declare_extensions(&application);
+    let manager = application.canonical_plugins();
+    manager.load_installed(&application);
+    let source = write_plugin_dir(&root.join("source"), &declarative_manifest("0.1.0"), &[]);
+    let plan = manager.prepare_install(&application, &source).unwrap();
+    manager.install_confirmed(&application, &plan).unwrap();
+
+    let manager_root = config.join("plugin-manager");
+    let staging = manager_root.join("packages/.staging-orphan");
+    let orphan_cache = manager_root.join("cache/dev.orphan");
+    fs::create_dir_all(&staging).unwrap();
+    fs::write(staging.join("file"), vec![0u8; 4096]).unwrap();
+    fs::create_dir_all(&orphan_cache).unwrap();
+    fs::write(orphan_cache.join("file"), vec![0u8; 4096]).unwrap();
+
+    let data_file = manager_root.join("data/com.example.todo/state.bin");
+    fs::create_dir_all(data_file.parent().unwrap()).unwrap();
+    fs::write(&data_file, b"state").unwrap();
+    manager.clear_plugin_data("com.example.todo").unwrap();
+    assert!(!data_file.exists());
+
+    let freed = manager.cleanup_storage().unwrap();
+    assert!(freed > 0);
+    assert!(!staging.exists());
+    assert!(!orphan_cache.exists());
+    let exported = manager.export_audit_log().unwrap();
+    assert!(exported.is_file());
+    let audit = fs::read_to_string(exported).unwrap();
+    assert!(audit.contains("plugin_installed"), "{audit}");
+    assert!(audit.contains("plugin_data_cleared"), "{audit}");
+    assert!(audit.contains("storage_cleaned"), "{audit}");
     let _ = fs::remove_dir_all(&root);
 }

@@ -1,8 +1,9 @@
 # KeyIDE 第三方插件开放生态
 
 本目录是第三方开放插件平台的设计、契约、工具链与运行时入口。Phase 0（公开契约与安全边界冻结）与
-Phase 1（原生插件平台 MVP）已完成；Phase 2 已完成运行时加固、官方 SDK、语言服务/调试适配器包内路径解析、
-包签名/仓库索引/更新检查与统一插件目录。远程市场/自动更新调度、OpenIDEA / VS Code 兼容层仍不在当前范围。
+Phase 1（原生插件平台 MVP）已完成；Phase 2 及 P2.3/P3 已完成运行时加固、官方 SDK、语言服务/调试适配器包内路径解析、
+包签名/仓库索引/更新检查、Wasm 工作进程隔离、周期自动更新、审计/持久化日志/存储清理、旧 Extension Host 迁移向导
+与官方插件市场仓库（<https://github.com/Key-rs/keyide-plugin-marketplace>）。OpenIDEA / VS Code 兼容层仍不在当前范围。
 
 ## 当前交付
 
@@ -19,12 +20,14 @@ Phase 1（原生插件平台 MVP）已完成；Phase 2 已完成运行时加固�
 | SDK 文档 | [sdk.md](sdk.md) | Wasm guest API、构建与脚手架说明 |
 | 旧 Extension Host 迁移 | [migration.md](migration.md) | JSON-RPC 清单到规范清单的对照与步骤 |
 | 统一 CLI | `tools/keyide-plugin-cli`（`keyide-plugin`） | `validate`（清单/目录/`.keyplugin`）、`pack`、`scaffold`、`keygen`、`sign`、`verify`、`repo`、`migrate` |
+| 迁移转换库 | `foundation/plugin-migrate` | `keyide-plugin-migrate`：旧清单转换共享实现（CLI `migrate` 与设置页向导共用） |
+| 官方插件市场 | <https://github.com/Key-rs/keyide-plugin-marketplace> | 签名 `index.json`/`index.json.sig`、`.keyplugin` 包及签名；固定信任根公钥见 UI 与 `security-model.md` |
 | 官方 SDK | `foundation/plugin-sdk` | `keyide-plugin-sdk`：WIT 绑定、`Plugin` trait、`export_plugin!`、日志/文件/HTTP 宿主调用 |
 | 包签名/仓库 | `foundation/plugin-signing` | Ed25519 包签名、`.keyplugin.sig`、`RepositoryIndex` 与索引签名 |
 | 包格式 | [package-format.md](package-format.md) | `.keyplugin` ZIP 布局、限额、路径安全、安装器集成 |
 | 规范插件管理器 | `platform/src/extension_host/canonical` | 登记/安装/升级/卸载/启停、权限差异、依赖诊断、状态与日志 |
 | Wasm 宿主 | `platform/src/extension_host/wasm_host.rs`、`wasm_worker.rs`、`platform/src/bin/keyide-plugin-worker.rs`、`platform/wit/plugin.wit` | Wasmtime 组件宿主：独立工作进程、fuel/内存/实例上限、父进程权限代理、日志 |
-| 插件页 | `ui/core/src/settings/pages/plugins_page.rs` | 从目录/`.keyplugin` 安装、权限确认、升级、启停/重启/停止/卸载、取消后台命令、诊断与日志；「签名与仓库」面板管理受信任发布者、自动检查仓库与后台更新检查/下载 |
+| 插件页 | `ui/core/src/settings/pages/plugins_page.rs` | 从目录/`.keyplugin` 安装、权限确认、升级、启停/重启/停止/卸载、取消后台命令、诊断/日志导出/数据清理、更新徽标；「签名与仓库」面板管理多公钥/轮换/吊销、官方市场、周期更新/目录浏览/下载、存储清理、审计导出与旧 Extension Host 迁移向导 |
 
 ## 快速校验与打包
 
@@ -54,12 +57,15 @@ OK com.example.todo 0.1.0 [declarative] api=1 manifest=1 permissions=3 commands=
 2. 在右侧安装栏输入插件目录或 `.keyplugin` 文件路径，点击“安装…”。
 3. 权限确认卡会展示运行类型、权限与约束、可执行文件声明、依赖和升级新增权限；
    已验证签名包会显示签名发布者与摘要；`trusted_process` 会显示“非沙箱”警告。取消不写任何安装状态。
-   「签名与仓库」可添加/移除受信任发布者公钥，输入本地 `index.json` 或 HTTP(S) 仓库索引 URL 在后台检查更新；
-   检查成功的仓库会保存到 `repositories.json`，应用启动时后台检查并缓存到 `updates.json`，面板会显示可用升级。
+   「签名与仓库」可添加/移除受信任发布者公钥、轮换/吊销公钥，添加官方市场或输入本地 `index.json`/HTTP(S)
+   仓库索引 URL 在后台检查更新/浏览仓库插件目录并触发安装；仓库保存到 `repositories.json`，应用启动时及按周期
+   后台刷新（全仓库失败指数退避）并缓存到 `updates.json`/更新徽标。面板还提供存储清理、审计日志导出和旧
+   Extension Host 清单/迁移向导。
 4. 确认后插件出现在列表和右侧详情卡，可查看状态、权限、包/数据/缓存目录、错误与日志，并可启用/禁用、重启、停止、卸载。
 
 安装状态与文件位于 `<config_dir>/plugin-manager/`：`packages/<id>`、`data/<id>`、`cache/<id>`、`state.json`、
-`trusted-publishers.json`、`repositories.json`、`updates.json`；卸载删除包与缓存，保留数据与设置。
+`trusted-publishers.json`（v2 多公钥/吊销列表）、`repositories.json`、`updates.json`、`audit.log`、`logs/<id>.log`、
+`exports/`、`migrations/`；卸载删除包与缓存，保留数据与设置；详情卡可清理数据/导出日志。
 
 ## 示例与验证
 
@@ -75,11 +81,12 @@ OK com.example.todo 0.1.0 [declarative] api=1 manifest=1 permissions=3 commands=
 
 ## 当前不包含什么
 
-- 不改变现有 Extension Host 加载链路：旧的 `config/extensions/*.json`（v1/v2 JSON-RPC 协议）仍由
+- 旧 Extension Host 已进入弃用窗口（计划 2027-06-30 后移除），加载链路暂时保留：旧的 `config/extensions/*.json`（v1/v2 JSON-RPC 协议）仍由
   `keyide_platform::extension_host` 内部加载；它是**内部迁移输入**，不是公开 SDK。规范插件通过
   `CanonicalPluginManager` 接入同一贡献管线 `ContributionPipeline`。
-- 不提供远程插件市场与定时周期刷新；已配置仓库在应用启动时后台检查一次，也可在插件页手动触发。
-- 旧 Extension Host 静态清单可通过 `keyide-plugin migrate` 生成 `trusted_process` 包；动态 JSON-RPC/UI API 仍需人工改写。
+- 官方插件市场仓库已创建并可在插件页一键添加；其他第三方仓库需用户显式添加其受信任公钥与索引 URL。
+- 旧 Extension Host 静态清单可通过设置页迁移向导或 `keyide-plugin migrate` 生成 `trusted_process` 包；
+  动态 JSON-RPC/UI API 仍需人工改写。
 - 不提供 OpenIDEA / VS Code 适配层、WebView/TreeView 插件 API、secrets API。
 - Wasm 命令在独立 `keyide-plugin-worker` 进程中执行并支持取消，宿主调用由父进程按清单裁决，仍受 fuel（1,500,000）/内存（64 MiB）/实例（8）与 5s HTTP 超时限制；
   已编译组件按内容哈希缓存，无限循环在毫秒级中断；同一插件同时只运行一个命令，全局并发上限 4。

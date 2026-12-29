@@ -26,6 +26,8 @@ const WORKER_HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_WASM_LOGS_PER_EXECUTION: usize = 512;
 const WORKER_TOKEN_ENV: &str = "KEYIDE_PLUGIN_WORKER_TOKEN";
 const WORKER_BINARY_ENV: &str = "KEYIDE_PLUGIN_WORKER";
+const WORKER_IDLE_ENV: &str = "KEYIDE_WASM_WORKER_IDLE_MS";
+const DEFAULT_WORKER_IDLE_SECS: u64 = 60;
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -111,6 +113,8 @@ pub(crate) struct WorkerJob {
     pub component_path: PathBuf,
     pub manifest: PluginManifest,
     pub project_root: Option<PathBuf>,
+    pub plugin_id: String,
+    pub audit_path: Option<PathBuf>,
     pub cancel: Arc<AtomicBool>,
     pub reply: mpsc::Sender<Result<WasmExecution, String>>,
 }
@@ -146,7 +150,25 @@ impl WasmWorkerHandle {
     }
 
     pub(crate) fn is_alive(&self) -> bool {
-        self.alive.load(Ordering::SeqCst)
+        if !self.alive.load(Ordering::SeqCst) {
+            return false;
+        }
+        if let Ok(mut guard) = self.child.lock()
+            && let Some(child) = guard.as_mut()
+            && let Ok(Some(_)) = child.try_wait()
+        {
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn pid(&self) -> Option<u32> {
+        let mut guard = self.child.lock().ok()?;
+        let child = guard.as_mut()?;
+        if let Ok(Some(_)) = child.try_wait() {
+            return None;
+        }
+        Some(child.id())
     }
 
     pub(crate) fn kill(&self) {
@@ -197,7 +219,13 @@ fn worker_thread(
     alive: Arc<AtomicBool>,
 ) {
     let mut session: Option<WorkerSession> = None;
-    while let Ok(job) = receiver.recv() {
+    let idle_timeout = worker_idle_timeout();
+    loop {
+        let job = match receiver.recv_timeout(idle_timeout) {
+            Ok(job) => job,
+            Err(mpsc::RecvTimeoutError::Timeout) => break,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         if job.cancel.load(Ordering::SeqCst) {
             alive.store(false, Ordering::SeqCst);
             let _ = job.reply.send(Ok(cancelled_execution(Vec::new())));
@@ -238,6 +266,14 @@ fn worker_thread(
         let _ = process.wait();
     }
     alive.store(false, Ordering::SeqCst);
+}
+
+fn worker_idle_timeout() -> Duration {
+    std::env::var(WORKER_IDLE_ENV)
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .map(|millis| Duration::from_millis(millis.clamp(10, 300_000)))
+        .unwrap_or_else(|| Duration::from_secs(DEFAULT_WORKER_IDLE_SECS))
 }
 
 enum StartError {
@@ -360,7 +396,8 @@ impl WorkerSession {
                 false,
             );
         }
-        let bridge = DirectHostBridge::new(job.manifest.clone(), job.project_root.clone());
+        let bridge = DirectHostBridge::new(job.manifest.clone(), job.project_root.clone())
+            .with_audit(job.plugin_id.clone(), job.audit_path.clone());
         let mut logs = Vec::new();
         loop {
             match read_frame::<WorkerEvent>(&mut self.stream) {
@@ -372,8 +409,17 @@ impl WorkerSession {
                 Ok(WorkerEvent::HostCall { id, call }) => {
                     let result = match call {
                         HostCall::ReadFile { path } => bridge.read_workspace_file(&path),
-                        HostCall::HttpGet { url } => bridge.fetch_url(&url),
+                        HostCall::HttpGet { url } => {
+                            fetch_url_cancellable(bridge.clone(), url, job.cancel.clone())
+                        }
                     };
+                    if job.cancel.load(Ordering::SeqCst)
+                        && result
+                            .as_ref()
+                            .is_err_and(|error| error == "wasm execution cancelled")
+                    {
+                        return (Ok(cancelled_execution(logs)), false);
+                    }
                     if let Err(error) =
                         write_frame(&mut self.stream, &WorkerReply::HostResult { id, result })
                     {
@@ -450,6 +496,32 @@ fn worker_environment(token: &str) -> Vec<(String, String)> {
     }
     env.push((WORKER_TOKEN_ENV.to_string(), token.to_string()));
     env
+}
+
+fn fetch_url_cancellable(
+    bridge: DirectHostBridge,
+    url: String,
+    cancel: Arc<AtomicBool>,
+) -> Result<String, String> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("keyide-wasm-http".to_string())
+        .spawn(move || {
+            let _ = sender.send(bridge.fetch_url(&url));
+        })
+        .map_err(|error| format!("无法启动 HTTP 代理线程: {error}"))?;
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("wasm execution cancelled".to_string());
+        }
+        match receiver.recv_timeout(Duration::from_millis(20)) {
+            Ok(result) => return result,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("HTTP 代理线程意外退出".to_string());
+            }
+        }
+    }
 }
 
 fn generate_token() -> Result<String, String> {
@@ -538,6 +610,7 @@ pub fn run_worker_process() -> Result<(), String> {
                     writer,
                     reader,
                     next_id: 0,
+                    logs_sent: 0,
                 });
                 let execution = wasm_host::execute_component_with_bridge(
                     Path::new(&component_path),
@@ -567,6 +640,7 @@ struct ProxyBridge {
     writer: TcpStream,
     reader: TcpStream,
     next_id: u64,
+    logs_sent: usize,
 }
 
 impl ProxyBridge {
@@ -591,6 +665,10 @@ impl ProxyBridge {
 
 impl WasmHostBridge for ProxyBridge {
     fn log(&mut self, level: &str, message: &str) {
+        if self.logs_sent >= MAX_WASM_LOGS_PER_EXECUTION {
+            return;
+        }
+        self.logs_sent += 1;
         let _ = write_frame(
             &mut self.writer,
             &WorkerEvent::Log {

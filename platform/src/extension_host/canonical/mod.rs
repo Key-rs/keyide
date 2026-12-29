@@ -21,6 +21,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use keyide_base::atomic_file::atomic_write;
 use keyide_plugin_api::{
@@ -35,7 +36,10 @@ use crate::extension_host::canonical::contributions::build_contribution_batch;
 use crate::extension_host::canonical::source::{extract_source, inspect_source};
 use crate::extension_host::canonical::trusted::TrustedProcessHandle;
 use crate::extension_host::contribution::ContributionReceipt;
-use crate::extension_host::{wasm_host, wasm_worker};
+use crate::extension_host::legacy::{
+    LegacyExtensionMigration, LegacyMigrationStatus, legacy_manifest_dirs, scan_legacy_manifests,
+};
+use crate::extension_host::{plugin_audit, wasm_host, wasm_worker};
 use crate::plugin::{CatalogDependency, CatalogDescriptor, PluginId, PluginOrigin};
 
 const MANAGER_DIR: &str = "plugin-manager";
@@ -46,10 +50,34 @@ const STATE_FILE: &str = "state.json";
 const TRUSTED_PUBLISHERS_FILE: &str = "trusted-publishers.json";
 const REPOSITORIES_FILE: &str = "repositories.json";
 const UPDATES_CACHE_FILE: &str = "updates.json";
+const LOGS_DIR: &str = "logs";
+const MIGRATIONS_DIR: &str = "migrations";
+const EXPORTS_DIR: &str = "exports";
 const STATE_VERSION: u32 = 2;
 const MAX_LOG_ENTRIES: usize = 120;
 const MAX_SUMMARY_LOGS: usize = 30;
 const MAX_GLOBAL_WASM_EXECUTIONS: usize = 4;
+const MAX_IDLE_WASM_WORKERS: usize = 8;
+/// 官方插件市场发布者名称。
+pub const OFFICIAL_MARKETPLACE_PUBLISHER: &str = "KeyIDE Marketplace";
+/// 官方插件市场固定信任根公钥（对应私钥离线保存，不随仓库分发）。
+pub const OFFICIAL_MARKETPLACE_PUBLIC_KEY: &str = "ydavnZuVlmsqiW1P28GKWQ1Y05Ynta4lh9CgtIkB/GI=";
+/// 官方插件市场索引 URL（GitHub 仓库原始地址）。
+pub const OFFICIAL_MARKETPLACE_REPOSITORY_URL: &str =
+    "https://raw.githubusercontent.com/Key-rs/keyide-plugin-marketplace/main/index.json";
+const DEFAULT_REPOSITORY_REFRESH_SECS: u64 = 900;
+const MIN_REPOSITORY_REFRESH_SECS: u64 = 5;
+const MAX_REPOSITORY_REFRESH_SECS: u64 = 86_400;
+
+/// 默认周期刷新间隔（秒）；可由 `KEYIDE_PLUGIN_REFRESH_INTERVAL_SECS` 覆盖。
+pub fn default_repository_refresh_interval() -> Duration {
+    let seconds = std::env::var("KEYIDE_PLUGIN_REFRESH_INTERVAL_SECS")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .map(|value| value.clamp(MIN_REPOSITORY_REFRESH_SECS, MAX_REPOSITORY_REFRESH_SECS))
+        .unwrap_or(DEFAULT_REPOSITORY_REFRESH_SECS);
+    Duration::from_secs(seconds)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CanonicalPluginStatus {
@@ -192,11 +220,19 @@ struct Inner {
     cache_dir: PathBuf,
     state_path: PathBuf,
     trusted_publishers_path: PathBuf,
-    trusted_publishers: BTreeMap<String, String>,
+    trusted_publishers: BTreeMap<String, Vec<String>>,
+    revoked_publishers: BTreeMap<String, Vec<String>>,
     repositories_path: PathBuf,
     repositories: Vec<String>,
     updates_cache_path: PathBuf,
     repository_revision: Arc<AtomicU64>,
+    refresh_lock: Arc<Mutex<()>>,
+    installed_versions_shared: Arc<Mutex<BTreeMap<String, String>>>,
+    scheduler_shutdown: Option<Arc<AtomicBool>>,
+    audit_path: PathBuf,
+    logs_dir: PathBuf,
+    migrations_dir: PathBuf,
+    exports_dir: PathBuf,
     records: BTreeMap<String, StoredPlugin>,
     runtime: BTreeMap<String, RuntimeEntry>,
     load_failures: Vec<String>,
@@ -204,6 +240,14 @@ struct Inner {
     state_error: Option<String>,
     needs_state_migration: bool,
     initialized: bool,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        if let Some(shutdown) = self.scheduler_shutdown.take() {
+            shutdown.store(true, Ordering::SeqCst);
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -221,17 +265,32 @@ impl CanonicalPluginManager {
         let trusted_publishers_path = root.join(TRUSTED_PUBLISHERS_FILE);
         let repositories_path = root.join(REPOSITORIES_FILE);
         let updates_cache_path = root.join(UPDATES_CACHE_FILE);
+        let audit_path = root.join(plugin_audit::AUDIT_LOG_FILE);
+        let logs_dir = root.join(LOGS_DIR);
+        let migrations_dir = root.join(MIGRATIONS_DIR);
+        let exports_dir = root.join(EXPORTS_DIR);
+        let (trusted_publishers, revoked_publishers) =
+            load_trusted_publishers(&trusted_publishers_path);
+        let installed_versions_shared = Arc::new(Mutex::new(BTreeMap::new()));
         let mut inner = Inner {
             packages_dir,
             data_dir,
             cache_dir,
             state_path,
             trusted_publishers_path: trusted_publishers_path.clone(),
-            trusted_publishers: load_trusted_publishers(&trusted_publishers_path),
+            trusted_publishers,
+            revoked_publishers,
             repositories: load_repositories(&repositories_path),
             repositories_path,
             updates_cache_path,
             repository_revision: Arc::new(AtomicU64::new(0)),
+            refresh_lock: Arc::new(Mutex::new(())),
+            installed_versions_shared: installed_versions_shared.clone(),
+            scheduler_shutdown: None,
+            audit_path,
+            logs_dir,
+            migrations_dir,
+            exports_dir,
             records: BTreeMap::new(),
             runtime: BTreeMap::new(),
             load_failures: Vec::new(),
@@ -241,6 +300,13 @@ impl CanonicalPluginManager {
             initialized: false,
         };
         load_state(&mut inner);
+        if let Ok(mut snapshot) = installed_versions_shared.lock() {
+            *snapshot = inner
+                .records
+                .iter()
+                .map(|(id, record)| (id.clone(), record.manifest.version.to_string()))
+                .collect();
+        }
         Self {
             inner: Rc::new(RefCell::new(inner)),
         }
@@ -412,8 +478,24 @@ impl CanonicalPluginManager {
             .ok_or_else(|| format!("未信任的发布者 `{}`，请先添加其公钥", signature.publisher))?;
         let bytes = fs::read(source)
             .map_err(|error| format!("{}: cannot read package: {error}", source.display()))?;
-        keyide_plugin_signing::verify_package_signature(&public_key, &bytes, &signature)
-            .map_err(|error| format!("{}: {error}", source.display()))?;
+        let mut last_error = None;
+        let mut verified = false;
+        for key in &public_key {
+            match keyide_plugin_signing::verify_package_signature(key, &bytes, &signature) {
+                Ok(()) => {
+                    verified = true;
+                    break;
+                }
+                Err(error) => last_error = Some(error),
+            }
+        }
+        if !verified {
+            return Err(format!(
+                "{}: {}",
+                source.display(),
+                last_error.unwrap_or_else(|| "无匹配公钥".to_string())
+            ));
+        }
         Ok(Some(signature))
     }
 
@@ -566,6 +648,26 @@ impl CanonicalPluginManager {
         let _ = fs::remove_dir_all(&backup);
         self.prune_repository_cache_for(&id);
         self.prune_repository_cache(None);
+        self.sync_installed_versions();
+        self.audit(
+            if old_record.is_some() {
+                "plugin_upgraded"
+            } else {
+                "plugin_installed"
+            },
+            Some(&id),
+            format!(
+                "version={} publisher={} permissions=[{}]",
+                manifest.version,
+                manifest.publisher,
+                manifest
+                    .permissions
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        );
         self.summary(application, &id)
             .ok_or_else(|| format!("插件 {id} 安装后不可见"))
     }
@@ -580,12 +682,17 @@ impl CanonicalPluginManager {
         inner.records.insert(id.to_string(), old.clone());
         inner.runtime.insert(id.to_string(), RuntimeEntry::new());
         drop(inner);
+        self.sync_installed_versions();
         let _ = self.ensure_contributions(application, id);
         self.activate_if_needed(application, id, false);
     }
 
-    pub fn trusted_publishers(&self) -> BTreeMap<String, String> {
+    pub fn trusted_publishers(&self) -> BTreeMap<String, Vec<String>> {
         self.inner.borrow().trusted_publishers.clone()
+    }
+
+    pub fn revoked_publishers(&self) -> BTreeMap<String, Vec<String>> {
+        self.inner.borrow().revoked_publishers.clone()
     }
 
     pub fn add_trusted_publisher(&self, publisher: &str, public_key: &str) -> Result<(), String> {
@@ -595,29 +702,116 @@ impl CanonicalPluginManager {
             return Err("发布者名称不能为空".to_string());
         }
         keyide_plugin_signing::validate_public_key(public_key)?;
-        self.inner
-            .borrow_mut()
-            .trusted_publishers
-            .insert(publisher.to_string(), public_key.to_string());
-        self.persist_trusted_publishers()
+        {
+            let mut inner = self.inner.borrow_mut();
+            let keys = inner
+                .trusted_publishers
+                .entry(publisher.to_string())
+                .or_default();
+            if !keys.iter().any(|key| key == public_key) {
+                keys.push(public_key.to_string());
+            }
+            if let Some(revoked) = inner.revoked_publishers.get_mut(publisher) {
+                revoked.retain(|key| key != public_key);
+                if revoked.is_empty() {
+                    inner.revoked_publishers.remove(publisher);
+                }
+            }
+        }
+        self.persist_trusted_publishers()?;
+        self.audit(
+            "publisher_added",
+            None,
+            format!("{publisher}: {public_key}"),
+        );
+        Ok(())
     }
 
     pub fn remove_trusted_publisher(&self, publisher: &str) -> Result<(), String> {
+        let publisher = publisher.trim();
         self.inner.borrow_mut().trusted_publishers.remove(publisher);
-        self.persist_trusted_publishers()
+        self.persist_trusted_publishers()?;
+        self.audit("publisher_removed", None, publisher);
+        Ok(())
+    }
+
+    /// 轮换发布者公钥：先追加新公钥（可与旧公钥重叠），随后可显式吊销旧公钥。
+    pub fn rotate_publisher_key(&self, publisher: &str, new_key: &str) -> Result<(), String> {
+        let publisher = publisher.trim();
+        let new_key = new_key.trim();
+        if publisher.is_empty() {
+            return Err("发布者名称不能为空".to_string());
+        }
+        keyide_plugin_signing::validate_public_key(new_key)?;
+        {
+            let mut inner = self.inner.borrow_mut();
+            let Some(keys) = inner.trusted_publishers.get_mut(publisher) else {
+                return Err(format!("发布者 {publisher} 尚未受信任，请先添加公钥"));
+            };
+            if !keys.iter().any(|key| key == new_key) {
+                keys.push(new_key.to_string());
+            }
+            if let Some(revoked) = inner.revoked_publishers.get_mut(publisher) {
+                revoked.retain(|key| key != new_key);
+                if revoked.is_empty() {
+                    inner.revoked_publishers.remove(publisher);
+                }
+            }
+        }
+        self.persist_trusted_publishers()?;
+        self.audit(
+            "publisher_key_rotated",
+            None,
+            format!("{publisher}: {new_key}"),
+        );
+        Ok(())
+    }
+
+    /// 吊销发布者公钥：从受信任公钥中移除并记录到吊销列表。
+    pub fn revoke_publisher_key(&self, publisher: &str, public_key: &str) -> Result<(), String> {
+        let publisher = publisher.trim();
+        let public_key = public_key.trim();
+        let mut inner = self.inner.borrow_mut();
+        let Some(keys) = inner.trusted_publishers.get_mut(publisher) else {
+            return Err(format!("发布者 {publisher} 尚未受信任"));
+        };
+        let Some(index) = keys.iter().position(|key| key == public_key) else {
+            return Err(format!("发布者 {publisher} 没有该公钥"));
+        };
+        keys.remove(index);
+        if keys.is_empty() {
+            inner.trusted_publishers.remove(publisher);
+        }
+        let revoked = inner
+            .revoked_publishers
+            .entry(publisher.to_string())
+            .or_default();
+        if !revoked.iter().any(|key| key == public_key) {
+            revoked.push(public_key.to_string());
+        }
+        drop(inner);
+        self.persist_trusted_publishers()?;
+        self.audit(
+            "publisher_key_revoked",
+            None,
+            format!("{publisher}: {public_key}"),
+        );
+        Ok(())
     }
 
     fn persist_trusted_publishers(&self) -> Result<(), String> {
-        let (path, publishers) = {
+        let (path, publishers, revoked) = {
             let inner = self.inner.borrow();
             (
                 inner.trusted_publishers_path.clone(),
                 inner.trusted_publishers.clone(),
+                inner.revoked_publishers.clone(),
             )
         };
         let document = serde_json::json!({
-            "schemaVersion": 1,
+            "schemaVersion": 2,
             "publishers": publishers,
+            "revoked": revoked,
         });
         let json = serde_json::to_string_pretty(&document)
             .map_err(|error| format!("序列化信任发布者失败: {error}"))?;
@@ -631,6 +825,151 @@ impl CanonicalPluginManager {
         .map_err(|error| format!("写入 {} 失败: {error}", path.display()))
     }
 
+    fn audit(&self, event: &str, plugin_id: Option<&str>, detail: impl AsRef<str>) {
+        let path = self.inner.borrow().audit_path.clone();
+        plugin_audit::append_audit(&path, event, plugin_id, detail.as_ref());
+    }
+
+    fn sync_installed_versions(&self) {
+        let (snapshot, shared) = {
+            let inner = self.inner.borrow();
+            (
+                inner
+                    .records
+                    .iter()
+                    .map(|(id, record)| (id.clone(), record.manifest.version.to_string()))
+                    .collect::<BTreeMap<_, _>>(),
+                inner.installed_versions_shared.clone(),
+            )
+        };
+        if let Ok(mut guard) = shared.lock() {
+            *guard = snapshot;
+        }
+    }
+
+    pub fn audit_log_path(&self) -> PathBuf {
+        self.inner.borrow().audit_path.clone()
+    }
+
+    pub fn plugin_log_path(&self, id: &str) -> PathBuf {
+        self.inner.borrow().logs_dir.join(log_file_name(id))
+    }
+
+    pub fn clear_plugin_data(&self, id: &str) -> Result<(), String> {
+        if !self.contains(id) {
+            return Err(format!("插件 {id} 未安装"));
+        }
+        for dir in [self.plugin_data_dir(id), self.plugin_cache_dir(id)] {
+            if dir.exists() {
+                fs::remove_dir_all(&dir)
+                    .map_err(|error| format!("清理 {} 失败: {error}", dir.display()))?;
+            }
+        }
+        self.ensure_storage_dirs(id)?;
+        self.audit(
+            "plugin_data_cleared",
+            Some(id),
+            "data and cache directories removed",
+        );
+        Ok(())
+    }
+
+    pub fn clear_plugin_logs(&self, id: &str) -> Result<(), String> {
+        let path = self.plugin_log_path(id);
+        if let Some(entry) = self.inner.borrow_mut().runtime.get_mut(id)
+            && let Ok(mut logs) = entry.logs.lock()
+        {
+            logs.clear();
+        }
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(PathBuf::from(format!("{}.1", path.display())));
+        Ok(())
+    }
+
+    pub fn export_plugin_logs(&self, id: &str) -> Result<PathBuf, String> {
+        if !self.contains(id) {
+            return Err(format!("插件 {id} 未安装"));
+        }
+        let exports_dir = self.inner.borrow().exports_dir.clone();
+        fs::create_dir_all(&exports_dir).map_err(|error| format!("创建导出目录失败: {error}"))?;
+        let output = exports_dir.join(format!("{}-logs.log", log_file_name(id)));
+        let source = self.plugin_log_path(id);
+        if source.is_file() {
+            fs::copy(&source, &output).map_err(|error| format!("导出插件日志失败: {error}"))?;
+        } else {
+            let ring = self
+                .inner
+                .borrow()
+                .runtime
+                .get(id)
+                .and_then(|entry| entry.logs.lock().ok().map(|logs| logs.clone()))
+                .unwrap_or_default();
+            let text = ring
+                .iter()
+                .map(|entry| format!("[{}] {}", entry.level, entry.message))
+                .collect::<Vec<_>>()
+                .join("\n");
+            fs::write(&output, text).map_err(|error| format!("导出插件日志失败: {error}"))?;
+        }
+        Ok(output)
+    }
+
+    pub fn export_audit_log(&self) -> Result<PathBuf, String> {
+        let (audit_path, exports_dir) = {
+            let inner = self.inner.borrow();
+            (inner.audit_path.clone(), inner.exports_dir.clone())
+        };
+        fs::create_dir_all(&exports_dir).map_err(|error| format!("创建导出目录失败: {error}"))?;
+        let output = exports_dir.join("audit-export.log");
+        if audit_path.is_file() {
+            fs::copy(&audit_path, &output).map_err(|error| format!("导出审计日志失败: {error}"))?;
+        } else {
+            fs::write(&output, "").map_err(|error| format!("导出审计日志失败: {error}"))?;
+        }
+        Ok(output)
+    }
+
+    /// 清理临时目录、孤儿缓存、仓库缓存超限部分，并返回释放的大致字节数。
+    pub fn cleanup_storage(&self) -> Result<u64, String> {
+        let root = self
+            .inner
+            .borrow()
+            .state_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf();
+        let before = directory_size(&root);
+        self.prune_repository_cache(None);
+        let (packages_dir, cache_dir, installed) = {
+            let inner = self.inner.borrow();
+            (
+                inner.packages_dir.clone(),
+                inner.cache_dir.clone(),
+                inner.records.keys().cloned().collect::<BTreeSet<_>>(),
+            )
+        };
+        if let Ok(entries) = fs::read_dir(&packages_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with(".staging-") || name.starts_with(".backup-") {
+                    let _ = fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+        if let Ok(entries) = fs::read_dir(&cache_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !installed.contains(&name) {
+                    let _ = fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+        let after = directory_size(&root);
+        let freed = before.saturating_sub(after);
+        self.audit("storage_cleaned", None, format!("freed {freed} bytes"));
+        Ok(freed)
+    }
+
     fn repository_cache_dir(&self) -> PathBuf {
         self.inner
             .borrow()
@@ -638,6 +977,64 @@ impl CanonicalPluginManager {
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .join("repository")
+    }
+
+    pub fn legacy_extension_migrations(
+        &self,
+        application: &Application,
+    ) -> Vec<LegacyExtensionMigration> {
+        self.ensure_initialized(application);
+        let dirs = legacy_manifest_dirs(application.config_dir());
+        let migrations_dir = self.inner.borrow().migrations_dir.clone();
+        let mut entries = scan_legacy_manifests(&dirs, &migrations_dir);
+        let inner = self.inner.borrow();
+        for entry in &mut entries {
+            if entry.detail.is_some() {
+                continue;
+            }
+            if inner.records.contains_key(&entry.id) {
+                entry.status = LegacyMigrationStatus::Installed;
+            } else if entry.output_dir.join(MANIFEST_FILE_NAME).is_file() {
+                entry.status = LegacyMigrationStatus::Migrated;
+            }
+        }
+        entries
+    }
+
+    pub fn migrate_legacy_extension(
+        &self,
+        application: &Application,
+        id: &str,
+    ) -> Result<PathBuf, String> {
+        self.ensure_initialized(application);
+        let entries = self.legacy_extension_migrations(application);
+        let entry = entries
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| format!("找不到旧 Extension Host 插件 {id}"))?;
+        if let Some(detail) = &entry.detail {
+            return Err(format!("旧清单解析失败: {detail}"));
+        }
+        let output_dir = entry.output_dir;
+        if output_dir.exists() {
+            fs::remove_dir_all(&output_dir).map_err(|error| {
+                format!("清理旧迁移目录 {} 失败: {error}", output_dir.display())
+            })?;
+        }
+        fs::create_dir_all(&output_dir)
+            .map_err(|error| format!("创建迁移目录 {} 失败: {error}", output_dir.display()))?;
+        let summary = keyide_plugin_migrate::migrate_manifest(&entry.source_path, &output_dir)?;
+        self.audit(
+            "legacy_plugin_migrated",
+            Some(&summary.id),
+            format!(
+                "source={} output={} warnings={}",
+                entry.source_path.display(),
+                output_dir.display(),
+                summary.warnings
+            ),
+        );
+        Ok(output_dir)
     }
 
     pub fn repository_client(&self) -> repository::RepositoryClient {
@@ -729,6 +1126,33 @@ impl CanonicalPluginManager {
         self.inner.borrow().repositories.clone()
     }
 
+    /// 添加官方插件市场（固定信任根公钥 + 仓库索引 URL）。
+    /// 列出指定仓库索引中的插件条目（不下载包）。
+    pub fn list_repository_packages(
+        &self,
+        source: &str,
+    ) -> Result<Vec<repository::RepositoryPackageSummary>, String> {
+        let source = source.trim();
+        if source.is_empty() {
+            return Err("仓库索引路径或 URL 不能为空".to_string());
+        }
+        self.repository_client().list_packages(source)
+    }
+
+    pub fn add_official_marketplace(&self) -> Result<(), String> {
+        self.add_trusted_publisher(
+            OFFICIAL_MARKETPLACE_PUBLISHER,
+            OFFICIAL_MARKETPLACE_PUBLIC_KEY,
+        )?;
+        self.add_repository(OFFICIAL_MARKETPLACE_REPOSITORY_URL)?;
+        self.audit(
+            "official_marketplace_added",
+            None,
+            OFFICIAL_MARKETPLACE_REPOSITORY_URL,
+        );
+        Ok(())
+    }
+
     pub fn add_repository(&self, source: &str) -> Result<(), String> {
         let source = source.trim();
         if source.is_empty() {
@@ -740,7 +1164,9 @@ impl CanonicalPluginManager {
                 inner.repositories.push(source.to_string());
             }
         }
-        self.persist_repositories()
+        self.persist_repositories()?;
+        self.audit("repository_added", None, source);
+        Ok(())
     }
 
     pub fn remove_repository(&self, source: &str) -> Result<(), String> {
@@ -762,6 +1188,7 @@ impl CanonicalPluginManager {
             .borrow()
             .repository_revision
             .fetch_add(1, Ordering::SeqCst);
+        self.audit("repository_removed", None, source);
         Ok(())
     }
 
@@ -808,12 +1235,19 @@ impl CanonicalPluginManager {
         let sources = self.repositories();
         let installed = self.installed_versions();
         let client = self.repository_client();
-        let path = self.inner.borrow().updates_cache_path.clone();
-        let revision = self.inner.borrow().repository_revision.clone();
+        let (path, revision, lock) = {
+            let inner = self.inner.borrow();
+            (
+                inner.updates_cache_path.clone(),
+                inner.repository_revision.clone(),
+                inner.refresh_lock.clone(),
+            )
+        };
+        let _guard = lock.lock();
         refresh_repositories(&client, &sources, &installed, &path, &revision)
     }
 
-    /// 启动后台更新检查线程（启动后不阻塞 UI；结果缓存到 `updates.json`）。
+    /// 启动后台更新检查线程（一次性；结果缓存到 `updates.json`）。
     pub fn start_background_update_check(&self) {
         let sources = self.repositories();
         if sources.is_empty() {
@@ -821,13 +1255,113 @@ impl CanonicalPluginManager {
         }
         let installed = self.installed_versions();
         let client = self.repository_client();
-        let path = self.inner.borrow().updates_cache_path.clone();
-        let revision = self.inner.borrow().repository_revision.clone();
+        let (path, revision, lock) = {
+            let inner = self.inner.borrow();
+            (
+                inner.updates_cache_path.clone(),
+                inner.repository_revision.clone(),
+                inner.refresh_lock.clone(),
+            )
+        };
         let _ = std::thread::Builder::new()
             .name("keyide-plugin-repository-check".to_string())
             .spawn(move || {
+                let _guard = lock.lock();
                 let _ = refresh_repositories(&client, &sources, &installed, &path, &revision);
             });
+    }
+
+    /// 启动周期刷新调度线程：启动后立即检查一次，按间隔刷新；全部仓库失败时指数退避。
+    pub fn start_repository_scheduler(&self, interval: Duration) {
+        let interval = interval.max(Duration::from_millis(50));
+        self.stop_repository_scheduler();
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let (
+            repositories_path,
+            updates_cache_path,
+            revision,
+            refresh_lock,
+            installed,
+            trusted_path,
+            cache_dir,
+        ) = {
+            let mut inner = self.inner.borrow_mut();
+            if let Some(old) = inner.scheduler_shutdown.replace(shutdown.clone()) {
+                old.store(true, Ordering::SeqCst);
+            }
+            (
+                inner.repositories_path.clone(),
+                inner.updates_cache_path.clone(),
+                inner.repository_revision.clone(),
+                inner.refresh_lock.clone(),
+                inner.installed_versions_shared.clone(),
+                inner.trusted_publishers_path.clone(),
+                inner
+                    .state_path
+                    .parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .join("repository"),
+            )
+        };
+        let thread_shutdown = shutdown.clone();
+        let _ = std::thread::Builder::new()
+            .name("keyide-plugin-repository-scheduler".to_string())
+            .spawn(move || {
+                let mut delay = interval;
+                loop {
+                    if thread_shutdown.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let sources = load_repositories(&repositories_path);
+                    if !sources.is_empty() {
+                        let installed_snapshot: Vec<(String, String)> = installed
+                            .lock()
+                            .map(|map| {
+                                map.iter()
+                                    .map(|(id, version)| (id.clone(), version.clone()))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        let (publishers, _) = load_trusted_publishers(&trusted_path);
+                        let client =
+                            repository::RepositoryClient::new(publishers, cache_dir.clone());
+                        let updates = {
+                            let _guard = refresh_lock.lock();
+                            let updates = refresh_repositories(
+                                &client,
+                                &sources,
+                                &installed_snapshot,
+                                &updates_cache_path,
+                                &revision,
+                            );
+                            let errors = load_update_cache(&updates_cache_path).1;
+                            let all_failed = errors.len() >= sources.len() && updates.is_empty();
+                            if all_failed {
+                                delay = (delay * 2).min(interval.saturating_mul(4)).max(interval);
+                            } else {
+                                delay = interval;
+                            }
+                            updates
+                        };
+                        let _ = updates;
+                    }
+                    let mut slept = Duration::ZERO;
+                    while slept < delay {
+                        if thread_shutdown.load(Ordering::SeqCst) {
+                            break;
+                        }
+                        let step = (delay - slept).min(Duration::from_millis(100));
+                        std::thread::sleep(step);
+                        slept += step;
+                    }
+                }
+            });
+    }
+
+    pub fn stop_repository_scheduler(&self) {
+        if let Some(shutdown) = self.inner.borrow_mut().scheduler_shutdown.take() {
+            shutdown.store(true, Ordering::SeqCst);
+        }
     }
 
     fn repository_cache_root(&self) -> PathBuf {
@@ -922,6 +1456,12 @@ impl CanonicalPluginManager {
             inner.state_error = Some(error);
         }
         self.prune_repository_cache_for(id);
+        self.sync_installed_versions();
+        self.audit(
+            "plugin_uninstalled",
+            Some(id),
+            "package removed; data preserved",
+        );
         if errors.is_empty() {
             Ok(())
         } else {
@@ -942,6 +1482,15 @@ impl CanonicalPluginManager {
         application
             .set_plugin_enabled(id, enabled)
             .map_err(|error| format!("保存插件启用状态失败: {error}"))?;
+        self.audit(
+            if enabled {
+                "plugin_enabled"
+            } else {
+                "plugin_disabled"
+            },
+            Some(id),
+            format!("enabled={enabled}"),
+        );
         if !enabled {
             self.stop_and_withdraw(application, id);
             if let Some(entry) = self.inner.borrow_mut().runtime.get_mut(id) {
@@ -974,6 +1523,7 @@ impl CanonicalPluginManager {
         if let Some(mut process) = process {
             let reason = process.stop();
             self.log(id, "info", format!("trusted process stopped: {reason}"));
+            self.audit("trusted_process_stopped", Some(id), &reason);
         }
         true
     }
@@ -1091,9 +1641,32 @@ impl CanonicalPluginManager {
             ));
         }
         let component_path = wasm_host::component_path(manifest, package_dir)?;
+        let (audit_path, plugin_id) = {
+            let inner = self.inner.borrow();
+            (inner.audit_path.clone(), id.to_string())
+        };
         let mut worker_created = false;
         let worker_error = {
             let mut inner = self.inner.borrow_mut();
+            let idle_ids: Vec<String> = inner
+                .runtime
+                .iter()
+                .filter(|(other_id, entry)| {
+                    other_id.as_str() != id
+                        && entry.pending.is_none()
+                        && entry
+                            .worker
+                            .as_ref()
+                            .is_some_and(|worker| worker.is_alive())
+                })
+                .map(|(other_id, _)| other_id.clone())
+                .collect();
+            let excess = idle_ids.len().saturating_sub(MAX_IDLE_WASM_WORKERS - 1);
+            for evict_id in idle_ids.into_iter().take(excess) {
+                if let Some(entry) = inner.runtime.get_mut(&evict_id) {
+                    entry.worker = None;
+                }
+            }
             let entry = inner
                 .runtime
                 .entry(id.to_string())
@@ -1122,6 +1695,7 @@ impl CanonicalPluginManager {
         };
         if worker_created {
             self.log(id, "info", "wasm worker process started");
+            self.audit("wasm_worker_started", Some(id), "worker process created");
         }
         if let Some(error) = worker_error {
             if cfg!(debug_assertions) {
@@ -1148,6 +1722,8 @@ impl CanonicalPluginManager {
             component_path,
             manifest: manifest.clone(),
             project_root,
+            plugin_id,
+            audit_path: Some(audit_path),
             cancel: cancel.clone(),
             reply: sender,
         };
@@ -1241,6 +1817,16 @@ impl CanonicalPluginManager {
         }
     }
 
+    pub fn wasm_worker_pid(&self, id: &str) -> Option<u32> {
+        let inner = self.inner.borrow();
+        inner
+            .runtime
+            .get(id)
+            .and_then(|entry| entry.worker.as_ref())
+            .filter(|worker| worker.is_alive())
+            .and_then(|worker| worker.pid())
+    }
+
     pub fn is_busy(&self, id: &str) -> bool {
         self.inner
             .borrow()
@@ -1266,6 +1852,7 @@ impl CanonicalPluginManager {
         };
         if cancelled {
             self.log(id, "info", "command cancellation requested");
+            self.audit("wasm_cancelled", Some(id), "cancellation requested");
         }
         cancelled
     }
@@ -1447,6 +2034,7 @@ impl CanonicalPluginManager {
                     }
                 }
                 self.log(id, "info", format!("trusted process running pid={pid}"));
+                self.audit("trusted_process_started", Some(id), format!("pid={pid}"));
                 Ok(())
             }
             Err(error) => {
@@ -1834,6 +2422,7 @@ impl CanonicalPluginManager {
             reason
         };
         self.log(id, "info", format!("trusted process exited: {reason}"));
+        self.audit("trusted_process_exited", Some(id), &reason);
     }
 
     fn mark_failed(&self, id: &str, error: String) {
@@ -1851,15 +2440,16 @@ impl CanonicalPluginManager {
     }
 
     fn log(&self, id: &str, level: &str, message: impl Into<String>) {
-        let logs = {
+        let (logs, logs_dir) = {
             let mut inner = self.inner.borrow_mut();
             let entry = inner
                 .runtime
                 .entry(id.to_string())
                 .or_insert_with(RuntimeEntry::new);
-            entry.logs.clone()
+            (entry.logs.clone(), inner.logs_dir.clone())
         };
         let message = message.into();
+        plugin_audit::append_plugin_log(&logs_dir.join(log_file_name(id)), level, &message);
         push_log_shared(
             &logs,
             PluginLogEntry {
@@ -1891,6 +2481,40 @@ impl CanonicalPluginManager {
         })
         .map_err(|error| format!("写入插件状态 {} 失败: {error}", path.display()))
     }
+}
+
+fn log_file_name(id: &str) -> String {
+    let sanitized: String = id
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!("{sanitized}.log")
+}
+
+fn directory_size(path: &Path) -> u64 {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if metadata.is_file() {
+        return metadata.len();
+    }
+    if !metadata.is_dir() {
+        return 0;
+    }
+    fs::read_dir(path)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| directory_size(&entry.path()))
+                .sum()
+        })
+        .unwrap_or(0)
 }
 
 fn load_repositories(path: &Path) -> Vec<String> {
@@ -1996,7 +2620,18 @@ fn refresh_repositories(
                     }
                 }
             }
-            Err(error) => errors.push(format!("{source}: {error}")),
+            Err(error) => {
+                let message = format!("{source}: {error}");
+                if let Some(parent) = cache_path.parent() {
+                    plugin_audit::append_audit(
+                        &parent.join(plugin_audit::AUDIT_LOG_FILE),
+                        "repository_check_failed",
+                        None,
+                        &message,
+                    );
+                }
+                errors.push(message);
+            }
         }
     }
     let updates: Vec<RepositoryUpdate> = best.into_values().collect();
@@ -2005,23 +2640,61 @@ fn refresh_repositories(
     updates
 }
 
-fn load_trusted_publishers(path: &Path) -> BTreeMap<String, String> {
+fn load_trusted_publishers(
+    path: &Path,
+) -> (BTreeMap<String, Vec<String>>, BTreeMap<String, Vec<String>>) {
+    let mut active = BTreeMap::new();
+    let mut revoked = BTreeMap::new();
     let Ok(text) = fs::read_to_string(path) else {
-        return BTreeMap::new();
+        return (active, revoked);
     };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return BTreeMap::new();
+        return (active, revoked);
     };
-    let Some(map) = value.get("publishers").and_then(|value| value.as_object()) else {
-        return BTreeMap::new();
-    };
-    map.iter()
-        .filter_map(|(publisher, key)| {
-            let key = key.as_str()?.trim();
-            keyide_plugin_signing::validate_public_key(key).ok()?;
-            Some((publisher.clone(), key.to_string()))
-        })
-        .collect()
+    if let Some(map) = value.get("publishers").and_then(|value| value.as_object()) {
+        for (publisher, entry) in map {
+            let mut keys = Vec::new();
+            match entry {
+                serde_json::Value::String(key) => {
+                    if keyide_plugin_signing::validate_public_key(key.trim()).is_ok() {
+                        keys.push(key.trim().to_string());
+                    }
+                }
+                serde_json::Value::Array(items) => {
+                    for item in items {
+                        if let Some(key) = item.as_str()
+                            && keyide_plugin_signing::validate_public_key(key.trim()).is_ok()
+                            && !keys.iter().any(|existing| existing == key.trim())
+                        {
+                            keys.push(key.trim().to_string());
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if !keys.is_empty() {
+                active.insert(publisher.clone(), keys);
+            }
+        }
+    }
+    if let Some(map) = value.get("revoked").and_then(|value| value.as_object()) {
+        for (publisher, entry) in map {
+            let keys = match entry {
+                serde_json::Value::String(key) => vec![key.trim().to_string()],
+                serde_json::Value::Array(items) => items
+                    .iter()
+                    .filter_map(|item| item.as_str().map(str::trim))
+                    .filter(|key| keyide_plugin_signing::validate_public_key(key).is_ok())
+                    .map(str::to_string)
+                    .collect(),
+                _ => Vec::new(),
+            };
+            if !keys.is_empty() {
+                revoked.insert(publisher.clone(), keys);
+            }
+        }
+    }
+    (active, revoked)
 }
 
 fn load_state(inner: &mut Inner) {

@@ -1013,6 +1013,7 @@ fn workspace_crate_dependency_layers_stay_one_way() {
         ("keyide-settings", &["keyide-base"]),
         ("keyide-plugin-api", &[]),
         ("keyide-plugin-signing", &["keyide-plugin-api"]),
+        ("keyide-plugin-migrate", &["keyide-plugin-api"]),
         ("keyide-plugin-sdk", &[]),
         (
             "keyide-platform",
@@ -1022,6 +1023,7 @@ fn workspace_crate_dependency_layers_stay_one_way() {
                 "keyide-settings",
                 "keyide-plugin-api",
                 "keyide-plugin-signing",
+                "keyide-plugin-migrate",
             ],
         ),
         ("keyide-ui-model", &["keyide-platform"]),
@@ -1066,6 +1068,7 @@ fn workspace_crate_dependency_layers_stay_one_way() {
             "keyide-settings" => root.join("foundation/settings"),
             "keyide-plugin-api" => root.join("foundation/plugin-api"),
             "keyide-plugin-signing" => root.join("foundation/plugin-signing"),
+            "keyide-plugin-migrate" => root.join("foundation/plugin-migrate"),
             "keyide-plugin-sdk" => root.join("foundation/plugin-sdk"),
             "keyide-platform" => root.join("platform"),
             "keyide-ui-model" => root.join("ui/model"),

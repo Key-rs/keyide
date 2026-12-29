@@ -7,8 +7,10 @@ pub mod canonical;
 pub mod client;
 pub mod contribution;
 pub mod extensions;
+mod legacy;
 pub mod manifest;
 pub mod plugin;
+pub(crate) mod plugin_audit;
 pub mod process;
 pub mod protocol;
 pub mod sandbox;
@@ -21,12 +23,20 @@ mod contract_tests;
 #[cfg(test)]
 mod tests;
 
-pub use canonical::repository::{FetchedRepositoryPackage, RepositoryClient};
+pub use canonical::repository::{
+    FetchedRepositoryPackage, RepositoryClient, RepositoryPackageSummary,
+};
 pub use canonical::{
     CanonicalPluginManager, CanonicalPluginStatus, CanonicalPluginSummary, DependencyDiagnostic,
-    InstallPlan, PluginLogEntry, RepositoryUpdate,
+    InstallPlan, OFFICIAL_MARKETPLACE_PUBLIC_KEY, OFFICIAL_MARKETPLACE_PUBLISHER,
+    OFFICIAL_MARKETPLACE_REPOSITORY_URL, PluginLogEntry, RepositoryUpdate,
+    default_repository_refresh_interval,
 };
 pub use client::{ExtensionHostClient, HostError, HostEvent, HostEventStream, HostFuture};
+pub use legacy::{
+    LEGACY_EXTENSION_HOST_DEPRECATION_DATE, LEGACY_EXTENSION_HOST_DYNAMIC_WARNING,
+    LegacyExtensionMigration, LegacyMigrationStatus,
+};
 pub use manifest::{
     ActivationRule, ActivationTrigger, DisabledRuntimePlugin, EXTENSION_HOST_API_VERSION,
     EXTENSION_HOST_API_VERSION_V2, EXTENSION_HOST_SCHEMA_VERSION, EXTENSION_HOST_SCHEMA_VERSION_V2,

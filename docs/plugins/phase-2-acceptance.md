@@ -62,6 +62,47 @@
   验证权限代理、fuel 限额、取消回收与重新拉起；canonical 远程仓库测试补充缓存清理与缓存版本断言。
 - **P2.3 验证（2026-12-30）**：`keyide-plugin-api` 18、`keyide-plugin-signing` 3、`keyide-plugin-sdk` 1、`keyide-plugin-cli` 12 passed；`keyide-platform` 定向 lib 测试 53 passed，新增 `wasm_worker_process` 集成测试 1 passed（真实 worker 子进程）；组合根定向 12 passed；`cargo fmt --all -- --check`、严格 Clippy（`-D warnings`，含 `keyide-plugin-worker` bin 与集成测试）与 `python tools/i18n_check.py`（overlay 239 keys）通过。Windows 打包脚本/NSIS 已加入 worker 文件，未在本轮重新执行 `makensis` 安装包构建。
 
+## 跟进优化（P2.3.1，2026-12-30）
+
+- **Wasm worker 收尾**：空闲超时（默认 60s，`KEYIDE_WASM_WORKER_IDLE_MS` 可调）自动回收子进程，最多保留 8 个空闲
+  worker；取消命令后工作线程快速返回，HTTP 父进程代理改为可取消等待（20ms 轮询）；worker 侧日志发送上限 512 条；
+  worker 被外部终止时通过 `try_wait` 检测并在下一条命令重新拉起。
+- **仓库缓存小修**：移除仓库修剪缓存更新/错误并递增版本；插件页管理面板打开即监听版本刷新；缓存错误显示；仓库包
+  缓存 128 MiB 上限与安装/升级/卸载清理；相似插件 id 前缀不误删。
+- **集成测试**：`platform/tests/wasm_worker_process.rs` 覆盖真实 worker 子进程权限代理、fuel、取消回收、外部
+  `taskkill` 终止后重新拉起、空闲超时回收、持久化日志/审计与权限拒绝审计。
+- **验证**：开发构建 worker 集成测试 1 passed（6.2s）；`cargo build --release -p keyide-platform --bin keyide-plugin-worker`
+  通过（release worker 生成于 `target/release/keyide-plugin-worker.exe`）；`package-windows.ps1` PowerShell 语法解析通过；
+  `makensis` 在本机不可用，未实际生成 NSIS 安装包。
+
+## 跟进优化（P3，2026-12-30）
+
+- **P3-1 周期更新与 UX**：`start_repository_scheduler` 启动后立即刷新并按间隔（默认 15 分钟，
+  `KEYIDE_PLUGIN_REFRESH_INTERVAL_SECS` 可配）周期检查；共享刷新互斥锁避免与手动检查重叠；全部仓库失败时
+  指数退避（上限 4×间隔）；`stop_repository_scheduler`/`Inner` drop 通过原子标志退出。插件详情列表显示
+  `Update X available` 更新徽标；插件页初始化即监听更新缓存版本自动刷新。
+- **P3-2 审计/持久化日志/存储清理**：`audit.log` 追加 JSONL 审计记录（4 MiB 轮转），覆盖安装/升级/卸载、启停、
+  发布者添加/轮换/吊销、仓库增删/检查失败、Wasm worker 启动/取消/权限拒绝、受信任进程启停、插件数据清理、存储清理、
+  旧清单迁移与官方市场添加；插件日志持久化到 `logs/<id>.log`（1 MiB 轮转）；插件详情提供清理数据/导出日志，
+  管理面板提供清理存储/导出审计日志；`cleanup_storage` 清理 `.staging-*`/`.backup-*`、孤儿 cache 与仓库缓存超限。
+- **P3-3 旧 Extension Host 收口**：弃用窗口至 **2027-06-30**；设置页「签名与仓库」列出 `config/plugins` 与
+  `config/extensions` 下旧清单及状态（待迁移/已生成迁移包/已安装规范插件/解析错误）并提供生成迁移包向导，
+  固定提示动态 JSON-RPC/UI API 无法自动迁移；转换实现移入共享 crate `foundation/plugin-migrate`
+  （`keyide-plugin-migrate`），CLI `migrate` 与平台向导共用。
+- **P3-4 发布者与官方市场**：受信任发布者文件升级为 schema v2（每个发布者多个活跃公钥 + 吊销列表，兼容 v1 读取）；
+  新增轮换（追加新公钥重叠）与吊销 API/UI；`RepositoryClient` 支持多公钥校验与仓库目录浏览；插件页可浏览仓库
+  目录并触发安装/升级。新建公开 GitHub 市场仓库
+  <https://github.com/Key-rs/keyide-plugin-marketplace>（签名 `index.json`/`index.json.sig` + 示例
+  `com.keyide.marketplace.todo-0.1.0.keyplugin` 及签名），固定信任根公钥随平台常量提供，插件页「添加官方市场」
+  可一键写入信任发布者与仓库 URL。私钥仅保存在本地 `.scratch/marketplace/keys/private.key`（未提交、未推送到仓库）。
+- **验证**：`keyide-plugin-api` 18、`keyide-plugin-signing` 3、`keyide-plugin-sdk` 1、`keyide-plugin-cli` 12 passed；
+  `keyide-platform` 定向 lib 测试 56 passed（canonical 16，含周期调度启动/停止、发布者轮换/吊销、官方市场、旧清单向导、
+  审计/清理）；`wasm_worker_process` 集成测试 1 passed；组合根定向 12 passed；`cargo fmt --all -- --check`、严格 Clippy
+  （`-D warnings`，含新 crate `keyide-plugin-migrate`）与 `python tools/i18n_check.py`（overlay 268 keys）通过；
+  `https://raw.githubusercontent.com/Key-rs/keyide-plugin-marketplace/main/index.json` 与示例包可公开读取。
+- 已知边界：旧 Extension Host 兼容链路在弃用窗口内保留，动态 JSON-RPC/UI API 仍需人工改写；本机无 `makensis`
+  未生成安装包；私钥需由维护者离线保存以发布后续市场版本。
+
 ## 已知边界
 
 - 已配置仓库在启动时后台检查一次并缓存更新摘要，手动检查/下载在后台线程执行；尚无定时周期刷新与市场 UI。

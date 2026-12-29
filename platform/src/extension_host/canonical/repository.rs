@@ -7,6 +7,7 @@ use std::time::Duration;
 use keyide_base::atomic_file::atomic_write;
 use keyide_plugin_api::{PluginManifest, PluginVersion};
 use keyide_plugin_signing::{PackageSignature, RepositoryEntry, RepositoryIndex};
+use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::RepositoryUpdate;
@@ -164,17 +165,32 @@ pub struct FetchedRepositoryPackage {
     pub expected_sha256: String,
 }
 
+/// 仓库中可安装插件的摘要（供市场浏览 UI 使用）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryPackageSummary {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub publisher: String,
+    pub package: String,
+}
+
 /// 可在后台线程使用的仓库客户端（不持有 `Application` 或 `Rc`）。
 #[derive(Clone, Debug)]
 pub struct RepositoryClient {
     verify_keys: Vec<String>,
-    publisher_keys: BTreeMap<String, String>,
+    publisher_keys: BTreeMap<String, Vec<String>>,
     cache_dir: PathBuf,
 }
 
 impl RepositoryClient {
-    pub fn new(publisher_keys: BTreeMap<String, String>, cache_dir: PathBuf) -> Self {
-        let verify_keys = publisher_keys.values().cloned().collect();
+    pub fn new(publisher_keys: BTreeMap<String, Vec<String>>, cache_dir: PathBuf) -> Self {
+        let verify_keys = publisher_keys
+            .values()
+            .flatten()
+            .cloned()
+            .collect::<Vec<_>>();
         Self {
             verify_keys,
             publisher_keys,
@@ -188,6 +204,30 @@ impl RepositoryClient {
             publisher_keys: BTreeMap::new(),
             cache_dir,
         }
+    }
+
+    /// 列出仓库索引中所有插件条目（按名称/版本排序，不下载包）。
+    pub fn list_packages(&self, source: &str) -> Result<Vec<RepositoryPackageSummary>, String> {
+        let loaded = load(source, &self.verify_keys)?;
+        let mut packages: Vec<RepositoryPackageSummary> = loaded
+            .index
+            .entries
+            .iter()
+            .map(|entry| RepositoryPackageSummary {
+                id: entry.id.clone(),
+                name: entry.name.clone(),
+                version: entry.version.clone(),
+                publisher: entry.publisher.clone(),
+                package: entry.package.clone(),
+            })
+            .collect();
+        packages.sort_by(|left, right| {
+            left.name
+                .cmp(&right.name)
+                .then_with(|| left.id.cmp(&right.id))
+                .then_with(|| right.version.cmp(&left.version))
+        });
+        Ok(packages)
     }
 
     pub fn check_updates(
@@ -229,17 +269,18 @@ impl RepositoryClient {
             .latest_for(plugin_id)?
             .cloned()
             .ok_or_else(|| format!("仓库索引中没有插件 {plugin_id}"))?;
-        let publisher_key = self
+        let publisher_keys = self
             .publisher_keys
             .get(&entry.publisher)
             .cloned()
             .or_else(|| {
                 if self.publisher_keys.is_empty() {
-                    self.verify_keys.first().cloned()
+                    Some(self.verify_keys.clone())
                 } else {
                     None
                 }
             })
+            .filter(|keys| !keys.is_empty())
             .ok_or_else(|| {
                 format!(
                     "仓库包发布者 `{}` 未受信任，请先添加其公钥",
@@ -247,7 +288,21 @@ impl RepositoryClient {
                 )
             })?;
         let bytes = loaded.read_package(&entry)?;
-        verify_entry_signature(&publisher_key, &entry, &bytes)?;
+        let mut last_error = None;
+        let mut verified = false;
+        for publisher_key in &publisher_keys {
+            match verify_entry_signature(publisher_key, &entry, &bytes) {
+                Ok(()) => {
+                    verified = true;
+                    break;
+                }
+                Err(error) => last_error = Some(error),
+            }
+        }
+        if !verified {
+            return Err(last_error
+                .unwrap_or_else(|| format!("仓库包发布者 `{}` 没有匹配的公钥", entry.publisher)));
+        }
         std::fs::create_dir_all(&self.cache_dir).map_err(|error| {
             format!(
                 "{}: cannot create repository cache: {error}",
