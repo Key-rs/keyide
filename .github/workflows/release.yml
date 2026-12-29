@@ -27,6 +27,17 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: Check out gpui-kit sibling dependency
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $gpuiKit = [System.IO.Path]::GetFullPath((Join-Path $env:GITHUB_WORKSPACE '..\..\gpui-kit'))
+          git init $gpuiKit
+          git -C $gpuiKit config core.autocrlf false
+          git -C $gpuiKit remote add origin https://github.com/Key-rs/gpui-kit.git
+          git -C $gpuiKit fetch --depth 1 origin d3147dbc67e3e910a6e5fff12b1ced7a7b2cd604
+          git -C $gpuiKit checkout --detach FETCH_HEAD
+
       - name: Install NSIS
         shell: pwsh
         run: |
