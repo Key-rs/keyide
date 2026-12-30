@@ -14,8 +14,12 @@ use keyide_platform::project_model::{
 };
 
 mod cargo;
+mod run_config;
+mod toolchain;
 
 pub use cargo::CargoSystem;
+pub use run_config::CARGO_CONFIGURATION_TYPE;
+pub use toolchain::available_toolchains;
 
 pub const RUST_LANGUAGE_ID: &str = "rust";
 pub const RUST_FACET_KIND: &str = "rust";
@@ -102,7 +106,8 @@ pub fn install(application: &Application) -> Result<(), String> {
                 CargoSystem::new(),
             )),
         )
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    run_config::register(application)
 }
 
 pub(crate) fn find_marker_dir(project_root: &Path, markers: &[&str]) -> Option<PathBuf> {

@@ -290,5 +290,6 @@
 - B4 单列（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 不纳入 8E。B4 阶段 1 已恢复 `language.mermaid`；MCP 两页按用户 2026-12-25 决定暂缓，不加入生产树（规格保留，见 `.scratch/specs/ai-mcp-server*.md`）。8E 真机复核见到 Mermaid 插件仍禁用；MCP 父子页已可见，但服务器开关关闭。未修改 IDEA 配置。
 - Rust 阶段 3 后半（包级测试）：在「目标」面板选择 Cargo workspace 包后运行 `cargo test -p <package>`；没有选择时不能从面板启动原生命令，构建面板展示输出和成功、失败或取消状态。此入口不替代工程自定义测试命令。
 - Rust 阶段 3 后半（单用例）：从「目标」选择 Cargo 包，再「发现用例」，按目标和完整名称选择并运行或调试一个用例。运行使用 Cargo 的标准测试环境；调试使用项目配置的原生 DAP 适配器，直接启动重建后的测试程序。当前覆盖本机 Rust libtest 单元/集成测试，不包含 doctest 或自定义 harness。
-- 下一具体动作：运行配置类型/参数与环境编辑、工具链/SDK 映射，并让目标选择与运行配置联动；随后补齐 Rust 编辑器与重构体验；其余按已登记差异继续选择（Grazi 多语言 / 提交消息 / 域级规则、原生文件选择器、SchemaStore 建议横幅等）；保持 SET-9 SchemaStore 后续差异与 Mermaid/8E 全量基线不回退。
+- Rust 阶段 3 后半（运行配置与工具链）：桌面「运行配置」编辑窗口（标题栏运行配置下拉「编辑配置…」/「编辑配置(M)…」）支持新建、编辑、删除和设为当前配置；程序型可编辑程序、参数（每行一个，保留空格）、环境变量（每行 `KEY=VALUE`）与工作目录；Cargo 型可从导入的 workspace 包/二进制目标列表选择，并以 `cargo.*` 配置属性持久化，参数作为程序参数追加在 `--` 之后。目标面板切换包时只跟随仍带 `keyide.auto` 的自动生成配置，用户创建、编辑或明确选择的配置不被覆盖。项目级 Rust 工具链保存到 `ImportOptions.env` 的 `RUSTUP_TOOLCHAIN`，由 `toolchain` 解析为同一 rustup 工具链的 cargo/rustc 路径和 SDK，导入、构建、测试和 Cargo 运行配置共用；`rust-toolchain.toml`/`rust-toolchain` 在没有显式选择时生效。
+- 下一具体动作：补齐 Rust 编辑器与重构体验；其余按已登记差异继续选择（Grazi 多语言 / 提交消息 / 域级规则、原生文件选择器、SchemaStore 建议横幅等）；保持 SET-9 SchemaStore 后续差异与 Mermaid/8E 全量基线不回退。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。

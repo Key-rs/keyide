@@ -13,6 +13,7 @@ use keyide_platform::tasks::{CancelToken, ProgressReporter};
 use serde::Deserialize;
 
 use super::{cargo_build_args, cargo_package_for_target, crate_manifest, last_lines};
+use crate::toolchain::{self, CargoToolchain};
 
 const EXACT_ARGS: [&str; 2] = ["--exact", "--include-ignored"];
 
@@ -65,7 +66,7 @@ pub(super) fn prepare(
             let mut args = cargo.args(Some(&case.suite))?;
             args.extend(["--".into(), case.name.clone()]);
             args.extend(EXACT_ARGS.map(str::to_owned));
-            (cargo.tool.to_owned(), args, &request.project_root)
+            (cargo.cargo.cargo.clone(), args, &request.project_root)
         }
         TestCaseLaunch::Debug => {
             let program = executable
@@ -94,7 +95,7 @@ pub(super) fn prepare(
 }
 
 struct CargoTest<'a> {
-    tool: &'a str,
+    cargo: CargoToolchain,
     request: &'a TestCaseRequest,
     manifest: PathBuf,
     package: &'a str,
@@ -103,7 +104,7 @@ struct CargoTest<'a> {
 }
 
 impl<'a> CargoTest<'a> {
-    fn new(tool: &'a str, request: &'a TestCaseRequest) -> Result<Self, BuildError> {
+    fn new(tool: &str, request: &'a TestCaseRequest) -> Result<Self, BuildError> {
         let manifest = crate_manifest(&request.project_root).ok_or(BuildError::NotApplicable)?;
         let package = cargo_package_for_target(Some(&request.target))?
             .ok_or_else(|| BuildError::Failed("请先选择要测试的 Cargo 包".into()))?;
@@ -114,12 +115,12 @@ impl<'a> CargoTest<'a> {
         let overrides = toml::from_str(&text).map_err(|error| {
             BuildError::Failed(format!("无法解析 {}：{error}", package_manifest.display()))
         })?;
-        let mut env = request.options.env.clone();
-        if !env.iter().any(|(key, _)| key == "CARGO_TERM_COLOR") {
-            env.push(("CARGO_TERM_COLOR".into(), "never".into()));
-        }
+        let manifest_dir = manifest.parent().unwrap_or(&request.project_root);
+        let cargo = toolchain::resolve(manifest_dir, &request.options.env, tool)
+            .map_err(BuildError::Failed)?;
+        let env = toolchain::merge_env(&cargo.env, [("CARGO_TERM_COLOR".into(), "never".into())]);
         Ok(Self {
-            tool,
+            cargo,
             request,
             manifest,
             package,
@@ -152,7 +153,13 @@ impl<'a> CargoTest<'a> {
     ) -> Result<BTreeMap<String, PathBuf>, BuildError> {
         let mut args = self.args(suite)?;
         args.extend(["--no-run".into(), "--message-format=json".into()]);
-        let output = self.capture(self.tool, args, &self.request.project_root, None, cancel)?;
+        let output = self.capture(
+            &self.cargo.cargo,
+            args,
+            &self.request.project_root,
+            None,
+            cancel,
+        )?;
         if !output.success() {
             let diagnostics = output
                 .stdout

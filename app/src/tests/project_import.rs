@@ -808,7 +808,14 @@ mod tests {
             "cargo:cargo_demo:cargo_demo"
         );
         assert_eq!(saved_configs.configurations[0].name, "cargo_demo");
-        assert_eq!(saved_configs.configurations[0].args[0], "run");
+        assert_eq!(
+            saved_configs.configurations[0].configuration_type(),
+            "cargo"
+        );
+        assert_eq!(
+            saved_configs.configurations[0].option("cargo.bin"),
+            Some("cargo_demo")
+        );
         assert_eq!(
             saved_configs.active.as_deref(),
             Some("cargo:cargo_demo:cargo_demo")
@@ -1274,6 +1281,291 @@ fn selected_package_fails() {
             assert!(window.try_find("targets-debug-test-case").is_none());
         })
         .unwrap();
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[gpui_kit::test]
+    fn run_configuration_editor_edits_cargo_and_program_configs_and_syncs_targets(
+        cx: &mut TestAppContext,
+    ) {
+        use keyide_ui::api::runtime::run::{
+            active_configuration_editor, active_configuration_editor_window,
+            open_configuration_editor,
+        };
+
+        let (base, root) = temp_project("run-config-editor");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[workspace]\nresolver = \"2\"\nmembers = [\"alpha\", \"beta\"]\n",
+        )
+        .unwrap();
+        for (package, bins, source) in [
+            (
+                "alpha",
+                &["alpha", "tool"][..],
+                "fn main() { println!(\"alpha\"); }\n",
+            ),
+            ("beta", &["beta"][..], "fn main() { println!(\"beta\"); }\n"),
+        ] {
+            for bin in bins {
+                let dir = root.join(package).join("src/bin");
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join(format!("{bin}.rs")), source).unwrap();
+            }
+            std::fs::write(
+                root.join(package).join("Cargo.toml"),
+                format!(
+                    "[package]\nname = \"{package}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
+                ),
+            )
+            .unwrap();
+        }
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, base.join("config"), &[]).unwrap();
+        });
+        let window_handle: gpui_kit::AnyWindowHandle = cx
+            .open_window(
+                gpui_kit::size(gpui_kit::px(1384.), gpui_kit::px(992.)),
+                |window, cx| {
+                    let frame = cx
+                        .new(|cx| keyide_ui::api::workbench::ide_frame::Workspace::new(window, cx));
+                    gpui_kit::base::Root::new(frame, window, cx)
+                },
+            )
+            .into();
+        let project = cx.update(|cx| {
+            crate::workspace_runtime::active_project(cx)
+                .unwrap()
+                .clone()
+        });
+        let import_entity =
+            cx.update(|cx| crate::workspace_session::import(cx).expect("import state"));
+        assert!(matches!(
+            wait_for_cargo_terminal_status(cx, &import_entity),
+            ImportStatus::Ready { system, .. } if system == "Cargo"
+        ));
+        let run_entity = cx.update(|cx| crate::workspace_session::run(cx).expect("run runtime"));
+        wait_for_run_configuration(cx, &run_entity);
+        let build_entity =
+            cx.update(|cx| crate::workspace_session::build(cx).expect("build runtime"));
+
+        let initial = project.run_manager().configurations();
+        assert_eq!(initial.configurations.len(), 3);
+        assert_eq!(initial.active.as_deref(), Some("cargo:alpha:alpha"),);
+        // Selecting a build target switches between automatic Cargo configurations.
+        cx.update(|cx| {
+            build_entity
+                .update(cx, |build, cx| {
+                    build.select_target(&project, Some("cargo:beta"), cx)
+                })
+                .unwrap();
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            project
+                .run_manager()
+                .active_configuration()
+                .map(|config| config.id),
+            Some("cargo:beta:beta".into())
+        );
+        // Explicit user selection clears the auto marker and is no longer overridden.
+        cx.update(|cx| {
+            run_entity
+                .update(cx, |run, cx| {
+                    run.activate_configuration(&project, "cargo:alpha:alpha", cx)
+                })
+                .unwrap();
+            build_entity
+                .update(cx, |build, cx| {
+                    build.select_target(&project, Some("cargo:beta"), cx)
+                })
+                .unwrap();
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            project
+                .run_manager()
+                .active_configuration()
+                .map(|config| config.id),
+            Some("cargo:alpha:alpha".into())
+        );
+
+        cx.update_window(window_handle, |_, window, cx| {
+            assert!(open_configuration_editor(window, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let editor_window = cx
+            .update(|cx| active_configuration_editor_window(cx))
+            .expect("run configuration editor window");
+        let toolchain = keyide_language_pack_rust::available_toolchains()
+            .into_iter()
+            .find(|name| !name.is_empty())
+            .unwrap_or_default();
+        cx.update_window(editor_window, |_, window, cx| {
+            let view = active_configuration_editor(cx).expect("editor view");
+            let name = view.read(cx).name_input();
+            let args = view.read(cx).args_input();
+            let env = view.read(cx).env_input();
+            let cwd = view.read(cx).cwd_input();
+            let toolchain_input = view.read(cx).toolchain_input();
+            name.update(cx, |input, cx| input.set_value("Alpha 调试", window, cx));
+            args.update(cx, |input, cx| {
+                input.set_value("hello world\n--flag value", window, cx)
+            });
+            env.update(cx, |input, cx| {
+                input.set_value("GREETING=hello world\nEMPTY=", window, cx)
+            });
+            cwd.update(cx, |input, cx| {
+                input.set_value(
+                    root.join("alpha").to_string_lossy().into_owned(),
+                    window,
+                    cx,
+                )
+            });
+            toolchain_input.update(cx, |input, cx| {
+                input.set_value(toolchain.clone(), window, cx)
+            });
+            window.render_frame(cx);
+            window.click("run-config-save", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let saved = project.run_manager().configurations();
+        let edited = saved
+            .find("cargo:alpha:alpha")
+            .expect("edited Cargo config");
+        assert_eq!(edited.name, "Alpha 调试");
+        assert_eq!(edited.type_id, "cargo");
+        assert_eq!(edited.args, vec!["hello world", "--flag value"]);
+        assert_eq!(
+            edited.env,
+            vec![
+                ("GREETING".to_string(), "hello world".to_string()),
+                ("EMPTY".to_string(), String::new())
+            ]
+        );
+        assert_eq!(
+            edited.working_directory.as_deref(),
+            Some(root.join("alpha").as_path())
+        );
+        assert!(!edited.options.contains_key("keyide.auto"));
+        if toolchain.is_empty() {
+            assert_eq!(edited.option("cargo.toolchain"), None);
+        } else {
+            assert_eq!(edited.option("cargo.toolchain"), Some(toolchain.as_str()));
+            let options = load_import_options(&project);
+            assert!(
+                options
+                    .env
+                    .contains(&("RUSTUP_TOOLCHAIN".to_string(), toolchain.clone()))
+            );
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                cx.run_until_parked();
+                let sdk = project.model().snapshot().sdk;
+                if sdk.as_ref().and_then(|sdk| sdk.version.as_deref()) == Some(toolchain.as_str()) {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "saving the toolchain must reimport the project SDK: {sdk:?}"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let reopened = Application::new(base.join("config"))
+                .open_folder(&root)
+                .expect("reopen project");
+            let reopened_config = reopened
+                .run_manager()
+                .configurations()
+                .find("cargo:alpha:alpha")
+                .cloned()
+                .expect("persisted Cargo config");
+            assert_eq!(reopened_config, *edited);
+        }
+
+        // Create a Program configuration from the editor and round-trip it.
+        cx.update_window(editor_window, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("run-config-new-program", cx);
+            window.render_frame(cx);
+            let view = active_configuration_editor(cx).expect("editor view");
+            let name = view.read(cx).name_input();
+            let program = view.read(cx).program_input();
+            let args = view.read(cx).args_input();
+            let env = view.read(cx).env_input();
+            name.update(cx, |input, cx| input.set_value("Echo 程序", window, cx));
+            program.update(cx, |input, cx| input.set_value("echo", window, cx));
+            args.update(cx, |input, cx| {
+                input.set_value("one two\nthree", window, cx)
+            });
+            env.update(cx, |input, cx| {
+                input.set_value("A=1\nB=two words", window, cx)
+            });
+            window.render_frame(cx);
+            window.click("run-config-save", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let saved = project.run_manager().configurations();
+        let program = saved
+            .configurations
+            .iter()
+            .find(|config| config.name == "Echo 程序")
+            .expect("created program config");
+        assert_eq!(program.type_id, "program");
+        assert_eq!(program.program, "echo");
+        assert_eq!(program.args, vec!["one two", "three"]);
+        assert_eq!(
+            program.env,
+            vec![
+                ("A".to_string(), "1".to_string()),
+                ("B".to_string(), "two words".to_string())
+            ]
+        );
+        assert_eq!(project.run_manager().reload().unwrap(), saved);
+
+        // Create a Cargo configuration for another binary in the workspace, activate and delete it.
+        cx.update_window(editor_window, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("run-config-new-cargo", cx);
+            window.render_frame(cx);
+            let view = active_configuration_editor(cx).expect("editor view");
+            let targets = view.read(cx).target_labels();
+            let index = targets
+                .iter()
+                .position(|label| label == "alpha / tool")
+                .expect("workspace should expose the second binary in alpha");
+            window.render_frame(cx);
+            window.click(("run-config-target", index), cx);
+            let name = view.read(cx).name_input();
+            name.update(cx, |input, cx| input.set_value("Alpha Tool", window, cx));
+            window.render_frame(cx);
+            window.click("run-config-save", cx);
+            window.click("run-config-activate", cx);
+            window.click("run-config-save", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let saved = project.run_manager().configurations();
+        let created = saved.find("cargo:run").expect("created Cargo config");
+        assert_eq!(created.name, "Alpha Tool");
+        assert_eq!(created.configuration_type(), "cargo");
+        assert_eq!(created.option("cargo.package"), Some("alpha"));
+        assert_eq!(created.option("cargo.bin"), Some("tool"));
+        assert!(!created.options.contains_key("keyide.auto"));
+        assert_eq!(saved.active.as_deref(), Some("cargo:run"));
+        cx.update_window(editor_window, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("run-config-delete", cx);
+            window.click("run-config-save", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let saved = project.run_manager().configurations();
+        assert!(saved.find("cargo:run").is_none());
+        assert!(saved.find("cargo:alpha:alpha").is_some());
         let _ = std::fs::remove_dir_all(base);
     }
 

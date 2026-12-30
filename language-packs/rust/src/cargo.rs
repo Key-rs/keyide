@@ -17,12 +17,13 @@ use keyide_platform::external_system::{
 };
 use keyide_platform::project_model::{
     ContentRoot, DependencyScope, Library, Module, ModuleKind, OrderEntry, ProjectModelSnapshot,
-    SourceRoot, SourceRootKind,
+    Sdk, SourceRoot, SourceRootKind,
 };
 use keyide_platform::tasks::{CancelToken, ProgressReporter};
 use serde::Deserialize;
 
 use crate::find_marker_dir;
+use crate::toolchain;
 
 mod test_cases;
 
@@ -82,6 +83,9 @@ impl CargoSystem {
             return Err(ImportError::Cancelled);
         }
         let manifest = crate_manifest(&request.project_root).ok_or(ImportError::NotApplicable)?;
+        let manifest_dir = manifest.parent().unwrap_or(&request.project_root);
+        let resolved = toolchain::resolve(manifest_dir, &request.options.env, &self.tool)
+            .map_err(ImportError::Failed)?;
         progress.set_stage("读取 Cargo 工程");
         progress.set_message("运行 cargo metadata");
         progress.set_progress(1, Some(3));
@@ -89,8 +93,14 @@ impl CargoSystem {
             return Err(ImportError::Cancelled);
         }
         let output = match &self.runner {
-            Some(runner) => runner(request, cancel, &self.tool)?,
-            None => run_metadata(&self.tool, &manifest, request, cancel)?,
+            Some(runner) => runner(request, cancel, &resolved.cargo)?,
+            None => run_metadata(
+                &resolved.cargo,
+                &manifest,
+                &resolved.env,
+                &request.project_root,
+                cancel,
+            )?,
         };
         if cancel.is_cancelled() {
             return Err(ImportError::Cancelled);
@@ -102,8 +112,13 @@ impl CargoSystem {
             .map_err(|error| {
                 ImportError::Failed(format!("解析 cargo metadata 输出失败: {error}"))
             })?;
-        let (result, suggestions) =
-            build_import_result(metadata, &request.project_root, &self.tool);
+        let (result, suggestions) = build_import_result(
+            metadata,
+            &request.project_root,
+            &resolved.cargo,
+            resolved.name.as_deref(),
+            Some(resolved.sdk()),
+        );
         if let Ok(mut cache) = self.suggestions.lock() {
             cache.insert(manifest, suggestions);
         }
@@ -169,13 +184,16 @@ impl ExternalProjectSystem for CargoSystem {
         if request.action == BuildAction::Test && package.is_none() {
             return Err(BuildError::Failed("请先选择要测试的 Cargo 包".to_string()));
         }
-        let mut env = request.options.env.clone();
-        if !env.iter().any(|(key, _)| key == "CARGO_TERM_COLOR") {
-            env.push(("CARGO_TERM_COLOR".to_string(), "never".to_string()));
-        }
+        let manifest_dir = manifest.parent().unwrap_or(&request.project_root);
+        let resolved = toolchain::resolve(manifest_dir, &request.options.env, &self.tool)
+            .map_err(BuildError::Failed)?;
+        let env = toolchain::merge_env(
+            &resolved.env,
+            [("CARGO_TERM_COLOR".to_string(), "never".to_string())],
+        );
         let command = |subcommand| {
             cargo_build_command(
-                &self.tool,
+                &resolved.cargo,
                 subcommand,
                 &manifest,
                 package,
@@ -274,7 +292,8 @@ fn cargo_script_filter(path: &Path) -> bool {
 fn run_metadata(
     tool: &str,
     manifest: &Path,
-    request: &ImportRequest,
+    base_env: &[(String, String)],
+    project_root: &Path,
     cancel: &CancelToken,
 ) -> Result<String, ImportError> {
     let args = vec![
@@ -285,16 +304,20 @@ fn run_metadata(
         "--manifest-path".to_string(),
         manifest.to_string_lossy().into_owned(),
     ];
-    let mut env: Vec<(String, String)> = request.options.env.clone();
-    if !env.iter().any(|(key, _)| key == "CARGO_TERM_COLOR") {
-        env.push(("CARGO_TERM_COLOR".to_string(), "never".to_string()));
-    }
+    let env = toolchain::merge_env(
+        base_env,
+        [("CARGO_TERM_COLOR".to_string(), "never".to_string())],
+    );
     let mut config = ProcessConfig::new(tool)
         .with_args(args)
         .with_env(env)
         .with_stdin(ProcessStdio::Null)
         .with_encoding(ProcessEncoding::Utf8);
-    if let Some(dir) = manifest.parent() {
+    if let Some(dir) = manifest
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .or(Some(project_root))
+    {
         config = config.with_working_directory(dir.to_path_buf());
     }
     let output = match ProcessService::new().run_capture(&config, cancel) {
@@ -375,6 +398,8 @@ fn build_import_result(
     metadata: CargoMetadata,
     project_root: &Path,
     tool: &str,
+    toolchain_name: Option<&str>,
+    sdk: Option<Sdk>,
 ) -> (ImportResult, Vec<RunConfiguration>) {
     let members: BTreeSet<&str> = metadata
         .workspace_members
@@ -496,7 +521,12 @@ fn build_import_result(
                 dependencies.push(entry);
             }
         }
-        run_configurations.extend(package_run_configurations(package, project_root, tool));
+        run_configurations.extend(package_run_configurations(
+            package,
+            project_root,
+            tool,
+            toolchain_name,
+        ));
         modules.push(
             Module::new(module_id, package.name.clone(), kind, vec![content_root])
                 .with_dependencies(dependencies),
@@ -511,7 +541,7 @@ fn build_import_result(
             ProjectModelSnapshot {
                 modules,
                 libraries,
-                sdk: None,
+                sdk,
             },
         )
         .with_warnings(warnings)
@@ -524,6 +554,7 @@ fn package_run_configurations(
     package: &CargoPackage,
     project_root: &Path,
     tool: &str,
+    toolchain_name: Option<&str>,
 ) -> Vec<RunConfiguration> {
     let bins: Vec<&CargoTarget> = package
         .targets
@@ -543,17 +574,19 @@ fn package_run_configurations(
                 package.name.clone()
             };
             let manifest_path = package.manifest_path.to_string_lossy().into_owned();
-            RunConfiguration::new(format!("cargo:{}:{bin}", package.name), name, tool)
-                .with_args([
-                    "run".to_string(),
-                    "--manifest-path".to_string(),
-                    manifest_path,
-                    "-p".to_string(),
-                    package.name.clone(),
-                    "--bin".to_string(),
-                    bin.to_string(),
-                ])
-                .with_working_directory(project_root.to_path_buf())
+            let mut configuration =
+                RunConfiguration::new(format!("cargo:{}:{bin}", package.name), name, tool)
+                    .with_type_id(crate::run_config::CARGO_CONFIGURATION_TYPE)
+                    .with_working_directory(project_root.to_path_buf())
+                    .with_option("keyide.auto", "true")
+                    .with_option("keyide.target", format!("cargo:{}", package.name))
+                    .with_option("cargo.manifest", manifest_path)
+                    .with_option("cargo.package", package.name.clone())
+                    .with_option("cargo.bin", bin);
+            if let Some(toolchain_name) = toolchain_name {
+                configuration = configuration.with_option("cargo.toolchain", toolchain_name);
+            }
+            configuration
         })
         .collect()
 }
@@ -602,7 +635,7 @@ mod tests {
             keyide_platform::serde_json::from_str(&workspace_metadata(&target))
                 .expect("metadata JSON");
         let (result, run_configurations) =
-            build_import_result(metadata, Path::new("/work"), "cargo");
+            build_import_result(metadata, Path::new("/work"), "cargo", None, None);
         assert_eq!(result.system_id, "cargo");
         assert_eq!(result.model.modules.len(), 2);
         let app = result.model.module("cargo:app").expect("app module");
@@ -628,11 +661,17 @@ mod tests {
         let config = &run_configurations[0];
         assert_eq!(config.id, "cargo:app:app");
         assert_eq!(config.name, "app");
+        assert_eq!(config.configuration_type(), "cargo");
         assert_eq!(config.program, "cargo");
-        assert_eq!(config.args[0], "run");
-        assert!(config.args.contains(&"-p".to_string()));
-        assert!(config.args.contains(&"app".to_string()));
-        assert!(config.args.contains(&"--bin".to_string()));
+        assert!(config.args.is_empty());
+        assert_eq!(config.option("cargo.package"), Some("app"));
+        assert_eq!(config.option("cargo.bin"), Some("app"));
+        assert_eq!(
+            config.option("cargo.manifest"),
+            Some("/work/app/Cargo.toml")
+        );
+        assert_eq!(config.option("keyide.target"), Some("cargo:app"));
+        assert_eq!(config.option("keyide.auto"), Some("true"));
         assert_eq!(
             config.working_directory.as_deref(),
             Some(Path::new("/work"))
@@ -678,7 +717,9 @@ mod tests {
         assert_eq!(suggested.len(), 1);
         assert_eq!(suggested[0].id, "cargo:demo:demo");
         assert_eq!(suggested[0].name, "demo");
-        assert_eq!(suggested[0].args[0], "run");
+        assert_eq!(suggested[0].configuration_type(), "cargo");
+        assert_eq!(suggested[0].option("cargo.package"), Some("demo"));
+        assert_eq!(suggested[0].option("cargo.bin"), Some("demo"));
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -724,8 +765,9 @@ mod tests {
         let suggested = system.suggested_run_configurations(&root);
         assert_eq!(suggested.len(), 1);
         assert_eq!(suggested[0].id, "cargo:demo:demo");
-        assert!(suggested[0].args.contains(&"run".to_string()));
-        assert!(suggested[0].args.contains(&"demo".to_string()));
+        assert_eq!(suggested[0].configuration_type(), "cargo");
+        assert_eq!(suggested[0].option("cargo.package"), Some("demo"));
+        assert_eq!(suggested[0].option("cargo.bin"), Some("demo"));
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -820,12 +862,13 @@ mod tests {
                 "target_directory": "/work/target"
             }))
             .expect("metadata JSON");
-        let (_, configs) = build_import_result(metadata, Path::new("/work"), "cargo");
+        let (_, configs) = build_import_result(metadata, Path::new("/work"), "cargo", None, None);
         assert_eq!(configs.len(), 2);
         assert_eq!(configs[0].id, "cargo:multi:one");
         assert_eq!(configs[0].name, "multi (one)");
-        assert!(configs[1].args.contains(&"--bin".to_string()));
-        assert!(configs[1].args.contains(&"two".to_string()));
+        assert_eq!(configs[0].option("cargo.bin"), Some("one"));
+        assert_eq!(configs[1].option("cargo.bin"), Some("two"));
+        assert_eq!(configs[1].option("cargo.package"), Some("multi"));
     }
 
     #[test]
@@ -950,6 +993,72 @@ mod tests {
             )),
             Err(BuildError::Failed(_))
         ));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn explicit_toolchain_maps_to_sdk_suggestions_and_build_command() {
+        let Some(toolchain) = crate::available_toolchains().into_iter().next() else {
+            return;
+        };
+        let base =
+            std::env::temp_dir().join(format!("keyide-cargo-toolchain-{}", std::process::id()));
+        let root = base.join("project");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+        std::fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
+        let metadata = keyide_platform::serde_json::json!({
+            "packages": [{
+                "id": "path+file:///demo#0.1.0",
+                "name": "demo",
+                "manifest_path": root.join("Cargo.toml").to_string_lossy(),
+                "targets": [{"name": "demo", "kind": ["bin"], "src_path": root.join("src/main.rs").to_string_lossy()}],
+                "dependencies": []
+            }],
+            "workspace_members": ["path+file:///demo#0.1.0"],
+            "target_directory": root.join("target").to_string_lossy()
+        })
+        .to_string();
+        let expected = metadata.clone();
+        let system = CargoSystem::with_runner(Arc::new(move |_, _, tool| {
+            assert!(
+                Path::new(tool).is_file(),
+                "import must use the resolved cargo: {tool}"
+            );
+            Ok(expected.clone())
+        }));
+        let mut options = ImportOptions::default();
+        options
+            .env
+            .push(("RUSTUP_TOOLCHAIN".to_string(), toolchain.clone()));
+        let result = system
+            .import(
+                &ImportRequest::new(root.clone(), options.clone()),
+                &CancelToken::new(),
+            )
+            .expect("import with selected toolchain");
+        let sdk = result.model.sdk.as_ref().expect("toolchain mapped to sdk");
+        assert_eq!(sdk.version.as_deref(), Some(toolchain.as_str()));
+        let suggested = system.suggested_run_configurations(&root);
+        assert_eq!(
+            suggested[0].option("cargo.toolchain"),
+            Some(toolchain.as_str())
+        );
+        let build = system
+            .build_command(&BuildRequest::new(
+                root.clone(),
+                options,
+                BuildAction::Build,
+                Some("cargo:demo".into()),
+            ))
+            .expect("build command");
+        assert!(Path::new(&build.program).is_file());
+        assert!(build.program != "cargo");
+        assert!(
+            build
+                .env
+                .contains(&("RUSTUP_TOOLCHAIN".to_string(), toolchain))
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 

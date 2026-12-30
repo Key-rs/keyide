@@ -3,6 +3,7 @@
 //! `RUN_CONFIGURATIONS_SETTING_KEY` 的 typed schema 也由平台提供，`RunManager` 与产品设置页
 //! 共用同一校验规则；`type_id` 标记配置由哪个 `ConfigurationType` 处理（缺省 `program`）。
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,8 @@ pub struct RunConfiguration {
     pub working_directory: Option<PathBuf>,
     #[serde(default)]
     pub env: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub options: BTreeMap<String, String>,
 }
 
 impl Default for RunConfiguration {
@@ -41,6 +44,7 @@ impl Default for RunConfiguration {
             args: Vec::new(),
             working_directory: None,
             env: Vec::new(),
+            options: BTreeMap::new(),
         }
     }
 }
@@ -55,6 +59,7 @@ impl RunConfiguration {
             args: Vec::new(),
             working_directory: None,
             env: Vec::new(),
+            options: BTreeMap::new(),
         }
     }
 
@@ -79,6 +84,15 @@ impl RunConfiguration {
     pub fn with_working_directory(mut self, dir: impl Into<PathBuf>) -> Self {
         self.working_directory = Some(dir.into());
         self
+    }
+
+    pub fn with_option(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.options.insert(key.into(), value.into());
+        self
+    }
+
+    pub fn option(&self, key: &str) -> Option<&str> {
+        self.options.get(key).map(String::as_str)
     }
 
     pub fn with_env(

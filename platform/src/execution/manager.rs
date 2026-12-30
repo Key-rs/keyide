@@ -175,6 +175,48 @@ impl RunManager {
         self.save(list)
     }
 
+    /// 用户明确选择配置：清除自动候选标记，后续构建目标切换不再覆盖该选择。
+    pub fn select_manually(&self, id: &str) -> Result<(), RunError> {
+        let mut list = self.configurations();
+        let Some(configuration) = list.find_mut(id) else {
+            return Err(RunError::Invalid(format!("未知运行配置 `{id}`")));
+        };
+        configuration.options.remove("keyide.auto");
+        list.set_active(id.to_string());
+        self.save(list)
+    }
+
+    /// 目标面板切换构建目标时，只跟随仍带自动标记的候选配置；
+    /// 用户创建、编辑或明确选择的配置保持不变。
+    pub fn follow_selected_target(&self, target: Option<&str>) -> Result<bool, RunError> {
+        let Some(target) = target else {
+            return Ok(false);
+        };
+        let mut list = self.configurations();
+        if let Some(active) = list.active_configuration() {
+            if active.option("keyide.auto") != Some("true") {
+                return Ok(false);
+            }
+            if active.option("keyide.target") == Some(target) {
+                return Ok(false);
+            }
+        }
+        let Some(next) = list
+            .configurations
+            .iter()
+            .find(|configuration| {
+                configuration.option("keyide.auto") == Some("true")
+                    && configuration.option("keyide.target") == Some(target)
+            })
+            .map(|configuration| configuration.id.clone())
+        else {
+            return Ok(false);
+        };
+        list.set_active(next);
+        self.save(list)?;
+        Ok(true)
+    }
+
     /// 按模板创建并持久化一个新配置；id 冲突时自动追加 `-2`、`-3`。
     pub fn create_from_template(&self, template_id: &str) -> Result<RunConfiguration, RunError> {
         let template = self

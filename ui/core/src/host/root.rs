@@ -1189,10 +1189,23 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             TitleBarDropdownKind::RunConfig => {
                 use crate::runtime::run::widget::{RunWidgetProcess, RunWidgetProcessKind};
 
+                let chinese = runtime.as_ref().is_some_and(|runtime| {
+                    runtime
+                        .read(cx)
+                        .application()
+                        .i18n()
+                        .locale()
+                        .starts_with("zh")
+                });
+                let text = |en, zh| if chinese { zh } else { en };
                 let empty = || {
                     vec![
                         TitleBarDropdownItem::new("run-config-empty", "没有运行配置")
                             .disabled(true),
+                        TitleBarDropdownItem::new(
+                            "edit",
+                            text("Edit Configurations…", "编辑配置…"),
+                        ),
                     ]
                 };
                 let Some(runtime) = runtime else {
@@ -1205,8 +1218,6 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                 if list.configurations.is_empty() && processes.is_empty() {
                     return empty();
                 }
-                let chinese = runtime.application().i18n().locale().starts_with("zh");
-                let text = |en, zh| if chinese { zh } else { en };
                 let primary = run.widget_primary_process();
                 let process_item = |process: &RunWidgetProcess| {
                     let (id, mode) = match process.kind {
@@ -1234,6 +1245,10 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                         .filter(|process| primary.is_none_or(|main| main.kind != process.kind))
                         .map(process_item),
                 );
+                items.push(TitleBarDropdownItem::new(
+                    "edit",
+                    text("Edit Configurations…", "编辑配置…"),
+                ));
                 items
             }
             TitleBarDropdownKind::Branch => {
@@ -1331,6 +1346,10 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             return;
         }
         if kind != TitleBarDropdownKind::RunConfig {
+            return;
+        }
+        if id == "edit" {
+            crate::runtime::run::open_configuration_editor(window, cx);
             return;
         }
         let Some(runtime) = Self::runtime(cx, frame.host_window_id()) else {
@@ -1646,6 +1665,9 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             }
             FrameAction::RunActive | FrameAction::DebugActive => {
                 Self::launch_from_frame(frame, session.as_ref(), action, false, window, cx);
+            }
+            FrameAction::EditRunConfigurations => {
+                crate::runtime::run::open_configuration_editor(window, cx);
             }
             FrameAction::StopRun => {
                 if let Some(session) = session {

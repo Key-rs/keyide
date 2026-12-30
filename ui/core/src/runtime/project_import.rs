@@ -519,7 +519,6 @@ impl ProjectImportState {
     }
 
     /// 用当前工程设置重新导入（新 generation，重新检测外部系统）。
-    #[allow(dead_code)]
     pub fn reimport(&mut self, project: &Project, cx: &mut Context<Self>) {
         self.import(project, false, cx);
     }

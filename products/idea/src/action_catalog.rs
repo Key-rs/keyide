@@ -16,12 +16,12 @@ use keyide_platform::ui::action::{
 use keyide_ui::api::actions::builtin::{
     BuildProjectAction, CheckForUpdatesAction, CleanProjectAction, CloseProjectAction,
     DebugActiveAction, DebugContinueAction, DebugStepInAction, DebugStepOutAction,
-    DebugStepOverAction, FindInPathAction, GotoAction, HighlightUsagesInFileAction,
-    OpenFolderAction, RebuildProjectAction, RenameSymbolAction, ReplaceInPathAction,
-    ResetToolWindowLayoutAction, RunActiveConfigAction, RunTestsAction, SaveAllAction,
-    SearchEverywhereAction, ShowLocalHistoryAction, ShowParameterInfoAction, ShowPluginsAction,
-    ShowSettingsAction, StopActiveRunAction, ToggleLineBreakpointAction, ToggleViewModeAction,
-    UndoWorkspaceEditAction,
+    DebugStepOverAction, EditRunConfigurationsAction, FindInPathAction, GotoAction,
+    HighlightUsagesInFileAction, OpenFolderAction, RebuildProjectAction, RenameSymbolAction,
+    ReplaceInPathAction, ResetToolWindowLayoutAction, RunActiveConfigAction, RunTestsAction,
+    SaveAllAction, SearchEverywhereAction, ShowLocalHistoryAction, ShowParameterInfoAction,
+    ShowPluginsAction, ShowSettingsAction, StopActiveRunAction, ToggleLineBreakpointAction,
+    ToggleViewModeAction, UndoWorkspaceEditAction,
 };
 pub use keyide_ui::api::actions::builtin::{MENU_ONLY, MENU_SEARCH};
 use keyide_ui::api::actions::kernel::{
@@ -105,6 +105,7 @@ fn live_action(entry_id: &str) -> Option<fn() -> Box<dyn keyide_ui::api::kit::Ac
         "CloseProject" => || Box::new(CloseProjectAction),
         "SaveAll" => || Box::new(SaveAllAction),
         "ShowSettings" => || Box::new(ShowSettingsAction),
+        "editRunConfigurations" => || Box::new(EditRunConfigurationsAction),
         "ShowPlugins" => || Box::new(ShowPluginsAction),
         "LocalHistory" => || Box::new(ShowLocalHistoryAction),
         "LocalHistory.ShowHistory"

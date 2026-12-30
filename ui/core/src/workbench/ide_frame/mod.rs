@@ -30,13 +30,13 @@ use crate::actions::ShowDiffAction;
 use crate::actions::builtin::{
     BuildProjectAction, CheckForUpdatesAction, CleanProjectAction, CloseProjectAction,
     DebugActiveAction, DebugContinueAction, DebugStepInAction, DebugStepOutAction,
-    DebugStepOverAction, FindInPathAction, FocusToolWindow, GotoAction, HideToolWindow,
-    HighlightUsagesInFileAction, OpenFolderAction, OpenTitleBarDropdown, OpenToolwindowMenu,
-    RebuildProjectAction, RenameSymbolAction, ReplaceInPathAction, ResetToolWindowLayoutAction,
-    RunActiveConfigAction, RunTestsAction, SaveAllAction, SearchEverywhereAction,
-    ShowLocalHistoryAction, ShowParameterInfoAction, ShowPluginsAction, ShowSettingsAction,
-    StopActiveRunAction, ToggleLineBreakpointAction, ToggleMainMenu, ToggleSettingsEntryMenuAction,
-    ToggleViewModeAction, UndoWorkspaceEditAction,
+    DebugStepOverAction, EditRunConfigurationsAction, FindInPathAction, FocusToolWindow,
+    GotoAction, HideToolWindow, HighlightUsagesInFileAction, OpenFolderAction,
+    OpenTitleBarDropdown, OpenToolwindowMenu, RebuildProjectAction, RenameSymbolAction,
+    ReplaceInPathAction, ResetToolWindowLayoutAction, RunActiveConfigAction, RunTestsAction,
+    SaveAllAction, SearchEverywhereAction, ShowLocalHistoryAction, ShowParameterInfoAction,
+    ShowPluginsAction, ShowSettingsAction, StopActiveRunAction, ToggleLineBreakpointAction,
+    ToggleMainMenu, ToggleSettingsEntryMenuAction, ToggleViewModeAction, UndoWorkspaceEditAction,
 };
 use crate::actions::carrier;
 use crate::actions::expanded_menu::ExpandedMenu;
@@ -133,6 +133,7 @@ pub enum FrameAction {
     CloseProject,
     SaveAll,
     RunActive,
+    EditRunConfigurations,
     StopRun,
     RunTests,
     Build,
@@ -1399,6 +1400,15 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.dispatch_host_action(FrameAction::RunActive, window, cx);
+    }
+
+    pub fn on_edit_run_configurations(
+        &mut self,
+        _: &EditRunConfigurationsAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::EditRunConfigurations, window, cx);
     }
 
     pub fn on_stop_run(

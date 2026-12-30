@@ -33,6 +33,10 @@ pub struct RunActiveConfigAction;
 
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
 #[action(namespace = run, no_json)]
+pub struct EditRunConfigurationsAction;
+
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = run, no_json)]
 pub struct StopActiveRunAction;
 
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]

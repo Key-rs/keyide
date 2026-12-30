@@ -15,7 +15,31 @@ use keyide_platform::settings::SettingsSubscription;
 use keyide_platform::tasks::{CancelToken, TaskGroup, TaskService};
 use keyide_platform::test_runner::TestRunSummary;
 
+pub(crate) mod editor;
 pub(crate) mod widget;
+pub use editor::RunConfigurationsView;
+
+pub fn active_configuration_editor(
+    cx: &gpui_kit::App,
+) -> Option<gpui_kit::Entity<RunConfigurationsView>> {
+    editor::active_view(cx)
+}
+
+pub fn active_configuration_editor_window(cx: &gpui_kit::App) -> Option<gpui_kit::AnyWindowHandle> {
+    editor::active_window(cx)
+}
+
+/// Adapter-owned configuration type/option names shared by the Cargo editor.
+pub const CARGO_CONFIGURATION_TYPE: &str = "cargo";
+pub const CARGO_OPTION_PACKAGE: &str = "cargo.package";
+pub const CARGO_OPTION_BIN: &str = "cargo.bin";
+pub const CARGO_OPTION_MANIFEST: &str = "cargo.manifest";
+pub const CARGO_OPTION_TOOLCHAIN: &str = "cargo.toolchain";
+
+/// Open the singleton run-configuration editor for the active project.
+pub fn open_configuration_editor(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) -> bool {
+    editor::open(window, cx)
+}
 
 use widget::{RunWidget, RunWidgetProcess, RunWidgetProcessKind};
 
@@ -209,7 +233,9 @@ impl RunRuntime {
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let manager = project.run_manager();
-        manager.set_active(id).map_err(|error| error.to_string())?;
+        manager
+            .select_manually(id)
+            .map_err(|error| error.to_string())?;
         self.configurations = manager.configurations();
         self.project = Some(project.clone());
         self.widget.selection_changed(&self.configurations, true);
@@ -344,13 +370,7 @@ impl RunRuntime {
         for line in &plan.before_run_output {
             self.console.push_line(line.stream, line.text.clone());
         }
-        self.launch_configuration(
-            &config.name,
-            &plan.configuration,
-            &plan.process,
-            Some(&config),
-            cx,
-        )
+        self.launch_configuration(&config.name, &plan.process, Some(&config), cx)
     }
 
     /// A discovered test is not a persistent RunManager configuration.
@@ -368,21 +388,20 @@ impl RunRuntime {
         }
         self.console.clear();
         let process = ProcessConfig::from_run_configuration(config);
-        self.launch_configuration(&config.name, config, &process, None, cx)
+        self.launch_configuration(&config.name, &process, None, cx)
     }
 
     fn launch_configuration(
         &mut self,
         name: &str,
-        effective: &RunConfiguration,
         process: &ProcessConfig,
         widget: Option<&RunConfiguration>,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        let command = if effective.args.is_empty() {
-            effective.program.clone()
+        let command = if process.args.is_empty() {
+            process.program.clone()
         } else {
-            format!("{} {}", effective.program, effective.args.join(" "))
+            format!("{} {}", process.program, process.args.join(" "))
         };
         self.console
             .push_line(OutputStream::System, format!("运行 {name}：{command}"));

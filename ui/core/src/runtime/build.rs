@@ -131,6 +131,14 @@ impl BuildRuntime {
             .map_err(|error| error.to_string())?;
         if previous.as_deref() != target {
             self.tests.clear();
+            if let Err(error) = project.run_manager().follow_selected_target(target) {
+                let logs = project.application().logs();
+                let _ = logs.warn_with_fields(
+                    "run.manager",
+                    "同步选中目标到自动运行配置失败",
+                    [("error", error.to_string())],
+                );
+            }
         }
         self.project = Some(project.clone());
         cx.notify();

@@ -19,6 +19,8 @@ mod runner;
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]
+mod target_sync_tests;
+#[cfg(test)]
 mod tests;
 
 pub use config::{

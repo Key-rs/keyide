@@ -1227,6 +1227,9 @@ impl keyide_ui::api::workbench::ide_frame::FrameHost for RootFrameHost {
                     session.debug().update(cx, |debug, cx| debug.step_out(cx));
                 }
             }
+            FrameAction::EditRunConfigurations => {
+                keyide_ui::api::runtime::run::open_configuration_editor(window, cx);
+            }
             FrameAction::ShowDiff => {
                 Self::reveal(frame, keyide_ui::api::panels::PanelName("diff"), window, cx);
             }

@@ -129,6 +129,11 @@ pub fn expand_configuration(config: &RunConfiguration, context: &MacroContext) -
         .iter()
         .map(|(key, value)| (key.clone(), expand_macros(value, context)))
         .collect();
+    expanded.options = config
+        .options
+        .iter()
+        .map(|(key, value)| (key.clone(), expand_macros(value, context)))
+        .collect();
     expanded
 }
 
