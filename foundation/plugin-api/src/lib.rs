@@ -7,6 +7,7 @@
 
 mod error;
 mod manifest;
+pub mod native_broker;
 mod package;
 mod permission;
 mod validate;

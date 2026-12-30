@@ -13,12 +13,17 @@ use keyide_platform::external_system::{
 };
 use keyide_platform::project_model::BuildTarget;
 
+mod test_cases;
+
+use test_cases::TargetTests;
+
 pub struct BuildRuntime {
     root: Option<PathBuf>,
     project: Option<Project>,
     service: Option<BuildService>,
     snapshot: BuildSnapshot,
     console: ConsoleBuffer,
+    tests: TargetTests,
     _events_task: Option<Task<()>>,
 }
 
@@ -30,6 +35,7 @@ impl BuildRuntime {
             service: None,
             snapshot: BuildSnapshot::default(),
             console: ConsoleBuffer::default(),
+            tests: TargetTests::default(),
             _events_task: None,
         }
     }
@@ -39,7 +45,6 @@ impl BuildRuntime {
         self.root.as_deref()
     }
 
-    #[allow(dead_code)]
     pub fn service(&self) -> Option<&BuildService> {
         self.service.as_ref()
     }
@@ -90,6 +95,7 @@ impl BuildRuntime {
         self._events_task = None;
         self.root = root;
         self.project = Some(project.clone());
+        self.tests = TargetTests::bind(project);
         self.snapshot = BuildSnapshot::default();
         self.console.clear();
         let service = project.build_service();
@@ -118,10 +124,14 @@ impl BuildRuntime {
         target: Option<&str>,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        let previous = project.model().selected_target();
         project
             .model()
             .set_selected_target(target.map(str::to_string))
             .map_err(|error| error.to_string())?;
+        if previous.as_deref() != target {
+            self.tests.clear();
+        }
         self.project = Some(project.clone());
         cx.notify();
         Ok(())
@@ -139,6 +149,9 @@ impl BuildRuntime {
         }
         if self.project.is_none() {
             self.open_project(project.root().map(Path::to_path_buf), project, cx);
+        }
+        if self.tests.is_busy() {
+            return Err("正在准备测试用例，请等待或取消".to_string());
         }
         let service = project.build_service();
         self.service = Some(service.clone());
@@ -158,8 +171,7 @@ impl BuildRuntime {
         }
     }
 
-    /// 请求取消进行中的构建。
-    #[allow(dead_code)]
+    /// 请求取消进行中的构建或测试。
     pub fn cancel(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(service) = self.service.clone() else {
             return false;
@@ -189,13 +201,13 @@ impl BuildRuntime {
     }
 
     fn apply_snapshot(&mut self, snapshot: BuildSnapshot, cx: &mut Context<Self>) {
-        let previous = self.snapshot.clone();
+        let previous = &self.snapshot;
+        let action_label = snapshot.action.map(BuildAction::label).unwrap_or("构建");
         let is_new_run = snapshot.status == BuildStatus::Running
             && (previous.generation != snapshot.generation
                 || previous.status != BuildStatus::Running);
         if is_new_run {
             self.console.clear();
-            let action_label = snapshot.action.map(BuildAction::label).unwrap_or("构建");
             let target = snapshot.target.as_deref().unwrap_or("全部目标");
             let header = match &snapshot.command {
                 Some(command) => format!("{action_label} {target}：{command}"),
@@ -208,19 +220,19 @@ impl BuildRuntime {
         if terminal_transition {
             match snapshot.status {
                 BuildStatus::Succeeded => {
-                    let label = snapshot.action.map(BuildAction::label).unwrap_or("构建");
                     self.console
-                        .push_line(OutputStream::System, format!("{label}完成"));
+                        .push_line(OutputStream::System, format!("{action_label}完成"));
                 }
                 BuildStatus::Failed => {
                     let message = snapshot
                         .error
                         .clone()
-                        .unwrap_or_else(|| "构建失败".to_string());
+                        .unwrap_or_else(|| format!("{action_label}失败"));
                     self.console.push_line(OutputStream::System, message);
                 }
                 BuildStatus::Cancelled => {
-                    self.console.push_line(OutputStream::System, "构建已取消");
+                    self.console
+                        .push_line(OutputStream::System, format!("{action_label}已取消"));
                 }
                 _ => {}
             }

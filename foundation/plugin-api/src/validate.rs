@@ -241,17 +241,16 @@ fn validate_runtime(manifest: &PluginManifest, out: &mut Vec<ContractViolation>)
         } => {
             validate_native_process(manifest, program, args, env, working_directory, true, out);
             for (index, permission) in manifest.permissions.iter().enumerate() {
-                if matches!(
-                    permission.name,
-                    PermissionName::Filesystem | PermissionName::Network | PermissionName::Secrets
-                ) {
+                if permission.name == PermissionName::Filesystem
+                    && permission
+                        .constraints
+                        .as_ref()
+                        .is_some_and(|constraints| constraints.write == Some(true))
+                {
                     push(
                         out,
                         &format!("permissions[{index}]"),
-                        format!(
-                            "sandboxed_process 当前默认拒绝 {}，不支持该权限声明",
-                            permission.name
-                        ),
+                        "sandboxed_process 仅支持只读 filesystem 权限（write 必须为 false 或省略）",
                     );
                 }
             }
@@ -300,6 +299,20 @@ fn validate_native_process(
                 out,
                 "runtime.env",
                 "环境变量名不能为空且不能包含 `=` 或 NUL",
+            );
+            break;
+        }
+        if require_relative_inside_package
+            && matches!(
+                key.as_str(),
+                crate::native_broker::REQUEST_HANDLE_ENV
+                    | crate::native_broker::RESPONSE_HANDLE_ENV
+            )
+        {
+            push(
+                out,
+                "runtime.env",
+                format!("环境变量 `{key}` 由宿主能力代理保留，不能在清单中覆盖"),
             );
             break;
         }

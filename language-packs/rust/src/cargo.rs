@@ -1,8 +1,8 @@
 //! Cargo External System 适配器：后台运行 `cargo metadata --no-deps`，
 //! 把 workspace 包/目标/源码根/依赖映射成平台中性的工程模型。
 //!
-//! 只负责导入模型；构建、运行、测试和调试在后续阶段接入。`KEYIDE_CARGO` 可覆盖
-//! `cargo` 可执行文件路径；测试、离线环境可以注入 metadata 运行器。
+//! 支持包级构建、运行建议和测试；标准 libtest 用例可以单独运行或调试。
+//! `KEYIDE_CARGO` 可覆盖 cargo 路径，也可以注入 metadata 运行器。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -12,8 +12,8 @@ use keyide_platform::execution::{
     ProcessConfig, ProcessEncoding, ProcessError, ProcessService, ProcessStdio, RunConfiguration,
 };
 use keyide_platform::external_system::{
-    BuildAction, BuildCommand, BuildError, BuildRequest, ExternalProjectSystem, ImportError,
-    ImportRequest, ImportResult,
+    BuildAction, BuildCommand, BuildError, BuildRequest, ExternalProjectSystem, ExternalTestCase,
+    ImportError, ImportRequest, ImportResult, TestCaseLaunch, TestCaseRequest,
 };
 use keyide_platform::project_model::{
     ContentRoot, DependencyScope, Library, Module, ModuleKind, OrderEntry, ProjectModelSnapshot,
@@ -23,6 +23,8 @@ use keyide_platform::tasks::{CancelToken, ProgressReporter};
 use serde::Deserialize;
 
 use crate::find_marker_dir;
+
+mod test_cases;
 
 pub type CargoMetadataRunner =
     Arc<dyn Fn(&ImportRequest, &CancelToken, &str) -> Result<String, ImportError> + Send + Sync>;
@@ -133,25 +135,48 @@ impl ExternalProjectSystem for CargoSystem {
         true
     }
 
+    fn supports_test(&self) -> bool {
+        true
+    }
+
+    fn supports_test_cases(&self) -> bool {
+        true
+    }
+
+    fn discover_test_cases(
+        &self,
+        request: &TestCaseRequest,
+        cancel: &CancelToken,
+        progress: &ProgressReporter,
+    ) -> Result<Vec<ExternalTestCase>, BuildError> {
+        test_cases::discover(&self.tool, request, cancel, progress)
+    }
+
+    fn prepare_test_case(
+        &self,
+        request: &TestCaseRequest,
+        case: &ExternalTestCase,
+        launch: TestCaseLaunch,
+        cancel: &CancelToken,
+        progress: &ProgressReporter,
+    ) -> Result<RunConfiguration, BuildError> {
+        test_cases::prepare(&self.tool, request, case, launch, cancel, progress)
+    }
+
     fn build_command(&self, request: &BuildRequest) -> Result<BuildCommand, BuildError> {
         let manifest = crate_manifest(&request.project_root).ok_or(BuildError::NotApplicable)?;
         let package = cargo_package_for_target(request.target.as_deref())?;
+        if request.action == BuildAction::Test && package.is_none() {
+            return Err(BuildError::Failed("请先选择要测试的 Cargo 包".to_string()));
+        }
         let mut env = request.options.env.clone();
         if !env.iter().any(|(key, _)| key == "CARGO_TERM_COLOR") {
             env.push(("CARGO_TERM_COLOR".to_string(), "never".to_string()));
         }
-        let build = cargo_build_command(
-            &self.tool,
-            "build",
-            &manifest,
-            package,
-            &env,
-            &request.project_root,
-        );
-        let clean = || {
+        let command = |subcommand| {
             cargo_build_command(
                 &self.tool,
-                "clean",
+                subcommand,
                 &manifest,
                 package,
                 &env,
@@ -159,9 +184,10 @@ impl ExternalProjectSystem for CargoSystem {
             )
         };
         match request.action {
-            BuildAction::Build => Ok(build),
-            BuildAction::Clean => Ok(clean()),
-            BuildAction::Rebuild => Ok(build.with_pre_command(clean())),
+            BuildAction::Build => Ok(command("build")),
+            BuildAction::Clean => Ok(command("clean")),
+            BuildAction::Rebuild => Ok(command("build").with_pre_command(command("clean"))),
+            BuildAction::Test => Ok(command("test")),
         }
     }
 
@@ -216,6 +242,13 @@ fn cargo_build_command(
     env: &[(String, String)],
     working_directory: &Path,
 ) -> BuildCommand {
+    BuildCommand::new(tool)
+        .with_args(cargo_build_args(subcommand, manifest, package))
+        .with_env(env.iter().cloned())
+        .with_working_directory(working_directory.to_path_buf())
+}
+
+fn cargo_build_args(subcommand: &str, manifest: &Path, package: Option<&str>) -> Vec<String> {
     let mut args = vec![
         subcommand.to_string(),
         "--manifest-path".to_string(),
@@ -225,10 +258,7 @@ fn cargo_build_command(
         args.push("-p".to_string());
         args.push(package.to_string());
     }
-    BuildCommand::new(tool)
-        .with_args(args)
-        .with_env(env.iter().cloned())
-        .with_working_directory(working_directory.to_path_buf())
+    args
 }
 
 fn cargo_script_filter(path: &Path) -> bool {
@@ -867,6 +897,30 @@ mod tests {
         assert_eq!(rebuild.pre_commands[0].args[0], "clean");
         assert!(rebuild.display_line().contains("clean"));
         assert!(rebuild.display_line().contains("&&"));
+
+        let test = system
+            .build_command(&BuildRequest::new(
+                root.clone(),
+                options.clone(),
+                BuildAction::Test,
+                Some("cargo:app".into()),
+            ))
+            .expect("test 命令");
+        assert_eq!(
+            test.args,
+            ["test", "--manifest-path", &manifest_arg, "-p", "app"]
+        );
+        assert_eq!(test.working_directory, build.working_directory);
+        assert_eq!(test.env, build.env);
+        assert!(matches!(
+            system.build_command(&BuildRequest::new(
+                root.clone(),
+                ImportOptions::default(),
+                BuildAction::Test,
+                None,
+            )),
+            Err(BuildError::Failed(message)) if message.contains("选择")
+        ));
 
         let workspace_build = system
             .build_command(&BuildRequest::new(

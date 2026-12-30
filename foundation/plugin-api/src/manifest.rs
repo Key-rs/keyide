@@ -60,7 +60,8 @@ pub enum PluginRuntime {
         )]
         working_directory: Option<String>,
     },
-    /// 沙箱原生进程（Phase 5）：Windows AppContainer 无能力启动，默认拒绝文件系统/网络/子进程。
+    /// 沙箱原生进程（Phase 5–6）：Windows AppContainer 零能力启动；直接文件/网络/子进程被拒绝，
+    /// 已授权的只读工作区文件、HTTPS GET 与 secrets 经宿主 native broker 代理。
     SandboxedProcess {
         program: String,
         #[serde(default)]

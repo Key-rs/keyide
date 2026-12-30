@@ -18,6 +18,7 @@
 - [wasm-analyzer.json](examples/wasm-analyzer.json)：Wasm 组件 + 权限约束
 - [trusted-process.json](examples/trusted-process.json)：受信任进程
 - [sandboxed-process.json](examples/sandboxed-process.json)：Windows AppContainer 沙箱进程
+- [sandboxed-process-capabilities.json](examples/sandboxed-process-capabilities.json)：沙箱进程的只读文件/HTTPS/secrets 宿主代理示例
 
 ## 顶层字段
 
@@ -82,11 +83,13 @@
 
 - `program` **必须**是包内 `./`（或 `.\`）相对路径；禁止 PATH 裸命令名、绝对路径、盘符和 `..`。
 - `args`、`env`、`workingDirectory` 字段语义与 `trusted_process` 相同；`workingDirectory` 是包内相对路径。
-- 运行在 Windows AppContainer 零能力沙箱中：无网络、包目录只读/执行、包外文件默认拒绝、Job Object 禁止子进程；
+- 运行在 Windows AppContainer 零能力沙箱中：包目录只读/执行、无网络、包外文件默认拒绝、Job Object 禁止子进程；
   非 Windows 平台在实现对应沙箱前明确拒绝启动。详见 [adr-002-trusted-process-sandbox.md](adr-002-trusted-process-sandbox.md) 与
   [security-model.md](security-model.md)。
-- 必须声明与 `program`（以及声明的 `args`）精确匹配的 `process` 权限；不能声明 `filesystem`、`network` 或
-  `secrets` 权限（当前默认拒绝且无能力代理）。
+- 必须声明与 `program`（以及声明的 `args`）精确匹配的 `process` 权限；可声明只读 `filesystem`（`write: true`
+  会被拒绝）、`network` 与 `secrets`，这些能力只通过宿主 native broker 代理提供，直接系统访问仍被沙箱拒绝。
+  协议见 [native-broker-v1.md](native-broker-v1.md)。
+- `runtime.env` 不能覆盖宿主保留的 `KEYIDE_SANDBOX_BROKER_V1_REQUEST` / `KEYIDE_SANDBOX_BROKER_V1_RESPONSE`。
 - 必须至少声明一条激活规则。Windows 上建议静态链接 MSVC CRT 或在包内携带运行库 DLL。
 
 ## 权限 `permissions`
@@ -132,8 +135,8 @@
 - `secrets`
   - `keys` 非空、无重复；每项长度 1–128，仅允许 ASCII 字母、数字、`.`、`_`、`-`。
   - 宿主通过凭据库按 `keyide.plugin.secret.<plugin-id>` service 与键名存取，值上限 16 KiB，读写/删除写入审计日志。
-- `sandboxed_process` 清单不接受 `filesystem`、`network`、`secrets` 权限声明；仅可声明 `commands`、`settings`、
-  `language`、`debug_adapter` 与匹配的 `process` 权限。
+- `sandboxed_process` 可声明 `commands`、`settings`、`language`、`debug_adapter`、匹配的 `process`，以及只读
+  `filesystem`（`write` 必须为 `false` 或省略）、`network` 与 `secrets`；直接文件写入、HTTP 与任意子进程仍被拒绝。
 - `commands` / `language` 的 `ids` 如声明必须非空、无重复，且只允许对应类型的 id。
 - `settings` / `debug_adapter` 不需要也不能带约束。
 
@@ -145,6 +148,7 @@
 - 声明 `debugAdapters` 贡献 → 必须声明 `debug_adapter` 权限。
 - 语言 `server` 或调试适配器的 `command` 由宿主启动 → 必须存在匹配 `program`（以及如声明的 `args`）的 `process` 权限。
 - `sandboxed_process` 的运行程序同样需要匹配 `process` 权限；`program` 使用 `.\` 时权限约束也需使用相同写法。
+- `sandboxed_process` 的 `filesystem` 仅支持工作区只读，`network` 运行时仅允许 HTTPS GET，`secrets` 经宿主凭据库按白名单键操作；详见 [native-broker-v1.md](native-broker-v1.md)。
 
 ## 依赖 `dependencies`
 

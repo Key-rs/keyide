@@ -183,6 +183,15 @@ fn build_command_maps_actions_targets_and_env_to_cmake_build_args() {
         "clean 固定清理整个构建目录"
     );
     assert!(system.supports_build());
+    assert!(matches!(
+        system.build_command(&BuildRequest::new(
+            root,
+            ImportOptions::default(),
+            BuildAction::Test,
+            Some("demo_app".into()),
+        )),
+        Err(keyide_platform::external_system::BuildError::NotSupported)
+    ));
 }
 
 #[test]

@@ -2,18 +2,22 @@
 //! `keyide_ui::panels::TargetsPanelService` 中性 DTO，供 CMake 插件目标面板消费。
 
 use crate::panels::{
-    PanelDataSignal, TargetRowView, TargetsPanelService, TargetsPanelSnapshot,
+    PanelDataSignal, PanelName, TargetRowView, TargetsPanelService, TargetsPanelSnapshot,
     register_panel_service,
 };
-use gpui_kit::{App, AppContext as _, Entity};
+use crate::workbench::ide_frame::Workspace;
+use gpui_kit::{App, AppContext as _, Entity, Window};
 use keyide_platform::external_system::{
-    BuildAction, BuildStatus, SyncDiagnostic, SyncDiagnosticSeverity,
+    BuildAction, BuildStatus, SyncDiagnostic, SyncDiagnosticSeverity, TestCaseLaunch,
 };
 
 use crate::runtime::build::BuildRuntime;
 use crate::runtime::project_import::{ImportStatus, ProjectImportState};
+use crate::runtime::workspace::WorkspaceSession;
 
-pub fn install(cx: &mut App, import: Entity<ProjectImportState>, build: Entity<BuildRuntime>) {
+pub fn install(cx: &mut App, session: &WorkspaceSession) {
+    let build = session.build();
+    let import = session.import();
     let signal = cx.new(|cx| {
         let mut signal = PanelDataSignal::new();
         let import_subscription = cx.observe(&import, |signal: &mut PanelDataSignal, _, cx| {
@@ -29,6 +33,9 @@ pub fn install(cx: &mut App, import: Entity<ProjectImportState>, build: Entity<B
     let import_for_snapshot = import.clone();
     let build_for_snapshot = build.clone();
     let build_for_select = build.clone();
+    let build_for_cases = build.clone();
+    let run = session.run();
+    let debug = session.debug();
     register_panel_service(
         cx,
         TargetsPanelService::new(
@@ -47,9 +54,78 @@ pub fn install(cx: &mut App, import: Entity<ProjectImportState>, build: Entity<B
                     let _ = runtime.select_target(&project, next, cx);
                 });
             },
+            move |window, cx| {
+                let result = build.update(cx, |runtime, cx| {
+                    let Some(project) = runtime.project().cloned() else {
+                        return Ok(());
+                    };
+                    runtime.run_action(&project, BuildAction::Test, cx)
+                });
+                if let Err(error) = result {
+                    crate::notifications::warning(
+                        window,
+                        cx,
+                        keyide_platform::notifications::BUILD_GROUP,
+                        error,
+                    );
+                } else {
+                    reveal(PanelName("build"), window, cx);
+                }
+            },
+            move |action, window, cx| {
+                let selected = build_for_cases.read(cx).selected_target();
+                let target_root = selected
+                    .and_then(|id| import.read(cx).model().module(&id))
+                    .and_then(|module| module.content_roots.first())
+                    .map(|root| root.path.clone());
+                let handle = window.window_handle();
+                let run = run.clone();
+                let debug = debug.clone();
+                let result = build_for_cases.update(cx, |build, cx| {
+                    build.target_test_action(
+                        action,
+                        target_root,
+                        move |mode, config, cx| {
+                            let (panel, result) = match mode {
+                                TestCaseLaunch::Run => (
+                                    PanelName("run"),
+                                    run.update(cx, |run, cx| run.start_test_case(config, cx)),
+                                ),
+                                TestCaseLaunch::Debug => (
+                                    PanelName("debug"),
+                                    debug.update(cx, |debug, cx| debug.start_debug(config, cx)),
+                                ),
+                            };
+                            // A missing debugger is diagnosed by the normal Debug runtime and console.
+                            let _ = handle.update(cx, |_, window, cx| reveal(panel, window, cx));
+                            result
+                        },
+                        cx,
+                    )
+                });
+                if let Err(error) = result {
+                    crate::notifications::warning(
+                        window,
+                        cx,
+                        keyide_platform::notifications::TEST_GROUP,
+                        error,
+                    );
+                }
+            },
             signal,
         ),
     );
+}
+
+fn reveal(panel: PanelName, window: &mut Window, cx: &mut App) {
+    let Some(frame) = window
+        .root::<gpui_kit::base::Root>()
+        .flatten()
+        .and_then(|root| root.read(cx).view().clone().downcast::<Workspace>().ok())
+    else {
+        return;
+    };
+    frame.update(cx, |frame, cx| frame.reveal_tool_window(panel, window, cx));
 }
 
 fn plain_row(label: impl Into<String>, detail: Option<String>) -> TargetRowView {
@@ -87,7 +163,7 @@ fn snapshot(
     match state.status() {
         ImportStatus::Idle => TargetsPanelSnapshot {
             notice: Some("当前工程没有可导入的外部构建系统".to_string()),
-            rows: Vec::new(),
+            ..Default::default()
         },
         ImportStatus::Running { system } => {
             let progress = state.progress();
@@ -99,6 +175,7 @@ fn snapshot(
             TargetsPanelSnapshot {
                 notice: Some(format!("正在导入 {system} 工程…")),
                 rows,
+                ..Default::default()
             }
         }
         ImportStatus::Failed { system, message } => {
@@ -114,6 +191,7 @@ fn snapshot(
             TargetsPanelSnapshot {
                 notice: Some(notice),
                 rows,
+                ..Default::default()
             }
         }
         ImportStatus::Cancelled { system, message } => {
@@ -129,6 +207,7 @@ fn snapshot(
             TargetsPanelSnapshot {
                 notice: Some(notice),
                 rows,
+                ..Default::default()
             }
         }
         ImportStatus::Ready { system, .. } => {
@@ -184,7 +263,25 @@ fn snapshot(
             if state.model().modules.is_empty() {
                 rows.push(plain_row("未解析到构建目标", None));
             }
-            TargetsPanelSnapshot { notice: None, rows }
+            let runtime = build.read(cx);
+            let service = runtime.service();
+            let system = selected_target
+                .as_ref()
+                .and_then(|_| service?.selected_test_system());
+            let test_cases = system
+                .as_ref()
+                .filter(|system| system.supports_test_cases())
+                .zip(selected_target.as_deref())
+                .map(|(_, target)| runtime.target_test_snapshot(target));
+            let can_run_tests = system.is_some_and(|system| system.supports_test())
+                && service.is_some_and(|service| !service.is_running())
+                && test_cases.as_ref().is_none_or(|tests| !tests.busy);
+            TargetsPanelSnapshot {
+                notice: None,
+                rows,
+                can_run_tests,
+                test_cases,
+            }
         }
     }
 }

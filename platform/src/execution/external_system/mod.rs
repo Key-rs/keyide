@@ -6,6 +6,7 @@
 mod build;
 mod build_script_watch;
 mod service;
+mod test_cases;
 
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,7 @@ pub use build::{
     BuildRequest, BuildService, BuildSnapshot, BuildStartError, BuildStatus,
 };
 pub use build_script_watch::BuildScriptWatch;
+pub use test_cases::{ExternalTestCase, TestCaseLaunch, TestCaseRequest};
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -265,6 +267,37 @@ pub trait ExternalProjectSystem: Send + Sync {
     /// 该构建系统是否支持 Build/Rebuild/Clean 动作（缺省不支持）。
     fn supports_build(&self) -> bool {
         false
+    }
+
+    /// 是否支持对选定目标运行测试。
+    fn supports_test(&self) -> bool {
+        false
+    }
+
+    fn supports_test_cases(&self) -> bool {
+        false
+    }
+
+    /// Discover cases only in the requested target. Called by a cancellable background task.
+    fn discover_test_cases(
+        &self,
+        _request: &TestCaseRequest,
+        _cancel: &CancelToken,
+        _progress: &ProgressReporter,
+    ) -> Result<Vec<ExternalTestCase>, BuildError> {
+        Err(BuildError::NotSupported)
+    }
+
+    /// Resolve a named case against current build artifacts before running or debugging it.
+    fn prepare_test_case(
+        &self,
+        _request: &TestCaseRequest,
+        _case: &ExternalTestCase,
+        _launch: TestCaseLaunch,
+        _cancel: &CancelToken,
+        _progress: &ProgressReporter,
+    ) -> Result<RunConfiguration, BuildError> {
+        Err(BuildError::NotSupported)
     }
 
     /// 把中性构建请求翻译成外部工具命令；平台 `BuildService` 负责执行/取消/进度。

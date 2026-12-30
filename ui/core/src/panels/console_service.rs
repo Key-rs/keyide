@@ -59,11 +59,13 @@ fn install_run(cx: &mut App, run: Entity<RunRuntime>) {
                 ConsolePanelSnapshot {
                     status,
                     running,
+                    can_cancel: runtime.can_stop(),
                     lines: runtime.console().lines().iter().cloned().collect(),
                 }
             },
             signal,
-        ),
+        )
+        .with_cancel(move |cx| run.update(cx, |runtime, cx| runtime.stop(cx))),
     );
 }
 
@@ -109,10 +111,14 @@ fn install_build(cx: &mut App, build: Entity<BuildRuntime>) {
                 ConsolePanelSnapshot {
                     status,
                     running,
+                    can_cancel: snapshot.status == BuildStatus::Running,
                     lines: runtime.console().lines().iter().cloned().collect(),
                 }
             },
             signal,
-        ),
+        )
+        .with_cancel(move |cx| {
+            build.update(cx, |runtime, cx| runtime.cancel(cx));
+        }),
     );
 }

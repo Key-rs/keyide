@@ -168,6 +168,27 @@
 - **P5 已知边界**：`sandboxed_process` 当前不提供文件系统/网络/凭据能力代理（清单拒绝对应权限）；Linux/macOS
   沙箱实现留待后续 ADR；AppContainer profile 隔离存储由 Windows 管理；本机无 `makensis`，未生成 NSIS 安装包。
 
+## Phase 6（2026-12-30）
+
+- **P6-1 契约与文档**：`sandboxed_process` 允许声明只读 `filesystem`（`write: true` 校验拒绝）、`network` 与
+  `secrets`，仍要求匹配 `process` 权限；新增 `keyide_plugin_api::native_broker` v1（长度前缀 JSON、请求/响应/
+  错误码与帧上限）。新增示例 `docs/plugins/examples/sandboxed-process-capabilities.json` 与协议文档
+  `docs/plugins/native-broker-v1.md`，同步更新 ADR、清单规范、安全模型与插件页沙箱提示。
+- **P6-2 宿主能力代理**：`platform/src/extension_host/canonical/sandbox_broker.rs` 复用 `DirectHostBridge` 的
+  权限实现，为 `sandboxed_process` 启用 `sandbox_*` 审计前缀、HTTPS-only 网络与错误码映射；`sandboxed.rs` 在
+  最小 `HANDLE_LIST` 中增加两条继承匿名管道（请求/响应句柄经环境变量提供），代理线程随进程停止/退出/禁用/
+  卸载/升级回收；`canonical/mod.rs` 传递可信项目根、项目根变化时重启沙箱进程，并新增
+  `stop_sandboxed_processes_for_root`；UI 工作区信任撤销时调用该清理入口。成功读取/HTTPS 请求与 secrets 操作
+  写入审计，拒绝与协议错误同样记录且不写明文。
+- **P6-3 验证**：`keyide-plugin-api` 21 passed；`keyide-plugin-cli` 13 passed；`keyide-platform`
+  `extension_host::` 76 passed + 真实 Windows 集成 `sandboxed_process` 3 passed（P5 默认拒绝、P6 工作区只读/
+  HTTPS 策略/secrets/审计、根撤销回收代理）；组合根 `sandboxed_process_consent_shows_sandbox_info_before_install`
+  1 passed；`cargo fmt --all -- --check`、严格 Clippy（`-D warnings`，受影响 crate all-targets）、
+  `python tools/i18n_check.py`（overlay 285 keys）与 `python tools/settings_placeholder_scan.py`
+  （0 unreviewed / 4 reviewed）通过。未重跑全 workspace 测试；P4/P5 记录的既有失败仍在改动外模块。
+- **P6 已知边界**：`sandboxed_process` 仍不支持 `filesystem.write = true`、HTTP/重定向或未授权主机、直接子进程
+  与其他能力；Linux/macOS 原生沙箱实现留待后续 ADR；本机无 `makensis`，未生成 NSIS 安装包。
+
 ## 已知边界
 
 - 已配置仓库在启动时后台检查一次并缓存更新摘要，手动检查/下载在后台线程执行；尚无定时周期刷新与市场 UI。

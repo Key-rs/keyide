@@ -16,7 +16,7 @@ pub(crate) fn install_services(
     project: &keyide_platform::application::Project,
 ) {
     session.install_panel_services(cx);
-    keyide_ui::api::panels::targets_service::install(cx, session.import(), session.build());
+    keyide_ui::api::panels::targets_service::install(cx, session);
     keyide_ui::api::panels::console_service::install(cx, session.run(), session.build());
     keyide_ui::api::panels::editor_services::install(cx, session.editor());
     keyide_ui::api::panels::debug_service::install(cx, session.debug(), session.editor());

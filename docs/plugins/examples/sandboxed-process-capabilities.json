@@ -1,0 +1,51 @@
+{
+  "manifestVersion": 1,
+  "id": "com.example.sandboxbroker",
+  "name": "Sandbox Broker Demo",
+  "version": "1.0.0",
+  "publisher": "Example",
+  "apiVersion": 1,
+  "runtime": {
+    "type": "sandboxed_process",
+    "program": "./host.exe",
+    "args": ["--stdio"]
+  },
+  "permissions": [
+    "commands",
+    {
+      "name": "process",
+      "constraints": {
+        "program": "./host.exe",
+        "args": ["--stdio"]
+      }
+    },
+    {
+      "name": "filesystem",
+      "constraints": {
+        "roots": ["workspace:src"],
+        "read": true
+      }
+    },
+    {
+      "name": "network",
+      "constraints": {
+        "hosts": ["api.example.com"]
+      }
+    },
+    {
+      "name": "secrets",
+      "constraints": {
+        "keys": ["api-token"]
+      }
+    }
+  ],
+  "activation": ["onCommand:sandbox.broker"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "sandbox.broker",
+        "title": "Run Sandbox Broker Demo"
+      }
+    ]
+  }
+}

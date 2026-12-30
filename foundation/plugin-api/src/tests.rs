@@ -5,6 +5,8 @@ const DECLARATIVE: &str = include_str!("../../../docs/plugins/examples/declarati
 const WASM: &str = include_str!("../../../docs/plugins/examples/wasm-analyzer.json");
 const TRUSTED: &str = include_str!("../../../docs/plugins/examples/trusted-process.json");
 const SANDBOXED: &str = include_str!("../../../docs/plugins/examples/sandboxed-process.json");
+const SANDBOXED_CAPABILITIES: &str =
+    include_str!("../../../docs/plugins/examples/sandboxed-process-capabilities.json");
 
 fn code_manifest() -> serde_json::Value {
     json!({
@@ -68,6 +70,12 @@ fn documented_examples_parse_and_report_their_runtime() {
         PluginRuntime::SandboxedProcess { .. }
     ));
     assert_eq!(sandboxed.activation, vec![PluginActivation::Startup]);
+    let broker = parse_manifest(SANDBOXED_CAPABILITIES).expect("sandboxed capability example");
+    assert!(matches!(
+        broker.runtime,
+        PluginRuntime::SandboxedProcess { .. }
+    ));
+    assert_eq!(broker.permissions.len(), 5);
 }
 
 #[test]
@@ -200,9 +208,9 @@ fn sandboxed_process_requires_package_relative_program_and_matching_process_gran
 }
 
 #[test]
-fn sandboxed_process_rejects_capability_permissions() {
+fn sandboxed_process_accepts_only_read_only_capability_permissions() {
     let base: serde_json::Value = serde_json::from_str(SANDBOXED).unwrap();
-    let denied_permissions = [
+    let allowed = [
         (
             "filesystem",
             json!({"roots": ["workspace:src"], "read": true}),
@@ -210,15 +218,29 @@ fn sandboxed_process_rejects_capability_permissions() {
         ("network", json!({"hosts": ["api.example.com"]})),
         ("secrets", json!({"keys": ["token"]})),
     ];
-    for (name, constraints) in denied_permissions {
-        let mut value = base.clone();
-        let mut permissions = value["permissions"].as_array().cloned().unwrap();
+    let mut value = base.clone();
+    let mut permissions = value["permissions"].as_array().cloned().unwrap();
+    for (name, constraints) in &allowed {
         permissions.push(json!({"name": name, "constraints": constraints}));
-        value["permissions"] = json!(permissions);
-        let issues = violations(value);
-        assert_field(&issues, "permissions[2]", "sandboxed_process");
-        assert_field(&issues, "permissions[2]", name);
     }
+    value["permissions"] = json!(permissions);
+    let manifest = parse_value(value).expect("read-only native broker permissions");
+    assert_eq!(manifest.permissions.len(), 5);
+
+    let mut write = base;
+    let mut permissions = write["permissions"].as_array().cloned().unwrap();
+    permissions.push(json!({
+        "name": "filesystem",
+        "constraints": {"roots": ["workspace:src"], "read": true, "write": true}
+    }));
+    write["permissions"] = json!(permissions);
+    let issues = violations(write);
+    assert_field(&issues, "permissions[2]", "write");
+    assert_field(&issues, "permissions[2]", "sandboxed_process");
+
+    let mut reserved = serde_json::from_str::<serde_json::Value>(SANDBOXED).unwrap();
+    reserved["runtime"]["env"] = json!({ "KEYIDE_SANDBOX_BROKER_V1_REQUEST": "41" });
+    assert_field(&violations(reserved), "runtime.env", "保留");
 }
 
 #[test]

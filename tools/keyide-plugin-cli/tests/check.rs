@@ -57,6 +57,7 @@ fn examples_validate_and_print_summary() {
         examples.join("wasm-analyzer.json"),
         examples.join("trusted-process.json"),
         examples.join("sandboxed-process.json"),
+        examples.join("sandboxed-process-capabilities.json"),
     ];
     let args: Vec<&std::ffi::OsStr> = std::iter::once(std::ffi::OsStr::new("validate"))
         .chain(paths.iter().map(|path| path.as_os_str()))
@@ -73,7 +74,7 @@ fn examples_validate_and_print_summary() {
             .lines()
             .filter(|line| line.starts_with("OK "))
             .count(),
-        4,
+        5,
         "{stdout}"
     );
     assert!(
@@ -83,6 +84,7 @@ fn examples_validate_and_print_summary() {
     assert!(stdout.contains("OK com.example.analyzer 1.2.0-beta.1 [wasm]"));
     assert!(stdout.contains("OK com.example.gitstatus 0.3.0 [trusted_process]"));
     assert!(stdout.contains("OK com.example.sandboxed 1.0.0 [sandboxed_process]"));
+    assert!(stdout.contains("OK com.example.sandboxbroker 1.0.0 [sandboxed_process]"));
 
     let legacy = run(&[examples.join("declarative-todo.json").as_os_str()]);
     assert!(legacy.status.success());

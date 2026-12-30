@@ -254,7 +254,7 @@ fn build_runtime_cancel_maps_to_cancelled_console_summary(cx: &mut TestAppContex
         assert_eq!(runtime.status(), BuildStatus::Cancelled);
         let text = runtime.console().text();
         assert!(text.contains("重新构建"), "{text}");
-        assert!(text.contains("构建已取消"), "{text}");
+        assert!(text.contains("重新构建已取消"), "{text}");
     });
     std::fs::remove_dir_all(&base).ok();
 }

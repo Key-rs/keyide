@@ -9,6 +9,8 @@ const DECLARATIVE: &str = include_str!("../../../docs/plugins/examples/declarati
 const WASM: &str = include_str!("../../../docs/plugins/examples/wasm-analyzer.json");
 const TRUSTED: &str = include_str!("../../../docs/plugins/examples/trusted-process.json");
 const SANDBOXED: &str = include_str!("../../../docs/plugins/examples/sandboxed-process.json");
+const SANDBOXED_CAPABILITIES: &str =
+    include_str!("../../../docs/plugins/examples/sandboxed-process-capabilities.json");
 
 fn schema_errors(validator: &jsonschema::Validator, text: &str) -> Vec<String> {
     let instance: Value = serde_json::from_str(text).expect("example is JSON");
@@ -27,6 +29,7 @@ fn published_schema_and_rust_validator_accept_documented_examples() {
         ("wasm-analyzer", WASM),
         ("trusted-process", TRUSTED),
         ("sandboxed-process", SANDBOXED),
+        ("sandboxed-process-capabilities", SANDBOXED_CAPABILITIES),
     ] {
         assert!(
             schema_errors(&validator, text).is_empty(),

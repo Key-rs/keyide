@@ -28,15 +28,16 @@ use crate::tasks::{
     ProgressReporter, ProgressSnapshot, TaskError, TaskHandle, TaskOutcome, TaskService,
 };
 
-use super::{ImportOptions, detect};
+use super::{ExternalProjectSystem, ImportOptions, detect};
 
-/// 构建动作：普通构建 / 重新构建（clean-first）/ 清理。
+/// 外部系统动作：构建、重新构建、清理或测试。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BuildAction {
     Build,
     Rebuild,
     Clean,
+    Test,
 }
 
 impl BuildAction {
@@ -45,6 +46,7 @@ impl BuildAction {
             Self::Build => "build",
             Self::Rebuild => "rebuild",
             Self::Clean => "clean",
+            Self::Test => "test",
         }
     }
 
@@ -53,6 +55,15 @@ impl BuildAction {
             Self::Build => "构建",
             Self::Rebuild => "重新构建",
             Self::Clean => "清理",
+            Self::Test => "测试",
+        }
+    }
+
+    fn operation(self) -> &'static str {
+        if self == Self::Test {
+            "测试"
+        } else {
+            "构建"
         }
     }
 }
@@ -356,6 +367,14 @@ impl BuildService {
         detect(&self.inner.application, root).is_some_and(|system| system.supports_build())
     }
 
+    pub fn selected_test_system(&self) -> Option<std::sync::Arc<dyn ExternalProjectSystem>> {
+        if !self.inner.trust.is_trusted() || self.inner.model.selected_target().is_none() {
+            return None;
+        }
+        detect(&self.inner.application, self.inner.project_root.as_deref()?)
+            .filter(|system| system.supports_test() || system.supports_test_cases())
+    }
+
     pub fn event_stream(&self) -> BuildEventStream {
         let (sender, receiver) = mpsc::unbounded();
         self.inner.streams.borrow_mut().push(sender);
@@ -386,6 +405,9 @@ impl BuildService {
             .clone()
             .ok_or(BuildStartError::NoProjectRoot)?;
         let system = detect(&self.inner.application, &root).ok_or(BuildStartError::NoSystem)?;
+        if action == BuildAction::Test && !system.supports_test() {
+            return Err(BuildStartError::Unsupported);
+        }
         if let Some(id) = &target
             && self.inner.model.snapshot().module(id).is_none()
         {
@@ -561,6 +583,7 @@ impl BuildService {
         }
         let progress = self.inner.progress.borrow().clone();
         let logs = self.inner.application.logs();
+        let operation = action.operation();
         let cancelled = self.inner.state.borrow().status == BuildStatus::Cancelling
             || matches!(outcome, TaskOutcome::Cancelled);
 
@@ -573,7 +596,7 @@ impl BuildService {
             let _ = logs.log_with_fields(
                 LogLevel::Info,
                 "build.service",
-                "构建已取消",
+                format!("{operation}已取消"),
                 [
                     ("system", system_id.clone()),
                     ("action", action.id().to_string()),
@@ -597,12 +620,13 @@ impl BuildService {
             exit_code = output.code;
             if output.success() {
                 status = BuildStatus::Succeeded;
-                progress.set_stage("构建完成");
+                let message = format!("{operation}完成");
+                progress.set_stage(message.as_str());
                 progress.set_progress(1, Some(1));
                 let _ = logs.log_with_fields(
                     LogLevel::Info,
                     "build.service",
-                    "构建完成",
+                    message,
                     [
                         ("system", system_id.clone()),
                         ("action", action.id().to_string()),
@@ -610,25 +634,25 @@ impl BuildService {
                 );
             } else {
                 let message = match output.reason {
-                    crate::execution::ProcessExitReason::Timeout => "构建超时".to_string(),
+                    crate::execution::ProcessExitReason::Timeout => format!("{operation}超时"),
                     _ => match output.code {
                         Some(code) => format!("{}失败（退出码 {code}）", action.label()),
                         None => format!("{}失败", action.label()),
                     },
                 };
                 status = BuildStatus::Failed;
-                progress.set_stage("构建失败");
+                progress.set_stage(format!("{operation}失败"));
                 log_build_failure(&logs, &system_id, action, &message);
                 error = Some(message);
             }
         } else {
             let message = match outcome {
                 TaskOutcome::Failed(message) => message.clone(),
-                TaskOutcome::Cancelled => "构建已取消".to_string(),
-                TaskOutcome::Done => "构建失败".to_string(),
+                TaskOutcome::Cancelled => format!("{operation}已取消"),
+                TaskOutcome::Done => format!("{operation}失败"),
             };
             status = BuildStatus::Failed;
-            progress.set_stage("构建失败");
+            progress.set_stage(format!("{operation}失败"));
             log_build_failure(&logs, &system_id, action, &message);
             error = Some(message);
         }
@@ -722,7 +746,7 @@ fn log_build_failure(
     let _ = logs.log_with_fields(
         LogLevel::Error,
         "build.service",
-        "构建失败",
+        format!("{}失败", action.operation()),
         [
             ("system", system_id.to_string()),
             ("action", action.id().to_string()),

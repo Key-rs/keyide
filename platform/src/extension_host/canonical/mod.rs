@@ -8,6 +8,7 @@
 pub mod contributions;
 mod integrity;
 pub mod repository;
+mod sandbox_broker;
 mod sandboxed;
 pub mod source;
 #[cfg(test)]
@@ -34,6 +35,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::application::Application;
 use crate::extension_host::canonical::contributions::build_contribution_batch;
+use crate::extension_host::canonical::sandbox_broker::SandboxBroker;
 use crate::extension_host::canonical::sandboxed::SandboxedProcessHandle;
 use crate::extension_host::canonical::source::{extract_source, inspect_source};
 use crate::extension_host::canonical::trusted::TrustedProcessHandle;
@@ -228,6 +230,13 @@ impl ProcessHandle {
         match self {
             Self::Trusted(process) => process.stop(),
             Self::Sandboxed(process) => process.stop(),
+        }
+    }
+
+    fn sandboxed_project_root(&self) -> Option<&Path> {
+        match self {
+            Self::Trusted(_) => None,
+            Self::Sandboxed(process) => process.project_root(),
         }
     }
 }
@@ -1829,6 +1838,37 @@ impl CanonicalPluginManager {
         true
     }
 
+    /// 项目信任被撤销时停止绑定到该工程根的原生沙箱进程，回收其能力代理。
+    pub fn stop_sandboxed_processes_for_root(
+        &self,
+        application: &Application,
+        project_root: &Path,
+    ) -> usize {
+        self.ensure_initialized(application);
+        let ids: Vec<String> = {
+            let inner = self.inner.borrow();
+            inner
+                .runtime
+                .iter()
+                .filter_map(|(id, entry)| {
+                    let process = entry.process.as_ref()?;
+                    (process.is_sandboxed()
+                        && process
+                            .sandboxed_project_root()
+                            .is_some_and(|root| root == project_root))
+                    .then(|| id.clone())
+                })
+                .collect()
+        };
+        let mut stopped = 0;
+        for id in ids {
+            if self.stop_plugin(application, &id) {
+                stopped += 1;
+            }
+        }
+        stopped
+    }
+
     pub fn restart_plugin(&self, application: &Application, id: &str) -> Result<(), String> {
         self.ensure_initialized(application);
         if !self.contains(id) {
@@ -1887,7 +1927,7 @@ impl CanonicalPluginManager {
                 }
             }
             PluginRuntime::TrustedProcess { .. } | PluginRuntime::SandboxedProcess { .. } => {
-                self.start_process(application, id)?;
+                self.start_process(application, id, project_root.map(Path::to_path_buf))?;
                 Ok(format!("process for {id} started"))
             }
         }
@@ -1907,7 +1947,7 @@ impl CanonicalPluginManager {
                 "声明式插件 {id} 的命令 {command_id} 没有可执行处理器"
             )),
             PluginRuntime::TrustedProcess { .. } | PluginRuntime::SandboxedProcess { .. } => {
-                self.start_process(application, id)
+                self.start_process(application, id, project_root)
             }
             PluginRuntime::Wasm { .. } => {
                 self.begin_wasm_execution(
@@ -2309,11 +2349,33 @@ impl CanonicalPluginManager {
         execution.result
     }
 
-    fn start_process(&self, application: &Application, id: &str) -> Result<(), String> {
+    fn start_process(
+        &self,
+        application: &Application,
+        id: &str,
+        project_root: Option<PathBuf>,
+    ) -> Result<(), String> {
         self.verify_package_integrity(id)?;
         if let Some(error) = self.blocked_error(id) {
             self.mark_failed(id, error.clone());
             return Err(error);
+        }
+        let current_sandbox_root = {
+            let inner = self.inner.borrow();
+            inner
+                .runtime
+                .get(id)
+                .and_then(|entry| entry.process.as_ref())
+                .and_then(|process| {
+                    process
+                        .is_sandboxed()
+                        .then(|| process.sandboxed_project_root().map(Path::to_path_buf))
+                })
+        };
+        if let (Some(current), Some(requested)) = (current_sandbox_root, project_root.as_deref())
+            && current.as_deref() != Some(requested)
+        {
+            self.stop_plugin(application, id);
         }
         let (manifest, package_dir) = {
             let inner = self.inner.borrow();
@@ -2345,11 +2407,26 @@ impl CanonicalPluginManager {
                 TrustedProcessHandle::spawn(&manifest, &package_dir, logs)
                     .map(ProcessHandle::Trusted),
             ),
-            PluginRuntime::SandboxedProcess { .. } => (
-                true,
-                SandboxedProcessHandle::spawn(&manifest, &package_dir, logs)
+            PluginRuntime::SandboxedProcess { .. } => {
+                let broker = SandboxBroker::new(
+                    manifest.clone(),
+                    project_root.clone(),
+                    id.to_string(),
+                    Some(self.audit_log_path()),
+                    Some(application.credential_store()),
+                );
+                (
+                    true,
+                    SandboxedProcessHandle::spawn(
+                        &manifest,
+                        &package_dir,
+                        logs,
+                        project_root,
+                        broker,
+                    )
                     .map(ProcessHandle::Sandboxed),
-            ),
+                )
+            }
             _ => (false, Err("插件运行类型不包含可启动进程".to_string())),
         };
         match spawned {
@@ -2648,7 +2725,7 @@ impl CanonicalPluginManager {
                         return;
                     }
                 }
-                let _ = self.start_process(application, id);
+                let _ = self.start_process(application, id, default_project_root(application));
             }
         }
     }
@@ -3155,6 +3232,16 @@ fn load_state(inner: &mut Inner) {
         }
     }
 }
+fn default_project_root(application: &Application) -> Option<PathBuf> {
+    let mut roots: Vec<PathBuf> = application
+        .projects()
+        .into_iter()
+        .filter(|project| project.is_trusted())
+        .filter_map(|project| project.root().map(Path::to_path_buf))
+        .collect();
+    if roots.len() == 1 { roots.pop() } else { None }
+}
+
 fn executable_summary(manifest: &PluginManifest) -> Vec<String> {
     let mut executables = Vec::new();
     if let PluginRuntime::TrustedProcess { program, args, .. }

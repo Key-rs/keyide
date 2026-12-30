@@ -251,6 +251,9 @@ impl WorkspaceRuntime {
         if trusted {
             launch_startup_tasks(project, cx);
         } else {
+            self.session
+                .build()
+                .update(cx, |build, cx| build.clear_target_tests(cx));
             self.session.run().update(cx, |run, cx| run.stop(cx));
             self.session
                 .debug()
@@ -464,7 +467,7 @@ pub fn install_search_services(cx: &mut App, session: &WorkspaceSession, project
 /// 装配当前窗口会话的面板运行时服务（含产品注入钩子）。
 pub fn install_services(cx: &mut App, session: &WorkspaceSession, project: &Project) {
     session.install_panel_services(cx);
-    crate::panels::targets_service::install(cx, session.import(), session.build());
+    crate::panels::targets_service::install(cx, session);
     crate::panels::console_service::install(cx, session.run(), session.build());
     crate::panels::editor_services::install(cx, session.editor());
     crate::panels::debug_service::install(cx, session.debug(), session.editor());

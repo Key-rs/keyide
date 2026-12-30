@@ -1,13 +1,19 @@
-//! 沙箱原生进程（Phase 5）：Windows AppContainer 无能力启动。
+//! 沙箱原生进程：Windows AppContainer 零能力启动 + 宿主能力代理（P6）。
 //!
-//! 默认拒绝网络、子进程与包外文件访问；仅向 AppContainer SID 授予插件包目录只读/执行 ACL。
+//! 子进程没有网络/用户文件/子进程令牌能力，只能通过继承的匿名管道向宿主请求清单已授权的
+//! 工作区只读、HTTPS GET 与 secrets 操作。包目录只读/执行 ACL 与 Job Object 限制保持不变。
 //! 非 Windows 平台在实现对应沙箱前明确拒绝启动，绝不回退非沙箱。
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+#[cfg(windows)]
+use keyide_plugin_api::native_broker::{REQUEST_HANDLE_ENV, RESPONSE_HANDLE_ENV};
 use keyide_plugin_api::{PluginManifest, PluginRuntime};
 
+use super::sandbox_broker::SandboxBroker;
+#[cfg(windows)]
+use super::sandbox_broker::serve;
 use super::{PluginLogEntry, push_log_shared};
 
 #[cfg(windows)]
@@ -68,10 +74,34 @@ use windows_sys::Win32::System::Threading::{
 
 pub struct SandboxedProcessHandle {
     pub pid: u32,
+    project_root: Option<PathBuf>,
     #[cfg(windows)]
     process: HANDLE,
     #[cfg(windows)]
     job: Option<SandboxJob>,
+    #[cfg(windows)]
+    broker: Option<BrokerThread>,
+}
+
+#[cfg(windows)]
+struct BrokerThread {
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(windows)]
+impl BrokerThread {
+    fn join(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for BrokerThread {
+    fn drop(&mut self) {
+        self.join();
+    }
 }
 
 impl SandboxedProcessHandle {
@@ -79,41 +109,25 @@ impl SandboxedProcessHandle {
         manifest: &PluginManifest,
         package_dir: &Path,
         logs: Arc<Mutex<Vec<PluginLogEntry>>>,
+        project_root: Option<PathBuf>,
+        broker: SandboxBroker,
     ) -> Result<Self, String> {
-        let PluginRuntime::SandboxedProcess {
-            program,
-            args,
-            env,
-            working_directory,
-        } = &manifest.runtime
-        else {
+        if !matches!(manifest.runtime, PluginRuntime::SandboxedProcess { .. }) {
             return Err("manifest runtime is not sandboxed_process".to_string());
-        };
+        }
         #[cfg(windows)]
         {
-            spawn_windows(
-                manifest,
-                program,
-                args,
-                env,
-                working_directory,
-                package_dir,
-                logs,
-            )
+            spawn_windows(manifest, package_dir, logs, project_root, broker)
         }
         #[cfg(not(windows))]
         {
-            let _ = (
-                manifest,
-                program,
-                args,
-                env,
-                working_directory,
-                package_dir,
-                logs,
-            );
+            let _ = (manifest, package_dir, logs, project_root, broker);
             Err("sandboxed_process 当前仅支持 Windows AppContainer".to_string())
         }
+    }
+
+    pub fn project_root(&self) -> Option<&Path> {
+        self.project_root.as_deref()
     }
 
     pub fn try_wait(&mut self) -> Option<String> {
@@ -133,39 +147,52 @@ impl SandboxedProcessHandle {
     }
 
     pub fn stop(&mut self) -> String {
-        if let Some(reason) = self.try_wait() {
-            return reason;
-        }
+        let reason = if let Some(reason) = self.try_wait() {
+            reason
+        } else {
+            #[cfg(windows)]
+            {
+                if let Some(job) = self.job.as_ref() {
+                    let _ = job.terminate();
+                }
+                unsafe {
+                    TerminateProcess(self.process, 1);
+                    WaitForSingleObject(self.process, 5000);
+                }
+                format!("stopped ({})", exit_reason(self.process))
+            }
+            #[cfg(not(windows))]
+            {
+                "stopped".to_string()
+            }
+        };
         #[cfg(windows)]
-        {
-            if let Some(job) = self.job.as_ref() {
-                let _ = job.terminate();
-            }
-            unsafe {
-                TerminateProcess(self.process, 1);
-                WaitForSingleObject(self.process, 5000);
-            }
-            format!("stopped ({})", exit_reason(self.process))
+        if let Some(mut broker) = self.broker.take() {
+            broker.join();
         }
-        #[cfg(not(windows))]
-        {
-            "stopped".to_string()
-        }
+        reason
     }
 }
 
 impl Drop for SandboxedProcessHandle {
     fn drop(&mut self) {
         #[cfg(windows)]
-        unsafe {
-            if WaitForSingleObject(self.process, 0) != WAIT_OBJECT_0 {
-                if let Some(job) = self.job.as_ref() {
-                    let _ = job.terminate();
+        {
+            unsafe {
+                if WaitForSingleObject(self.process, 0) != WAIT_OBJECT_0 {
+                    if let Some(job) = self.job.as_ref() {
+                        let _ = job.terminate();
+                    }
+                    TerminateProcess(self.process, 1);
+                    WaitForSingleObject(self.process, 5000);
                 }
-                TerminateProcess(self.process, 1);
-                WaitForSingleObject(self.process, 5000);
             }
-            CloseHandle(self.process);
+            if let Some(mut broker) = self.broker.take() {
+                broker.join();
+            }
+            unsafe {
+                CloseHandle(self.process);
+            }
         }
     }
 }
@@ -489,7 +516,11 @@ fn quote_windows_arg(arg: &str) -> String {
 }
 
 #[cfg(windows)]
-fn sandbox_env(manifest_env: &BTreeMap<String, String>) -> Vec<u16> {
+fn sandbox_env(
+    manifest_env: &BTreeMap<String, String>,
+    request_handle: HANDLE,
+    response_handle: HANDLE,
+) -> Vec<u16> {
     let mut env = BTreeMap::new();
     for key in [
         "PATH",
@@ -525,6 +556,15 @@ fn sandbox_env(manifest_env: &BTreeMap<String, String>) -> Vec<u16> {
     for (key, value) in manifest_env {
         env.insert(key.clone(), value.clone());
     }
+    // 宿主最后写入，覆盖清单中可能出现的同名变量；句柄由父进程继承并列入 HANDLE_LIST。
+    env.insert(
+        REQUEST_HANDLE_ENV.to_string(),
+        (request_handle as usize).to_string(),
+    );
+    env.insert(
+        RESPONSE_HANDLE_ENV.to_string(),
+        (response_handle as usize).to_string(),
+    );
     let mut block = Vec::new();
     for (key, value) in env {
         block.extend(format!("{key}={value}").encode_utf16());
@@ -552,17 +592,156 @@ fn create_inheritable_pipe() -> Result<(HANDLE, HANDLE), String> {
         Ok((read, write))
     }
 }
+#[cfg(windows)]
+unsafe fn close_handles(handles: &[HANDLE]) {
+    for &handle in handles {
+        if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
+            unsafe {
+                CloseHandle(handle);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+struct PipeSet {
+    stdin_read: HANDLE,
+    stdin_write: HANDLE,
+    stdout_read: HANDLE,
+    stdout_write: HANDLE,
+    stderr_read: HANDLE,
+    stderr_write: HANDLE,
+    request_read: HANDLE,
+    request_write: HANDLE,
+    response_read: HANDLE,
+    response_write: HANDLE,
+}
+
+#[cfg(windows)]
+impl PipeSet {
+    fn create() -> Result<Self, String> {
+        let (stdin_read, stdin_write) = create_inheritable_pipe()?;
+        let (stdout_read, stdout_write) = match create_inheritable_pipe() {
+            Ok(pair) => pair,
+            Err(error) => {
+                unsafe { close_handles(&[stdin_read, stdin_write]) };
+                return Err(error);
+            }
+        };
+        let (stderr_read, stderr_write) = match create_inheritable_pipe() {
+            Ok(pair) => pair,
+            Err(error) => {
+                unsafe { close_handles(&[stdin_read, stdin_write, stdout_read, stdout_write]) };
+                return Err(error);
+            }
+        };
+        let (request_read, request_write) = match create_inheritable_pipe() {
+            Ok(pair) => pair,
+            Err(error) => {
+                unsafe {
+                    close_handles(&[
+                        stdin_read,
+                        stdin_write,
+                        stdout_read,
+                        stdout_write,
+                        stderr_read,
+                        stderr_write,
+                    ]);
+                }
+                return Err(error);
+            }
+        };
+        let (response_read, response_write) = match create_inheritable_pipe() {
+            Ok(pair) => pair,
+            Err(error) => {
+                unsafe {
+                    close_handles(&[
+                        stdin_read,
+                        stdin_write,
+                        stdout_read,
+                        stdout_write,
+                        stderr_read,
+                        stderr_write,
+                        request_read,
+                        request_write,
+                    ]);
+                }
+                return Err(error);
+            }
+        };
+        Ok(Self {
+            stdin_read,
+            stdin_write,
+            stdout_read,
+            stdout_write,
+            stderr_read,
+            stderr_write,
+            request_read,
+            request_write,
+            response_read,
+            response_write,
+        })
+    }
+
+    unsafe fn close_all(&self) {
+        unsafe {
+            close_handles(&[
+                self.stdin_read,
+                self.stdin_write,
+                self.stdout_read,
+                self.stdout_write,
+                self.stderr_read,
+                self.stderr_write,
+                self.request_read,
+                self.request_write,
+                self.response_read,
+                self.response_write,
+            ]);
+        }
+    }
+
+    unsafe fn close_child_ends_and_stdin(&self) {
+        unsafe {
+            close_handles(&[
+                self.stdin_read,
+                self.stdin_write,
+                self.stdout_write,
+                self.stderr_write,
+                self.request_write,
+                self.response_read,
+            ]);
+        }
+    }
+
+    unsafe fn close_parent_ends(&self) {
+        unsafe {
+            close_handles(&[
+                self.stdout_read,
+                self.stderr_read,
+                self.request_read,
+                self.response_write,
+            ]);
+        }
+    }
+}
 
 #[cfg(windows)]
 fn spawn_windows(
     manifest: &PluginManifest,
-    program: &str,
-    args: &[String],
-    env: &BTreeMap<String, String>,
-    working_directory: &Option<String>,
     package_dir: &Path,
     logs: Arc<Mutex<Vec<PluginLogEntry>>>,
+    project_root: Option<PathBuf>,
+    broker: SandboxBroker,
 ) -> Result<SandboxedProcessHandle, String> {
+    let PluginRuntime::SandboxedProcess {
+        program,
+        args,
+        env,
+        working_directory,
+    } = &manifest.runtime
+    else {
+        return Err("manifest runtime is not sandboxed_process".to_string());
+    };
     if !(program.starts_with("./") || program.starts_with(".\\")) {
         return Err("sandboxed_process 需要包内 ./ 相对 program".to_string());
     }
@@ -595,17 +774,27 @@ fn spawn_windows(
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
-    let env_block = sandbox_env(env);
 
-    let (stdin_read, stdin_write) = create_inheritable_pipe()?;
-    let (stdout_read, stdout_write) = create_inheritable_pipe()?;
-    let (stderr_read, stderr_write) = create_inheritable_pipe()?;
+    let pipes = PipeSet::create()?;
     unsafe {
-        SetHandleInformation(stdin_read, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-        SetHandleInformation(stdin_write, HANDLE_FLAG_INHERIT, 0);
-        SetHandleInformation(stdout_write, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-        SetHandleInformation(stderr_write, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        SetHandleInformation(pipes.stdin_read, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        SetHandleInformation(pipes.stdin_write, HANDLE_FLAG_INHERIT, 0);
+        SetHandleInformation(pipes.stdout_write, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        SetHandleInformation(pipes.stderr_write, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        SetHandleInformation(pipes.request_read, HANDLE_FLAG_INHERIT, 0);
+        SetHandleInformation(
+            pipes.request_write,
+            HANDLE_FLAG_INHERIT,
+            HANDLE_FLAG_INHERIT,
+        );
+        SetHandleInformation(
+            pipes.response_read,
+            HANDLE_FLAG_INHERIT,
+            HANDLE_FLAG_INHERIT,
+        );
+        SetHandleInformation(pipes.response_write, HANDLE_FLAG_INHERIT, 0);
     }
+    let env_block = sandbox_env(env, pipes.request_write, pipes.response_read);
 
     let mut capabilities = SECURITY_CAPABILITIES {
         AppContainerSid: sid.0,
@@ -640,13 +829,19 @@ fn spawn_windows(
                 DeleteProcThreadAttributeList(attr_list);
                 return Err("cannot attach AppContainer capabilities".to_string());
             }
-            let inherited_handles = [stdin_read, stdout_write, stderr_write];
+            let inherited_handles = [
+                pipes.stdin_read,
+                pipes.stdout_write,
+                pipes.stderr_write,
+                pipes.request_write,
+                pipes.response_read,
+            ];
             let handles_updated = UpdateProcThreadAttribute(
                 attr_list,
                 0,
                 PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
                 inherited_handles.as_ptr() as *const c_void,
-                size_of::<[HANDLE; 3]>(),
+                size_of::<[HANDLE; 5]>(),
                 null_mut(),
                 null_mut(),
             );
@@ -657,9 +852,9 @@ fn spawn_windows(
             let mut startup: STARTUPINFOEXW = std::mem::zeroed();
             startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
             startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-            startup.StartupInfo.hStdInput = stdin_read;
-            startup.StartupInfo.hStdOutput = stdout_write;
-            startup.StartupInfo.hStdError = stderr_write;
+            startup.StartupInfo.hStdInput = pipes.stdin_read;
+            startup.StartupInfo.hStdOutput = pipes.stdout_write;
+            startup.StartupInfo.hStdError = pipes.stderr_write;
             startup.lpAttributeList = attr_list;
             let mut info: PROCESS_INFORMATION = std::mem::zeroed();
             let flags = EXTENDED_STARTUPINFO_PRESENT
@@ -689,23 +884,14 @@ fn spawn_windows(
         }
     })();
 
-    // Parent no longer needs child-side pipe handles (on success or failure).
-    unsafe {
-        CloseHandle(stdin_read);
-        CloseHandle(stdin_write);
-        CloseHandle(stdout_write);
-        CloseHandle(stderr_write);
-    }
     let (process, thread, pid) = match spawn_result {
         Ok(value) => value,
         Err(error) => {
-            unsafe {
-                CloseHandle(stdout_read);
-                CloseHandle(stderr_read);
-            }
+            unsafe { pipes.close_all() };
             return Err(error);
         }
     };
+    unsafe { pipes.close_child_ends_and_stdin() };
     let job = match SandboxJob::create().and_then(|job| {
         job.assign(process)?;
         Ok(job)
@@ -717,8 +903,7 @@ fn spawn_windows(
                 WaitForSingleObject(process, 5000);
                 CloseHandle(thread);
                 CloseHandle(process);
-                CloseHandle(stdout_read);
-                CloseHandle(stderr_read);
+                pipes.close_parent_ends();
             }
             return Err(error);
         }
@@ -728,8 +913,30 @@ fn spawn_windows(
         CloseHandle(thread);
     }
 
-    let stdout = unsafe { File::from_raw_handle(stdout_read as _) };
-    let stderr = unsafe { File::from_raw_handle(stderr_read as _) };
+    let mut request_file = unsafe { File::from_raw_handle(pipes.request_read as _) };
+    let mut response_file = unsafe { File::from_raw_handle(pipes.response_write as _) };
+    let broker_thread = match std::thread::Builder::new()
+        .name(format!("keyide-sandbox-broker-{pid}"))
+        .spawn(move || {
+            serve(&mut request_file, &mut response_file, broker);
+        }) {
+        Ok(thread) => thread,
+        Err(error) => {
+            unsafe {
+                if let Some(job) = job.as_ref() {
+                    let _ = job.terminate();
+                }
+                TerminateProcess(process, 1);
+                WaitForSingleObject(process, 5000);
+                CloseHandle(process);
+                close_handles(&[pipes.stdout_read, pipes.stderr_read]);
+            }
+            return Err(format!("cannot start sandbox broker thread: {error}"));
+        }
+    };
+
+    let stdout = unsafe { File::from_raw_handle(pipes.stdout_read as _) };
+    let stderr = unsafe { File::from_raw_handle(pipes.stderr_read as _) };
     push_log_shared(
         &logs,
         PluginLogEntry {
@@ -742,5 +949,13 @@ fn spawn_windows(
     );
     super::trusted::spawn_reader("stdout", stdout, logs.clone());
     super::trusted::spawn_reader("stderr", stderr, logs);
-    Ok(SandboxedProcessHandle { pid, process, job })
+    Ok(SandboxedProcessHandle {
+        pid,
+        project_root,
+        process,
+        job,
+        broker: Some(BrokerThread {
+            thread: Some(broker_thread),
+        }),
+    })
 }

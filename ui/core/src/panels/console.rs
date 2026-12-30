@@ -3,12 +3,13 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription,
-    TestSupportExt as _, Window, div,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, TestSupportExt as _, Window, div,
 };
 use keyide_platform::execution::ConsoleLine;
 
@@ -20,16 +21,20 @@ use crate::panels::{PanelDataSignal, PanelFacts, is_panel_visible, named_panel_s
 pub struct ConsolePanelSnapshot {
     pub status: String,
     pub running: bool,
+    pub can_cancel: bool,
     pub lines: Vec<ConsoleLine>,
 }
 
 /// 控制台快照回调（宿主注入）。
 pub type ConsoleSnapshotFn = Arc<dyn Fn(&App) -> ConsolePanelSnapshot>;
 
+type CancelConsoleFn = Arc<dyn Fn(&mut App)>;
+
 /// 控制台面板宿主服务。
 #[derive(Clone)]
 pub struct ConsolePanelService {
     snapshot: ConsoleSnapshotFn,
+    cancel: Option<CancelConsoleFn>,
     signal: Entity<PanelDataSignal>,
 }
 
@@ -40,8 +45,14 @@ impl ConsolePanelService {
     ) -> Self {
         Self {
             snapshot: Arc::new(snapshot),
+            cancel: None,
             signal,
         }
+    }
+
+    pub fn with_cancel(mut self, cancel: impl Fn(&mut App) + 'static) -> Self {
+        self.cancel = Some(Arc::new(cancel));
+        self
     }
 
     pub fn snapshot(&self, cx: &App) -> ConsolePanelSnapshot {
@@ -133,32 +144,57 @@ impl Render for ConsolePanel {
             _ => ("console-status", "console-line"),
         };
 
-        let mut children: Vec<gpui_kit::AnyElement> = Vec::new();
-        children.push(
-            div()
-                .id((status_id, 0usize))
-                .test_support()
-                .h(tree.row_height)
-                .flex_none()
-                .px(tree.insets.left)
-                .flex()
-                .items_center()
-                .text_size(font_size)
-                .text_color(if snapshot.running {
-                    tree.foreground
+        let status = SharedString::from(snapshot.status);
+        let mut header = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .px(tree.insets.left)
+            .child(
+                div()
+                    .id((status_id, 0usize))
+                    .aria_label(status.clone())
+                    .test_support()
+                    .h(tree.row_height)
+                    .flex()
+                    .items_center()
+                    .text_size(font_size)
+                    .text_color(if snapshot.running {
+                        tree.foreground
+                    } else {
+                        tree.path_foreground
+                    })
+                    .child(status),
+            );
+        if snapshot.can_cancel
+            && let Some(cancel) = self
+                .service
+                .as_ref()
+                .and_then(|service| service.cancel.clone())
+        {
+            header = header.child(
+                Button::new(if self.facts.name.0 == "build" {
+                    "build-cancel"
                 } else {
-                    tree.path_foreground
+                    "run-cancel"
                 })
-                .child(snapshot.status)
-                .into_any_element(),
-        );
-        for (index, line) in snapshot.lines.into_iter().enumerate().skip(start) {
-            let color = match line.stream {
-                keyide_platform::execution::OutputStream::Stdout => tree.foreground,
-                keyide_platform::execution::OutputStream::Stderr => stderr_color,
-                keyide_platform::execution::OutputStream::System => tree.path_foreground,
-            };
-            children.push(
+                .small()
+                .label("取消")
+                .on_click(move |_, _, cx| cancel(cx)),
+            );
+        }
+        let lines = snapshot
+            .lines
+            .into_iter()
+            .enumerate()
+            .skip(start)
+            .map(|(index, line)| {
+                let color = match line.stream {
+                    keyide_platform::execution::OutputStream::Stdout => tree.foreground,
+                    keyide_platform::execution::OutputStream::Stderr => stderr_color,
+                    keyide_platform::execution::OutputStream::System => tree.path_foreground,
+                };
                 div()
                     .id((line_id, index))
                     .test_support()
@@ -172,14 +208,22 @@ impl Render for ConsolePanel {
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .child(line.text)
-                    .into_any_element(),
-            );
-        }
+            });
         div()
             .size_full()
             .flex()
             .flex_col()
             .pt(tree.insets.top)
-            .children(children)
+            .child(header)
+            .child(
+                div()
+                    .id("console-output")
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .children(lines),
+            )
     }
 }

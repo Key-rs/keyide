@@ -184,11 +184,14 @@ fn start_enabled_hosts(cx: &mut App, application: &Application, runtime: &Extens
 /// stop hosts launched in its context when trust is withdrawn.
 pub(crate) fn workspace_trust_changed(cx: &mut App, project: &Project) {
     let Some(root) = project.root() else { return };
-    let Some(runtime) = ExtensionHostRuntime::global(cx) else {
-        return;
-    };
     let application = project.application();
     if !project.is_trusted() {
+        application
+            .canonical_plugins()
+            .stop_sandboxed_processes_for_root(application, root);
+        let Some(runtime) = ExtensionHostRuntime::global(cx) else {
+            return;
+        };
         let hosts: Vec<_> = runtime
             .inner
             .borrow()
@@ -203,6 +206,9 @@ pub(crate) fn workspace_trust_changed(cx: &mut App, project: &Project) {
         }
         return;
     }
+    let Some(runtime) = ExtensionHostRuntime::global(cx) else {
+        return;
+    };
 
     let disabled = application
         .disabled_plugin_ids()

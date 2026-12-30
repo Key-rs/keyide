@@ -197,6 +197,7 @@ impl ExternalProjectSystem for CMakeSystem {
                 args.push("--target".to_string());
                 args.push("clean".to_string());
             }
+            BuildAction::Test => return Err(BuildError::NotSupported),
         }
         Ok(BuildCommand::new(&self.tool)
             .with_args(args)

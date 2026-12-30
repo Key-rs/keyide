@@ -307,6 +307,25 @@ pub struct TargetRowView {
 pub struct TargetsPanelSnapshot {
     pub notice: Option<String>,
     pub rows: Vec<TargetRowView>,
+    pub can_run_tests: bool,
+    pub test_cases: Option<TargetTestCasesSnapshot>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TargetTestCasesSnapshot {
+    pub cases: Arc<[keyide_platform::external_system::ExternalTestCase]>,
+    pub selected: Option<usize>,
+    pub message: Option<String>,
+    pub busy: bool,
+    pub available: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum TargetTestAction {
+    Discover,
+    Select(usize),
+    Launch(keyide_platform::external_system::TestCaseLaunch),
+    Cancel,
 }
 
 /// 目标面板快照提供回调（宿主注入）。
@@ -314,11 +333,16 @@ pub type TargetsSnapshotFn = Arc<dyn Fn(&App) -> TargetsPanelSnapshot>;
 /// 目标选择回调（宿主注入）。
 pub type SelectTargetFn = Arc<dyn Fn(&mut App, Option<&str>)>;
 
-/// 目标面板宿主服务：宿主提供数据快照/目标选择/变更信号，面板插件只负责渲染。
+type RunTargetTestsFn = Arc<dyn Fn(&mut Window, &mut App)>;
+type TargetTestActionFn = Arc<dyn Fn(TargetTestAction, &mut Window, &mut App)>;
+
+/// 目标面板宿主服务：宿主提供数据快照、目标选择、测试动作及变更信号。
 #[derive(Clone)]
 pub struct TargetsPanelService {
     snapshot: TargetsSnapshotFn,
     select_target: SelectTargetFn,
+    run_tests: RunTargetTestsFn,
+    test_case_action: TargetTestActionFn,
     signal: Entity<PanelDataSignal>,
 }
 
@@ -326,11 +350,15 @@ impl TargetsPanelService {
     pub fn new(
         snapshot: impl Fn(&App) -> TargetsPanelSnapshot + 'static,
         select_target: impl Fn(&mut App, Option<&str>) + 'static,
+        run_tests: impl Fn(&mut Window, &mut App) + 'static,
+        test_case_action: impl Fn(TargetTestAction, &mut Window, &mut App) + 'static,
         signal: Entity<PanelDataSignal>,
     ) -> Self {
         Self {
             snapshot: Arc::new(snapshot),
             select_target: Arc::new(select_target),
+            run_tests: Arc::new(run_tests),
+            test_case_action: Arc::new(test_case_action),
             signal,
         }
     }
@@ -341,6 +369,14 @@ impl TargetsPanelService {
 
     pub fn select_target(&self, cx: &mut App, target: Option<&str>) {
         (self.select_target)(cx, target);
+    }
+
+    pub fn run_tests(&self, window: &mut Window, cx: &mut App) {
+        (self.run_tests)(window, cx);
+    }
+
+    pub fn test_case_action(&self, action: TargetTestAction, window: &mut Window, cx: &mut App) {
+        (self.test_case_action)(action, window, cx);
     }
 
     pub fn signal(&self) -> Entity<PanelDataSignal> {

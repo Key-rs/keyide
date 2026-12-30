@@ -941,6 +941,19 @@ impl Workspace {
         host.invoke_action(self, action, window, cx);
     }
 
+    pub(crate) fn reveal_tool_window(
+        &mut self,
+        name: PanelName,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        crate::runtime::workspace::with_window_context(cx, window.window_handle(), |cx| {
+            self.dock_area
+                .update(cx, |area, cx| locator::reveal(area, name, window, cx));
+        });
+        cx.notify();
+    }
+
     /// 竖条按钮与快捷键走同一件事：隐藏/显示对应工具窗口；同一组里的其他工具窗口自动隐藏。
     pub fn on_focus_tool_window(
         &mut self,

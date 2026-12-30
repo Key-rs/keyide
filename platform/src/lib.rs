@@ -121,8 +121,9 @@ pub use external_system::{
     BUILD_EVENTS, BuildAction, BuildCommand, BuildError, BuildEvent, BuildEventStream,
     BuildRequest, BuildService, BuildSnapshot, BuildStartError, BuildStatus, EXTERNAL_SYNC_CHANGED,
     EXTERNAL_SYSTEM_EP, ExternalProjectSystem, ExternalSystemContribution, ExternalSystemService,
-    ImportError, ImportOptions, ImportRequest, ImportResult, SyncDiagnostic,
-    SyncDiagnosticSeverity, SyncError, SyncEventStream, SyncSnapshot, SyncStatus,
+    ExternalTestCase, ImportError, ImportOptions, ImportRequest, ImportResult, SyncDiagnostic,
+    SyncDiagnosticSeverity, SyncError, SyncEventStream, SyncSnapshot, SyncStatus, TestCaseLaunch,
+    TestCaseRequest,
 };
 pub use file_types::{
     FILE_TYPE_EP, FileTypeDescriptor, FileTypeError, FileTypeId, FileTypeRegistry,

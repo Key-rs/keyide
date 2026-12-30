@@ -57,6 +57,21 @@ pub(crate) trait WasmHostBridge: Send {
     fn delete_secret(&mut self, key: &str) -> Result<bool, String>;
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HostBridgeSurface {
+    Wasm,
+    SandboxedProcess,
+}
+
+impl HostBridgeSurface {
+    fn audit_prefix(self) -> &'static str {
+        match self {
+            Self::Wasm => "wasm",
+            Self::SandboxedProcess => "sandbox",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct DirectHostBridge {
     manifest: PluginManifest,
@@ -64,6 +79,7 @@ pub(crate) struct DirectHostBridge {
     plugin_id: Option<String>,
     audit_path: Option<PathBuf>,
     credential_store: Option<Arc<dyn CredentialStore>>,
+    surface: HostBridgeSurface,
 }
 
 impl DirectHostBridge {
@@ -74,7 +90,13 @@ impl DirectHostBridge {
             plugin_id: None,
             audit_path: None,
             credential_store: None,
+            surface: HostBridgeSurface::Wasm,
         }
+    }
+
+    pub(crate) fn for_sandboxed_process(mut self) -> Self {
+        self.surface = HostBridgeSurface::SandboxedProcess;
+        self
     }
 
     pub(crate) fn with_credentials(mut self, store: Option<Arc<dyn CredentialStore>>) -> Self {
@@ -120,11 +142,12 @@ impl DirectHostBridge {
             .ok_or_else(|| "credential store unavailable".to_string())
     }
 
-    fn audit_secret(&self, event: &str, key: &str) {
+    fn audit_secret(&self, action: &str, key: &str) {
         if let (Some(path), Some(plugin_id)) = (&self.audit_path, &self.plugin_id) {
+            let event = format!("{}_secret_{action}", self.surface.audit_prefix());
             crate::extension_host::plugin_audit::append_audit(
                 path,
-                event,
+                &event,
                 Some(plugin_id),
                 &format!("key={key}"),
             );
@@ -137,7 +160,7 @@ impl DirectHostBridge {
         let value = store
             .get(&self.secret_service(), key)
             .map_err(|error| format!("读取 secret 失败: {error}"))?;
-        self.audit_secret("wasm_secret_read", key);
+        self.audit_secret("read", key);
         Ok(value)
     }
 
@@ -150,7 +173,7 @@ impl DirectHostBridge {
         store
             .set(&self.secret_service(), key, value)
             .map_err(|error| format!("写入 secret 失败: {error}"))?;
-        self.audit_secret("wasm_secret_set", key);
+        self.audit_secret("set", key);
         Ok(true)
     }
 
@@ -160,16 +183,17 @@ impl DirectHostBridge {
         let removed = store
             .delete(&self.secret_service(), key)
             .map_err(|error| format!("删除 secret 失败: {error}"))?;
-        self.audit_secret("wasm_secret_deleted", key);
+        self.audit_secret("deleted", key);
         Ok(removed)
     }
 
     fn permission_denied(&self, message: impl Into<String>) -> String {
         let message = message.into();
         if let (Some(path), Some(plugin_id)) = (&self.audit_path, &self.plugin_id) {
+            let event = format!("{}_permission_denied", self.surface.audit_prefix());
             crate::extension_host::plugin_audit::append_audit(
                 path,
-                "wasm_permission_denied",
+                &event,
                 Some(plugin_id),
                 &message,
             );
@@ -258,6 +282,10 @@ impl DirectHostBridge {
             return Err(self.permission_denied("permission denied: network"));
         }
         let url = url::Url::parse(raw_url).map_err(|error| format!("invalid URL: {error}"))?;
+        if self.surface == HostBridgeSurface::SandboxedProcess && url.scheme() != "https" {
+            return Err(self
+                .permission_denied("permission denied: sandboxed_process only allows https GET"));
+        }
         if !matches!(url.scheme(), "http" | "https") {
             return Err("only http and https URLs are allowed".to_string());
         }

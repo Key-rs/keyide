@@ -849,10 +849,7 @@ impl RootFrameHost {
         window: &mut Window,
         cx: &mut gpui_kit::Context<crate::workbench::ide_frame::Workspace>,
     ) {
-        frame.dock_area.update(cx, |area, cx| {
-            crate::tool_windows::dock::locator::reveal(area, name, window, cx)
-        });
-        cx.notify();
+        frame.reveal_tool_window(name, window, cx);
     }
 
     fn launch_from_frame(

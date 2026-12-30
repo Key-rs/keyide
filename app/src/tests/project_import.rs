@@ -952,6 +952,332 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn cargo_target_panel_runs_only_selected_package_and_cancels(cx: &mut TestAppContext) {
+        use keyide_ui::api::panels::{PanelName, TargetsPanelService, panel_service};
+
+        let (base, root) = temp_project("cargo-test");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[workspace]\nresolver = \"2\"\nmembers = [\"good\", \"bad\"]\n",
+        )
+        .unwrap();
+        for (package, source) in [
+            ("good", "#[test] fn selected_package_passes() {}"),
+            (
+                "bad",
+                r#"
+#[test]
+fn selected_package_fails() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    std::fs::write(root.join("test-started"), "").unwrap();
+    panic!("selected package failure");
+}
+"#,
+            ),
+        ] {
+            let path = root.join(package);
+            std::fs::create_dir_all(path.join("src")).unwrap();
+            std::fs::write(
+                path.join("Cargo.toml"),
+                format!(
+                    "[package]\nname = \"{package}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
+                ),
+            )
+            .unwrap();
+            std::fs::write(path.join("src/lib.rs"), source).unwrap();
+        }
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, base.join("config"), &[]).unwrap();
+        });
+        let import = cx.update(|cx| crate::workspace_session::import(cx).unwrap());
+        assert!(matches!(
+            wait_for_cargo_terminal_status(cx, &import),
+            ImportStatus::Ready { system, .. } if system == "Cargo"
+        ));
+        let build = cx.update(|cx| crate::workspace_session::build(cx).unwrap());
+        let targets_window = crate::dock::test_harness::open_existing(cx, &[PanelName("targets")]);
+        let build_window = crate::dock::test_harness::open_existing(cx, &[PanelName("build")]);
+        let select_target = |cx: &mut TestAppContext, package: &str| {
+            let target = format!("cargo:{package}");
+            let row = cx.read(|cx| {
+                panel_service::<TargetsPanelService>(cx)
+                    .unwrap()
+                    .snapshot(cx)
+                    .rows
+                    .iter()
+                    .position(|row| row.target.as_deref() == Some(target.as_str()))
+                    .expect("Cargo package row")
+            });
+            cx.update_window(targets_window, |_, window, cx| {
+                window.render_frame(cx);
+                window.click(("target-row", row), cx);
+            })
+            .unwrap();
+        };
+        let run_selected = |cx: &mut TestAppContext| {
+            cx.update_window(targets_window, |_, window, cx| {
+                window.render_frame(cx);
+                window.click("targets-run-tests", cx);
+            })
+            .unwrap();
+        };
+        let build_status_label = |cx: &mut TestAppContext, expected: &str| {
+            cx.update_window(build_window, |_, window, cx| {
+                window.render_frame(cx);
+                assert!(
+                    window
+                        .find(("build-status", 0usize))
+                        .label()
+                        .unwrap()
+                        .contains(expected),
+                    "Build panel should show {expected}",
+                );
+            })
+            .unwrap();
+        };
+        cx.update_window(targets_window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("targets-run-tests").is_none());
+        })
+        .unwrap();
+
+        select_target(cx, "good");
+        run_selected(cx);
+        assert_eq!(
+            wait_for_build_terminal_status(cx, &build),
+            BuildStatus::Succeeded
+        );
+        build_status_label(cx, "测试完成");
+        cx.read(|cx| {
+            let runtime = build.read(cx);
+            assert!(runtime.console().text().contains("selected_package_passes"));
+        });
+        let started = root.join("bad/test-started");
+        assert!(!started.exists(), "the unselected package must not run");
+
+        select_target(cx, "bad");
+        run_selected(cx);
+        assert_eq!(
+            wait_for_build_terminal_status(cx, &build),
+            BuildStatus::Failed
+        );
+        build_status_label(cx, "测试失败");
+        cx.read(|cx| {
+            let runtime = build.read(cx);
+            assert!(
+                runtime
+                    .console()
+                    .text()
+                    .contains("selected package failure")
+            );
+            assert!(!runtime.console().text().contains("selected_package_passes"));
+        });
+        std::fs::remove_file(&started).expect("the selected test executed");
+
+        // 在无头执行器消费排队的命令前点击取消；实际进程树的终止由 ProcessService 回归覆盖。
+        run_selected(cx);
+        cx.update_window(build_window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window
+                    .find(("build-status", 0usize))
+                    .label()
+                    .unwrap()
+                    .contains("正在测试")
+            );
+            window.click("build-cancel", cx);
+        })
+        .unwrap();
+        assert_eq!(
+            wait_for_build_terminal_status(cx, &build),
+            BuildStatus::Cancelled
+        );
+        build_status_label(cx, "测试已取消");
+        assert!(!started.exists(), "取消后不应启动已排队的测试");
+        cx.read(|cx| {
+            assert!(build.read(cx).console().text().contains("测试已取消"));
+        });
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[gpui_kit::test]
+    fn cargo_test_case_panel_runs_exact_case_and_routes_debug(cx: &mut TestAppContext) {
+        use keyide_platform::debugger::DebugAdapterConfig;
+        use keyide_ui::api::panels::{TargetsPanelService, panel_service};
+        use keyide_ui::api::runtime::debug::{DEBUG_ADAPTER_KEY, DebugStatus};
+
+        let (base, root) = temp_project("cargo-single-test");
+        std::fs::create_dir(root.join("tests")).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"case_picker\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
+             [[test]]\nname = \"custom\"\nharness = false\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src/lib.rs"),
+            "#[test] fn duplicate() { panic!(\"wrong harness\"); }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("tests/selected.rs"),
+            "#[test] #[ignore] fn duplicate() { std::fs::write(\"selected-executed\", \"yes\").unwrap(); }\n\
+             #[test] fn duplicate_prefix() { panic!(\"prefix matched\"); }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("tests/custom.rs"),
+            "fn main() { std::fs::write(\"custom-executed\", \"no\").unwrap(); }\n",
+        )
+        .unwrap();
+
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, base.join("config"), &[]).unwrap();
+        });
+        let window_handle: gpui_kit::AnyWindowHandle = cx
+            .open_window(
+                gpui_kit::size(gpui_kit::px(1384.), gpui_kit::px(992.)),
+                |window, cx| {
+                    let frame = cx
+                        .new(|cx| keyide_ui::api::workbench::ide_frame::Workspace::new(window, cx));
+                    gpui_kit::base::Root::new(frame, window, cx)
+                },
+            )
+            .into();
+        let (project, import, run, debug) = cx.update(|cx| {
+            (
+                crate::workspace_runtime::active_project(cx)
+                    .unwrap()
+                    .clone(),
+                crate::workspace_session::import(cx).unwrap(),
+                crate::workspace_session::run(cx).unwrap(),
+                crate::workspace_session::debug(cx).unwrap(),
+            )
+        });
+        assert!(matches!(
+            wait_for_cargo_terminal_status(cx, &import),
+            ImportStatus::Ready { system, .. } if system == "Cargo"
+        ));
+        let snapshot = |cx: &gpui_kit::App| {
+            panel_service::<TargetsPanelService>(cx)
+                .unwrap()
+                .snapshot(cx)
+        };
+        let package_row = cx.read(|cx| {
+            snapshot(cx)
+                .rows
+                .iter()
+                .position(|row| row.target.as_deref() == Some("cargo:case_picker"))
+                .unwrap()
+        });
+        cx.update_window(window_handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find(("run-status", 0usize)).is_none());
+            assert!(window.try_find("targets-discover-test-cases").is_none());
+            window.click(("target-row", package_row), cx);
+            window.render_frame(cx);
+            window.click("targets-discover-test-cases", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let selected_case = cx.read(|cx| {
+            let tests = snapshot(cx).test_cases.unwrap();
+            assert_eq!(
+                tests
+                    .cases
+                    .iter()
+                    .filter(|case| case.name == "duplicate")
+                    .count(),
+                2,
+                "同名用例应按目标区分: {:?}",
+                tests.message
+            );
+            tests
+                .cases
+                .iter()
+                .position(|case| case.name == "duplicate" && case.suite == "test:selected")
+                .unwrap()
+        });
+        assert!(
+            !root.join("custom-executed").exists(),
+            "发现时不得执行自定义 harness"
+        );
+        let configurations = project.run_manager().configurations();
+        cx.update_window(window_handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(("target-test-case", selected_case), cx);
+            window.render_frame(cx);
+            window.click("targets-run-test-case", cx);
+        })
+        .unwrap();
+        let status = wait_for_run_terminal_status(cx, &run);
+        assert!(
+            matches!(status, RunStatus::Exited { code: Some(0), .. }),
+            "{status:?}"
+        );
+        assert!(
+            root.join("selected-executed").is_file(),
+            "显式选择的 ignored 用例应运行"
+        );
+        cx.update_window(window_handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window
+                    .find(("run-status", 0usize))
+                    .label()
+                    .unwrap()
+                    .contains("退出码 0"),
+                "首次运行用例应打开尚未挂载的运行面板"
+            );
+        })
+        .unwrap();
+        assert_eq!(
+            project.run_manager().configurations(),
+            configurations,
+            "用例不得覆盖持久化运行配置"
+        );
+
+        project
+            .settings()
+            .save_json(
+                DEBUG_ADAPTER_KEY,
+                &DebugAdapterConfig::new("keyide-test-case-missing-adapter"),
+            )
+            .unwrap();
+        cx.update(|cx| debug.update(cx, |debug, cx| debug.reload_settings(cx)));
+        cx.update_window(window_handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("targets-debug-test-case", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.read(|cx| {
+            assert!(
+                matches!(debug.read(cx).status(), DebugStatus::Failed { message }
+                if message.contains("keyide-test-case-missing-adapter")),
+                "{:?}",
+                debug.read(cx).status()
+            );
+        });
+
+        cx.update_window(window_handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find(("debug-status", 0usize)).is_some());
+        })
+        .unwrap();
+
+        cx.update(|_| project.set_trusted(false).unwrap());
+        cx.run_until_parked();
+        cx.update_window(window_handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("targets-discover-test-cases").is_none());
+            assert!(window.try_find("targets-debug-test-case").is_none());
+        })
+        .unwrap();
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[gpui_kit::test]
     fn cargo_build_rebuild_run_and_clean_use_real_cargo_project(cx: &mut TestAppContext) {
         let base =
             std::env::temp_dir().join(format!("keyide-p5-cargo-build-run-{}", std::process::id()));

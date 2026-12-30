@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{Context, Task};
 use keyide_platform::application::Project;
 use keyide_platform::execution::{
-    ConsoleBuffer, OutputStream, ProcessEvent, ProcessEventStream, ProcessExitReason,
-    ProcessHandle, ProcessService, RunConfiguration, RunConfigurationList,
+    ConsoleBuffer, OutputStream, ProcessConfig, ProcessEvent, ProcessEventStream,
+    ProcessExitReason, ProcessHandle, ProcessService, RunConfiguration, RunConfigurationList,
 };
 use keyide_platform::settings::SettingsSubscription;
 use keyide_platform::tasks::{CancelToken, TaskGroup, TaskService};
@@ -344,24 +344,58 @@ impl RunRuntime {
         for line in &plan.before_run_output {
             self.console.push_line(line.stream, line.text.clone());
         }
-        let effective = &plan.configuration;
+        self.launch_configuration(
+            &config.name,
+            &plan.configuration,
+            &plan.process,
+            Some(&config),
+            cx,
+        )
+    }
+
+    /// A discovered test is not a persistent RunManager configuration.
+    pub(crate) fn start_test_case(
+        &mut self,
+        config: &RunConfiguration,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let project = self.project.as_ref().ok_or("没有打开的工程")?;
+        if let Some(message) = restricted_execution(project) {
+            return Err(message.to_string());
+        }
+        if self.is_running() {
+            return Err("已有运行中的配置，请先停止".to_string());
+        }
+        self.console.clear();
+        let process = ProcessConfig::from_run_configuration(config);
+        self.launch_configuration(&config.name, config, &process, None, cx)
+    }
+
+    fn launch_configuration(
+        &mut self,
+        name: &str,
+        effective: &RunConfiguration,
+        process: &ProcessConfig,
+        widget: Option<&RunConfiguration>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let command = if effective.args.is_empty() {
             effective.program.clone()
         } else {
             format!("{} {}", effective.program, effective.args.join(" "))
         };
-        self.console.push_line(
-            OutputStream::System,
-            format!("运行 {}：{command}", config.name),
-        );
+        self.console
+            .push_line(OutputStream::System, format!("运行 {name}：{command}"));
         match ProcessService::new().spawn(
             &crate::runtime::dedicated_runtime(cx.background_executor()),
-            &plan.process,
+            process,
         ) {
             Ok(launch) => {
-                self.widget.started(RunWidgetProcessKind::Run, &config);
+                if let Some(config) = widget {
+                    self.widget.started(RunWidgetProcessKind::Run, config);
+                }
                 self.status = RunStatus::Running {
-                    config_name: config.name.clone(),
+                    config_name: name.to_owned(),
                     pid: launch.handle.pid(),
                 };
                 self.stop_requested = false;
@@ -374,7 +408,7 @@ impl RunRuntime {
                 self.widget.clear_process(RunWidgetProcessKind::Run);
                 let message = error.to_string();
                 self.status = RunStatus::Failed {
-                    config_name: Some(config.name.clone()),
+                    config_name: Some(name.to_owned()),
                     message: message.clone(),
                 };
                 self.console
@@ -383,6 +417,10 @@ impl RunRuntime {
                 Err(message)
             }
         }
+    }
+
+    pub(crate) fn can_stop(&self) -> bool {
+        self.handle.is_some() && !self.stop_requested
     }
 
     /// 结束当前运行的进程（等待任务收到退出事件后把状态置为 Stopped）。
